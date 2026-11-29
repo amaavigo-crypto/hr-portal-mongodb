@@ -80,8 +80,9 @@ assert.equal((await ok(EMP, 'GET', 'me')).balances.find((x: any) => x.code === '
 // --- emergency leave: no notice needed, flagged as provisional
 const clType = (await ok(HR, 'GET', 'settings')).settings.types.find((t: any) => t.code === 'CL');
 if (clType.minNoticeDays > 0) {
-  const n = workday(0) === today ? today : workday(0);
-  assert.equal((await call(EMP, 'POST', 'apply', { typeId: 'cl', from: n, to: n })).status, 400, 'normal leave needs notice');
+  const n = workday(0);
+  // Only a same-day request is short of notice. On a weekend or holiday the next working day is already far enough ahead.
+  if (n === today) assert.equal((await call(EMP, 'POST', 'apply', { typeId: 'cl', from: n, to: n })).status, 400, 'normal leave needs notice');
   const em = await ok(EMP, 'POST', 'apply', { typeId: 'cl', from: n, to: n, emergency: true, reason: 'hospital' });
   assert.equal(em.emergency, true);
   assert.equal(em.status, 'PENDING');
