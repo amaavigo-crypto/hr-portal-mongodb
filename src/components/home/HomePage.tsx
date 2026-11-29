@@ -21,14 +21,14 @@ import { MyTasks } from './HomeOverview';
 import { Masonry } from './Masonry';
 import { Greeting, LeaveBalanceCard, PipelineChart, QuickActionsGrid, TeamAttendanceCard, TopTiles, UpcomingCard } from './HomeBlocks';
 
-interface Props { fallbackName?: string; onOpen: (target: WidgetTarget) => void }
+interface Props { fallbackName?: string; onOpen: (target: WidgetTarget) => void; isAdmin?: boolean }
 
 // These dashboard widgets have their own full card on Home now.
 const REPLACED: WidgetId[] = ['attendance', 'acknowledgements', 'latest-payslip'];
 // Leave balance is a personal, low-urgency item and sits beside the profile.
 const LEFT_WIDGETS: WidgetId[] = ['leave-balance'];
 
-export const HomePage: React.FC<Props> = ({ fallbackName, onOpen }) => {
+export const HomePage: React.FC<Props> = ({ fallbackName, onOpen, isAdmin }) => {
   const [tick, setTick] = useState(0);
   const [manage, setManage] = useState(false);
   const layout = useLoad(() => homeService.layout(), [tick]);
@@ -96,7 +96,7 @@ export const HomePage: React.FC<Props> = ({ fallbackName, onOpen }) => {
         <Masonry id="home-more">
             {[
               can?.companyOverview && <PipelineChart key="pipeline" refreshKey={tick} onOpen={onOpen} />,
-              <QuickActionsGrid key="quick-actions" onOpen={onOpen} />,
+              <QuickActionsGrid key="quick-actions" onOpen={onOpen} isAdmin={isAdmin} />,
               <UpcomingCard key="upcoming" refreshKey={tick} onOpen={onOpen} />,
               <LeaveBalanceCard key="leave-balance" refreshKey={tick} onOpen={onOpen} />,
               <TeamAttendanceCard key="team-attendance" refreshKey={tick} onOpen={onOpen} />,

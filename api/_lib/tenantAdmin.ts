@@ -12,6 +12,7 @@
 import { randomBytes } from 'node:crypto';
 import type { DocumentReference, Firestore, Query } from 'firebase-admin/firestore';
 import { FieldValue } from './fieldValue.js';
+import { auditTrailRoute } from './auditTrailApi.js';
 import { routeData } from './dataApi.js';
 import { getLandingContentRoute, saveLandingContentRoute, undoLandingContentRoute } from './landingContentApi.js';
 import { adminApp, adminAuth, adminDb, isAdminConfigured } from './firebaseAdmin.js';
@@ -1142,6 +1143,9 @@ export async function routeTenant(r: TenantRequest): Promise<TenantResult> {
     // Browser data access (used instead of direct Firestore reads/writes when the database is MongoDB).
     // Lives under /api/tenant so it does not use up another Vercel function slot.
     if (action.startsWith('data-')) return await routeData({ method: r.method, action, body, headers });
+
+    // Every module's history in one list (Company Admins only; see auditTrailApi.ts).
+    if (r.method === 'POST' && action === 'audit-trail') return await auditTrailRoute(headers, b);
 
     if (r.method === 'POST' && action === 'signup') return await signup(b, origin);
     if (r.method === 'GET' && action === 'me') return await me(headers);

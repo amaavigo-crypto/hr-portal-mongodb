@@ -19,6 +19,7 @@ import { AuditAction, AuditLogEntry, User, UserRole } from '../types';
 import { auditService } from '../services/audit';
 import { governanceEngine } from '../services/governance';
 import { formatIST } from '../utils/dateFormat';
+import { isDocumentAuditAction } from '../../shared/auditTrail';
 import { FilterField, HeroCard, filterCard, searchInput, tbl } from './common/pageChrome';
 
 interface AuditLogViewProps {
@@ -37,7 +38,9 @@ export const AuditLogView: React.FC<AuditLogViewProps> = ({ users }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedAction, setSelectedAction] = useState<string>('ALL');
   const [selectedDate, setSelectedDate] = useState<string>('');
-  const [allLogs, setAllLogs] = useState<AuditLogEntry[]>(() => auditService.getLogs());
+  const [storedLogs, setAllLogs] = useState<AuditLogEntry[]>(() => auditService.getLogs());
+  // This screen is for documents only; everything else is on the company-wide Audit Trail (AuditTrailModule.tsx).
+  const allLogs = useMemo(() => storedLogs.filter((log) => isDocumentAuditAction(log.action)), [storedLogs]);
 
   useEffect(() => {
     setAllLogs(auditService.getLogs());
@@ -235,7 +238,7 @@ export const AuditLogView: React.FC<AuditLogViewProps> = ({ users }) => {
           >
             <option value="ALL">All Actions ({allLogs.length})</option>
             {Object.values(AuditAction)
-              .filter((act) => !EXCLUDED_AUDIT_ACTIONS.has(act))
+              .filter((act) => !EXCLUDED_AUDIT_ACTIONS.has(act) && isDocumentAuditAction(act))
               .map((act) => (
                 <option key={act} value={act}>
                   {act}

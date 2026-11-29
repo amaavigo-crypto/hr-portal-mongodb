@@ -32,14 +32,18 @@ class DocRef {
 }
 
 class Query {
-  constructor(private store: Map<string, Doc>, private filters: ((d: Doc) => boolean)[] = [], private max = Infinity) {}
+  constructor(private store: Map<string, Doc>, private filters: ((d: Doc) => boolean)[] = [], private max = Infinity, private sort?: [string, 1 | -1]) {}
   where(field: string, op: string, value: any) {
-    const f = (d: Doc) => (op === '==' ? d[field] === value : op === 'in' ? value.includes(d[field]) : op === '<=' ? d[field] <= value : op === 'array-contains' ? Array.isArray(d[field]) && d[field].includes(value) : false);
-    return new Query(this.store, [...this.filters, f], this.max);
+    const f = (d: Doc) => (op === '==' ? d[field] === value : op === 'in' ? value.includes(d[field]) : op === '<=' ? d[field] <= value : op === '>=' ? d[field] >= value : op === 'array-contains' ? Array.isArray(d[field]) && d[field].includes(value) : false);
+    return new Query(this.store, [...this.filters, f], this.max, this.sort);
   }
-  limit(n: number) { return new Query(this.store, this.filters, n); }
+  orderBy(field: string, dir: 'asc' | 'desc' = 'asc') { return new Query(this.store, this.filters, this.max, [field, dir === 'desc' ? -1 : 1]); }
+  limit(n: number) { return new Query(this.store, this.filters, n, this.sort); }
   async get() {
-    const docs = [...this.store.entries()].filter(([, d]) => this.filters.every((f) => f(d))).slice(0, this.max)
+    const found = [...this.store.entries()].filter(([, d]) => this.filters.every((f) => f(d)));
+    const sort = this.sort;
+    if (sort) found.sort(([, a], [, b]) => (a[sort[0]] < b[sort[0]] ? -sort[1] : a[sort[0]] > b[sort[0]] ? sort[1] : 0));
+    const docs = found.slice(0, this.max)
       .map(([id, d]) => new Snap(id, d, new DocRef(this.store, id)));
     return { docs, empty: docs.length === 0, size: docs.length, forEach: (fn: (s: Snap) => void) => docs.forEach(fn) };
   }
