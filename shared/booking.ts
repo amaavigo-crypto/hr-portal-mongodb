@@ -2,6 +2,8 @@
 export type Scheduling = 'hr' | 'candidate' | 'ask';
 export const schedulingOf = (s: Record<string, any> | undefined): Scheduling => (s?.scheduling === 'candidate' || s?.scheduling === 'ask' ? s.scheduling : 'hr');
 
+/** Free time kept between two interviews that share the saved default meeting link. */
+export const SHARED_ROOM_GAP_MINUTES = 15;
 export const DEFAULT_BOOKING_DAYS = 3;
 export const MAX_BOOKING_DAYS = 14;
 export const MAX_SLOTS = 40;

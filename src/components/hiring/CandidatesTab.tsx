@@ -46,6 +46,8 @@ export const CandidateDrawer: React.FC<{ id: string; users: User[]; onClose: () 
   const [asg, setAsg] = useState({ title: '', type: 'TECHNICAL', maxScore: '100', passScore: '60', link: '', dueOn: '' });
   const [iv, setIv] = useState({ startLocal: '', durationMinutes: '45', mode: 'Video', location: '', round: 'Interview', panel: [] as string[], guests: '' });
   const google = useLoad(() => pipelineService.googleStatus(), []);
+  const meet = useLoad(() => pipelineService.meetLink(), []);
+  const savedLink: string = iv.mode === 'Video' && meet.data && !meet.data.automatic ? meet.data.link || '' : '';
   const [picker, setPicker] = useState<'hr' | 'candidate'>('hr');
   const [outsiders, setOutsiders] = useState<Outsider[]>([]);
   const [slots, setSlots] = useState<string[]>([]);
@@ -61,7 +63,7 @@ export const CandidateDrawer: React.FC<{ id: string; users: User[]; onClose: () 
     if (!r.emailSent) throw new Error(`The link was created but the email did not go: ${r.emailError} Copy the link below or press "Send again".`);
     setSlots([]);
   }, 'Booking link emailed to the candidate.');
-  const [conflict, setConflict] = useState<any[] | null>(null);
+  const [conflict, setConflict] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [view, setView] = useState<PanelTab>('overview');
   const reload = async () => { await d.reload(); onChanged(); };
@@ -72,7 +74,7 @@ export const CandidateDrawer: React.FC<{ id: string; users: User[]; onClose: () 
       setConflict(null);
       await Promise.all([reload(), links.reload()]);
     } catch (e: any) {
-      if (/already has an interview/i.test(e?.message || '')) setConflict([{}]);
+      setConflict(/already has an interview|meeting link is already in use/i.test(e?.message || '') ? e.message : null);
       throw e;
     }
   }, 'Interview scheduled. The schedule email and calendar invite went to the candidate, the panel and any guests.');
@@ -215,8 +217,9 @@ export const CandidateDrawer: React.FC<{ id: string; users: User[]; onClose: () 
               {!fromSaved && <>
               <Field label="Mode"><select className={input} value={iv.mode} onChange={(e) => setIv({ ...iv, mode: e.target.value })}><option>Video</option><option>Phone</option><option>In person</option></select></Field>
               <Field label="Minutes"><input className={input} type="number" value={iv.durationMinutes} onChange={(e) => setIv({ ...iv, durationMinutes: e.target.value })} /></Field>
-              <div className="md:col-span-2"><Field label={iv.mode === 'Video' && google.data?.connected ? 'Meeting link (leave empty to create a Google Meet)' : 'Meeting link or address'}><input className={input} value={iv.location} onChange={(e) => setIv({ ...iv, location: e.target.value })} placeholder={iv.mode === 'Video' && google.data?.connected ? 'A Google Meet link is created for you' : ''} /></Field>
-                {iv.mode === 'Video' && google.data && !google.data.connected && (
+              <div className="md:col-span-2"><Field label={iv.mode === 'Video' && google.data?.connected ? 'Meeting link (leave empty to create a Google Meet)' : savedLink ? 'Meeting link (leave empty to use the saved link)' : 'Meeting link or address'}><input className={input} value={iv.location} onChange={(e) => setIv({ ...iv, location: e.target.value })} placeholder={iv.mode === 'Video' && google.data?.connected ? 'A Google Meet link is created for you' : savedLink} /></Field>
+                {savedLink && !iv.location.trim() && <p className="mt-1 break-words text-[11px] text-slate-500">The company's saved link will be sent: {savedLink}. It is one shared room, so use the waiting room.</p>}
+                {iv.mode === 'Video' && !savedLink && google.data && !google.data.connected && (
                   <p className="mt-1 text-[11px] text-amber-700">
                     {google.data.needsReconnect ? 'The Google Calendar connection stopped working. ' : 'Google Calendar is not connected, so paste a meeting link. '}
                     {google.data.canManage ? 'Connect it under Administration > Integrations to get Google Meet links automatically.' : 'Ask a Company Admin to connect it under Administration > Integrations.'}
@@ -233,7 +236,7 @@ export const CandidateDrawer: React.FC<{ id: string; users: User[]; onClose: () 
               {picker === 'candidate' && <div className="md:col-span-2"><SlotEditor slots={slots} onChange={setSlots} /></div>}
               </>}
             </div>
-            {conflict && <Notice tone="warn">An interviewer is already booked then. Pick another time, or <button className="underline" onClick={() => schedule(true)}>schedule anyway</button>.</Notice>}
+            {conflict && picker === 'hr' && <Notice tone="warn">{conflict} You can also <button className="underline" onClick={() => schedule(true)}>schedule anyway</button>.</Notice>}
             {picker === 'hr'
               ? <button className={`${btnPrimary} mt-3`} disabled={busy || !iv.startLocal || (iv.panel.length === 0 && outsiders.length === 0)} onClick={() => schedule(false)}>Schedule and send invites</button>
               : <button className={`${btnPrimary} mt-3`} disabled={busy || (!fromSaved && (!slots.length || (iv.panel.length === 0 && outsiders.length === 0)))} onClick={sendBookingLink}>Send booking link</button>}

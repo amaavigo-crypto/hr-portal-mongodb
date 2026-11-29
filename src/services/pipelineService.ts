@@ -59,6 +59,9 @@ export const pipelineService = {
   bookCreate: (b: unknown) => post('book-create', b),
   bookResend: (id: string) => post('book-resend', { id }),
   bookClose: (id: string) => post('book-close', { id }),
+  // the company's saved default meeting link
+  meetLink: () => get('meetlink-get'),
+  meetLinkSave: (link: string) => post('meetlink-save', { link }),
   // my hiring updates (under the bell)
   updates: () => get('hupdates-list'),
   updatesRead: (b: { ids?: string[]; all?: boolean }) => post('hupdates-read', b),

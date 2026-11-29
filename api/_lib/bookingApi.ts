@@ -18,9 +18,8 @@ import { appBase, clientIp, companyIsActive, findConflicts, resolveFullPanel, sc
 import { flowAdvanceHook } from './flowApi.js';
 import { dispatchLiveEmail } from './serverEmail.js';
 import { inApp } from './leaveCore.js';
-import { googleStatus } from './googleCalendar.js';
-import { teamsOn } from './integrations.js';
-import { MIN_NOTICE_MINUTES, bookingDays, cleanSlots, freeSlots, roundKey, type Busy } from '../../shared/booking.js';
+import { meetSetup, roomBusy, roomClashes } from './meetLinkApi.js';
+import { MIN_NOTICE_MINUTES, SHARED_ROOM_GAP_MINUTES, bookingDays, cleanSlots, freeSlots, roundKey, type Busy } from '../../shared/booking.js';
 
 type Res = { status: number; json: any };
 const db = () => adminDb();
@@ -67,18 +66,27 @@ async function readOffer(cid: string, b: any, candidateEmail: string, keepSlots:
 
 /** A video interview needs a link: typed in, or made by Google or Teams. Checked early so no candidate is sent a dead end. */
 async function linkProblem(cid: string, offer: Offer): Promise<string> {
-  if (offer.mode !== 'Video' || /^https?:\/\//i.test(offer.location) || teamsOn()) return '';
-  const g = await googleStatus(cid).catch(() => null);
-  return (g as any)?.connected ? '' : 'Add a meeting link, or connect Google Calendar (Administration > Integrations) or Teams, so the candidate gets a link.';
+  if (offer.mode !== 'Video' || /^https?:\/\//i.test(offer.location)) return '';
+  const s = await meetSetup(cid);
+  return s.automatic || s.link ? '' : 'Add a meeting link, or ask a Company Admin to save a default one or connect Google Calendar (Administration > Integrations), so the candidate gets a link.';
+}
+
+/** The saved default link, when a booking made from these slots would meet in that one shared room. Otherwise ''. */
+async function sharedRoom(cid: string, offer: Offer): Promise<string> {
+  if (offer.mode !== 'Video') return '';
+  const s = await meetSetup(cid);
+  return s.link && (offer.location === s.link || (!offer.location && !s.automatic)) ? s.link : '';
 }
 
 async function panelOf(cid: string, offer: Offer, candidateEmail: string): Promise<PanelMember[] | null> {
   return (await resolveFullPanel(cid, offer.panelIds, offer.outsiders, candidateEmail)).panel || null;
 }
 
-async function busyFor(cid: string, panel: PanelMember[]): Promise<Busy[]> {
+async function busyFor(cid: string, panel: PanelMember[], offer: Offer): Promise<Busy[]> {
   const ids = new Set(panel.map((p) => p.uid));
-  return (await listItems(cid, 'interview')).filter((i) => i.status === 'SCHEDULED' && (i.panel as PanelMember[]).some((p) => ids.has(p.uid))).map((i) => ({ startIso: i.startIso, durationMinutes: i.durationMinutes }));
+  const own = (await listItems(cid, 'interview')).filter((i) => i.status === 'SCHEDULED' && (i.panel as PanelMember[]).some((p) => ids.has(p.uid))).map((i) => ({ startIso: i.startIso, durationMinutes: i.durationMinutes }));
+  const room = await sharedRoom(cid, offer);
+  return room ? [...own, ...(await roomBusy(cid, room))] : own;
 }
 
 // ------------------------------------------------------------------ saved slots (per job and round)
@@ -96,7 +104,7 @@ async function planList(cid: string): Promise<Res> {
   for (const p of items) {
     const slots = (p.slots as string[]).filter((s) => Date.parse(s) > now());
     const panel = await panelOf(cid, p as unknown as Offer, '');
-    const free = panel ? freeSlots(slots, p.durationMinutes, await busyFor(cid, panel), now()) : [];
+    const free = panel ? freeSlots(slots, p.durationMinutes, await busyFor(cid, panel, p as unknown as Offer), now()) : [];
     out.push({ id: p.id, designation: p.designation, round: p.round, mode: p.mode, durationMinutes: p.durationMinutes, location: p.location, panelIds: p.panelIds, outsiders: p.outsiders, guests: p.guests, slots, freeCount: free.length, panelProblem: panel ? '' : 'An interviewer is no longer available. Edit these slots.' });
   }
   return ok({ items: out });
@@ -140,7 +148,7 @@ async function freeFor(bk: Item): Promise<{ offer: Offer; panel: PanelMember[]; 
   if (!offer) return null;
   const panel = await panelOf(bk.companyId, offer, bk.candidateEmail);
   if (!panel) return null;
-  return { offer, panel, free: freeSlots(offer.slots, offer.durationMinutes, await busyFor(bk.companyId, panel), now()) };
+  return { offer, panel, free: freeSlots(offer.slots, offer.durationMinutes, await busyFor(bk.companyId, panel, offer), now()) };
 }
 
 const expired = (bk: Item) => now() >= Date.parse(bk.expiresAt);
@@ -243,7 +251,7 @@ async function bookCreate(ctx: AuthContext, b: any, origin?: string): Promise<Re
   if (problem) return fail(400, problem);
   const panel = await panelOf(cid, using, a.email);
   if (!panel) return fail(400, 'An interviewer on these slots is no longer available.');
-  if (!freeSlots(using.slots, using.durationMinutes, await busyFor(cid, panel), now()).length) return fail(400, `Add at least one time that starts more than ${MIN_NOTICE_MINUTES} minutes from now and does not clash with the interviewers' other interviews.`);
+  if (!freeSlots(using.slots, using.durationMinutes, await busyFor(cid, panel, using), now()).length) return fail(400, `Add at least one time that starts more than ${MIN_NOTICE_MINUTES} minutes from now and does not clash with the interviewers' other interviews.`);
   await closeBookingsFor(cid, a.id, 'HR sent a new link');
   const bk = bookingDoc(cid, newId(), { app: a, round, planId: plan?.id || '', offer, days: bookingDays(b.days), by: { name: await whoIs(ctx), uid: ctx.uid, email: ctx.email }, appUrl: origin || '' });
   await putItem(bk);
@@ -330,7 +338,7 @@ export async function flowBooking(
   if (!plan) return { why: waiting, help: `Add interview slots for "${round}" (${a.designation}) under Hiring > Automation > Interview slots. The link is then sent by itself.` };
   const panel = await panelOf(cid, plan as unknown as Offer, a.email);
   if (!panel) return { why: waiting, help: `An interviewer on the "${round}" slots is no longer available. Edit the slots.` };
-  if (!freeSlots(plan.slots, plan.durationMinutes, await busyFor(cid, panel), now()).length) return { why: waiting, help: `There are no free times left for "${round}". Add more under Hiring > Automation > Interview slots, or schedule it yourself.` };
+  if (!freeSlots(plan.slots, plan.durationMinutes, await busyFor(cid, panel, plan as unknown as Offer), now()).length) return { why: waiting, help: `There are no free times left for "${round}". Add more under Hiring > Automation > Interview slots, or schedule it yourself.` };
   const problem = await linkProblem(cid, plan as unknown as Offer);
   if (problem) return { why: waiting, help: problem };
   if (!appBase(plan.appUrl)) return { why: waiting, help: 'The website address (APP_BASE_URL) is not set on the server.' };
@@ -380,7 +388,7 @@ async function publicState(bk: Item): Promise<Record<string, any>> {
 }
 
 /** Holds the interviewers for a moment while one booking is written. Returns false when someone else is taking that time. */
-async function hold(cid: string, bookingId: string, uids: string[], start: number, minutes: number): Promise<boolean> {
+async function hold(cid: string, bookingId: string, uids: string[], start: number, minutes: number, room: boolean): Promise<boolean> {
   const ref = db().collection('hiringItems').doc(`ivhold_${cid}`);
   let got = false;
   await db().runTransaction(async (tx: any) => {
@@ -388,9 +396,10 @@ async function hold(cid: string, bookingId: string, uids: string[], start: numbe
     const s = await tx.get(ref);
     const holds: any[] = ((s.exists ? (s.data() as Item).holds : []) || []).filter((h: any) => h.until > now() && h.bookingId !== bookingId);
     const end = start + minutes * 60_000;
-    if (holds.some((h) => start < h.end && h.start < end && h.uids.some((u: string) => uids.includes(u)))) return;
+    const gap = SHARED_ROOM_GAP_MINUTES * 60_000;
+    if (holds.some((h) => (start < h.end && h.start < end && h.uids.some((u: string) => uids.includes(u))) || (room && h.room && start < h.end + gap && h.start < end + gap))) return;
     got = true;
-    tx.set(ref, { id: ref.id, companyId: cid, kind: 'ivHold', holds: [...holds, { bookingId, uids, start, end, until: now() + CLAIM_MS }] });
+    tx.set(ref, { id: ref.id, companyId: cid, kind: 'ivHold', holds: [...holds, { bookingId, uids, start, end, room, until: now() + CLAIM_MS }] });
   });
   return got;
 }
@@ -423,10 +432,11 @@ async function publicPick(token: string, slot: string): Promise<Res> {
     const view = await freeFor(bk);
     const when = Number.isFinite(Date.parse(slot)) ? new Date(slot).toISOString() : '';
     if (!view || !view.free.includes(when)) { await reopen(); return fail(409, taken); }
-    if (!(await hold(bk.companyId, bk.id, view.panel.map((p) => p.uid), Date.parse(when), view.offer.durationMinutes))) { await reopen(); return fail(409, taken); }
+    const room = await sharedRoom(bk.companyId, view.offer);
+    if (!(await hold(bk.companyId, bk.id, view.panel.map((p) => p.uid), Date.parse(when), view.offer.durationMinutes, !!room))) { await reopen(); return fail(409, taken); }
     try {
       // Checked again while the interviewers are held.
-      if ((await findConflicts(bk.companyId, view.panel, when, view.offer.durationMinutes)).length) { await reopen(); return fail(409, taken); }
+      if ((await findConflicts(bk.companyId, view.panel, when, view.offer.durationMinutes)).length || (room && (await roomClashes(bk.companyId, room, when, view.offer.durationMinutes)).length)) { await reopen(); return fail(409, taken); }
       const o = view.offer;
       const r = await scheduleInterview(bk.companyId, { name: bk.createdBy, email: bk.createdByEmail }, {
         applicationId: bk.applicationId, startIso: when, durationMinutes: o.durationMinutes, round: bk.round, mode: o.mode, location: o.location, panel: o.panelIds, outsiders: o.outsiders, guests: o.guests,

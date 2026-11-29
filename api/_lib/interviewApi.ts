@@ -20,6 +20,7 @@ import { adminDb } from './firebaseAdmin.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { inApp } from './leaveCore.js';
 import { listJobDescriptions } from './jobDescriptions.js';
+import { meetSetup, roomClashes } from './meetLinkApi.js';
 import { authErrorResponse, requireActiveTenant, type AuthContext } from './authContext.js';
 import { designationKey, getApplication, getCompanyName, listApplications, rateLimited, type ApplicationDoc } from './recruitmentData.js';
 import { dispatchLiveEmail } from './serverEmail.js';
@@ -288,6 +289,7 @@ async function sendInvites(i: Item, organizer: { name: string; email: string }, 
       cancel ? '' : `When: ${whenText(i.startIso)} (${i.durationMinutes} minutes)`,
       cancel ? '' : `Mode: ${i.mode}${i.location && !/^https?:\/\//i.test(i.location) ? ` - ${i.location}` : ''}`,
       cancel || !/^https?:\/\//i.test(i.location || '') ? '' : `Join link: ${i.location}`,
+      !cancel && p.candidate && i.mode === 'Video' && i.meetProvider === 'default' ? "You may need to wait until you're let in." : '',
       '', feedback,
       '', cancel ? 'The calendar event has been cancelled.' : 'A calendar invite is attached.',
     ].filter((x, idx, arr) => !(x === '' && arr[idx - 1] === ''));
@@ -319,9 +321,22 @@ export async function scheduleInterview(cid: string, actor: { name: string; emai
   const before = (existing?.panel || []) as PanelMember[];
   const { panel, error } = await resolveFullPanel(cid, b.panel ?? before.filter((p) => !p.external).map((p) => p.uid), b.outsiders ?? before.filter((p) => p.external), a.email);
   if (!panel) return fail(400, error || 'Panel is not valid.');
-  const conflicts = await findConflicts(cid, panel, startIso, minutes, existing?.id);
-  if (conflicts.length && !b.force) return fail(409, 'An interviewer already has an interview at that time.', { conflicts, canForce: true });
   const mode = ['Video', 'Phone', 'In person'].includes(str(b.mode, 20)) ? str(b.mode, 20) : existing?.mode || 'Video';
+  // The company's saved default link fills in when no link was given and nothing makes links automatically.
+  const setup = await meetSetup(cid);
+  const typed = str(b.location, 300) || '';
+  // A reschedule that says nothing about the link keeps the one the interview already has.
+  const kept = existing && b.location === undefined && mode === existing.mode && !existing.googleEventId ? String(existing.location || '') : '';
+  const useDefault = mode === 'Video' && !typed && !kept && !existing?.googleEventId && !setup.automatic && !!setup.link;
+  const room = mode === 'Video' && setup.link && (useDefault || (typed || kept) === setup.link) ? await roomClashes(cid, setup.link, startIso, minutes, existing?.id) : [];
+  const conflicts = await findConflicts(cid, panel, startIso, minutes, existing?.id);
+  if ((conflicts.length || room.length) && !b.force) {
+    const why = [
+      conflicts.length ? 'An interviewer already has an interview at that time.' : '',
+      room.length ? `The saved meeting link is already in use around that time (${room[0].candidateName}, ${whenText(room[0].at)}). Pick another time or paste a different link.` : '',
+    ].filter(Boolean).join(' ');
+    return fail(409, why, { conflicts, roomClashes: room, canForce: true });
+  }
   const who = actor.name;
   // Guests: other people who should be in the meeting (not interviewers), given as email addresses.
   const rawGuests = Array.isArray(b.guests) ? b.guests : typeof b.guests === 'string' ? b.guests.split(/[,;\s]+/) : (existing?.guests || []);
@@ -333,17 +348,17 @@ export async function scheduleInterview(cid: string, actor: { name: string; emai
   // Video: Google Meet when the company connected Google (the link is made, or the existing event moved), else a Teams link if
   // Teams is switched on, else HR pastes a link as before. A link HR types or pastes is always kept as typed.
   const endIso = new Date(new Date(startIso).getTime() + minutes * 60000).toISOString();
-  let location = str(b.location, 300) ?? '';
+  let location = typed || kept || (useDefault ? setup.link : '');
   let teamsLink = false;
   let googleEventId: string = existing?.googleEventId || '';
-  let meetProvider: string = existing?.meetProvider || (location ? 'manual' : '');
+  let meetProvider: string = useDefault ? 'default' : existing?.meetProvider || (location ? 'manual' : '');
   let meetNote = '';
   const meeting = {
     title: `${str(b.round, 60) || existing?.round || 'Interview'}: ${a.name} for ${a.designation}`.slice(0, 250), description: `Interview for ${a.designation}.`,
     startIso, endIso, attendees: [a.email, ...panel.map((p) => p.email), ...guests], requestId: `iv-${existing?.id || 'new'}-${Date.now()}`,
   };
   if (mode === 'Video') {
-    const ownLink = !!location && location !== existing?.location;   // HR typed or pasted a different link
+    const ownLink = !useDefault && !!location && location !== existing?.location;   // HR typed or pasted a different link
     if (ownLink) {
       if (googleEventId) { await cancelGoogleMeeting(cid, googleEventId); googleEventId = ''; }
       meetProvider = 'manual';
@@ -363,6 +378,9 @@ export async function scheduleInterview(cid: string, actor: { name: string; emai
     await cancelGoogleMeeting(cid, googleEventId);
     googleEventId = ''; meetProvider = '';
   }
+  // Links are meant to be automatic but none could be made: never switch to the shared room without telling anyone.
+  if (mode === 'Video' && !location && !meetNote && setup.automatic && setup.link) meetNote = `A ${setup.automatic === 'teams' ? 'Teams' : 'Google Meet'} link could not be made.`;
+  if (mode === 'Video' && setup.link && location === setup.link) meetProvider = 'default';
   // Google is connected but failed: schedule nothing, so no invite ever goes out without its link. HR can try again or paste a link.
   if (meetNote) return fail(502, `${meetNote} Nothing was scheduled and no email was sent. Try again in a moment, or paste a meeting link yourself.`);
   if (opts.requireLink && mode === 'Video' && !/^https?:\/\//i.test(location)) {

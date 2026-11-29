@@ -11,6 +11,7 @@
  *   budget-list, budget-save, budget-check, req-founder-approve        department hiring budgets, budget check, founder approval + Position ID
  *   jdlib-*, post-*, ref-*, cand-*, resume-extract, score-*             JD library, posting tracker, referrals, candidate fields, scoring (pipelineApi.ts)
  *   slotplan-*, book-*                                                  saved interview slots and candidate booking links (bookingApi.ts)
+ *   meetlink-get / meetlink-save                                        the company's saved default meeting link (meetLinkApi.ts)
  *   fb-public-*                                                         outside interviewers' feedback links (interviewApi.ts)
  *   hupdates-*                                                          a person's in-app hiring updates (hiringUpdatesApi.ts)
  *   screen-*, assess-*, int-*, pipe-board                               screening, assessments, interviews, feedback (interviewApi.ts)
@@ -49,6 +50,7 @@ import { routeFollowUps, runFollowUpsAll } from './followUpApi.js';
 import { routeQuickRules } from './quickRulesApi.js';
 import { routeBooking, sweepBookings } from './bookingApi.js';
 import { routeHiringUpdates } from './hiringUpdatesApi.js';
+import { routeMeetLink } from './meetLinkApi.js';
 import { routeCareersPage } from './careersPageApi.js';
 import { sweepOffers } from './offerApi.js';
 import { sweepProbation, sweepQuarterly } from './talentCycleApi.js';
@@ -167,6 +169,8 @@ export async function routeHiring(r: HiringRequest): Promise<HiringResult> {
   if (booking) return booking;
   const updates = await routeHiringUpdates(pipe);
   if (updates) return updates;
+  const meetLink = await routeMeetLink(pipe);
+  if (meetLink) return meetLink;
   const careersPage = await routeCareersPage(pipe);
   if (careersPage) return careersPage;
   const stest = await routeSkillTest(pipe);
