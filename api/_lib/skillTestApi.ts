@@ -21,7 +21,6 @@ import { dispatchLiveEmail } from './serverEmail.js';
 import { aiEnabled, aiJson } from './openaiHelper.js';
 import { flowAdvanceHook } from './flowApi.js';
 import { testSettings } from '../../shared/flowEngine.js';
-import { envSiteUrl } from './siteUrl.js';
 
 type Result = { status: number; json: any };
 const db = () => adminDb();
@@ -51,7 +50,7 @@ const fail = (status: number, error: string): Result => ({ status, json: { succe
 const clean = <T,>(v: T): T => JSON.parse(JSON.stringify(v));
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const GRACE_MS = 2 * 60_000;   // a little room for a slow connection when the candidate presses Submit at the last second
-const baseUrl = (origin?: string) => (envSiteUrl() || origin || '').replace(/\/$/, '');
+const baseUrl = (origin?: string) => (process.env.APP_BASE_URL || origin || '').replace(/\/$/, '');
 const isHr = (ctx: AuthContext) => ctx.isCompanyAdmin || MANAGE_PERMS.some((p) => ctx.perms.includes(p));
 
 export interface Question { id: string; q: string; options: string[]; answer: number; topic?: string }
@@ -174,7 +173,7 @@ async function ensureMailed(it: Item, a: ApplicationDoc, minutes: number): Promi
     mine = true; tx.set(ref, clean({ ...cur, mailClaim: nowIso() }));
   });
   if (!mine) { const cur = await getItem(a.companyId, it.id, 'assessment'); return { ok: !!cur?.mailedAt }; }
-  if (!baseUrl()) { await putItem({ ...((await getItem(a.companyId, it.id, 'assessment')) || it), mailClaim: '' }); return { ok: false, error: 'the website address (APP_URL) is not set on the server' }; }
+  if (!baseUrl()) { await putItem({ ...((await getItem(a.companyId, it.id, 'assessment')) || it), mailClaim: '' }); return { ok: false, error: 'the website address (APP_BASE_URL) is not set on the server' }; }
   const company = await getCompanyName(a.companyId);
   const link = `${baseUrl()}/?test=${it.token}`;
   const r = await mailFn({

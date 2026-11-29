@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-delete process.env.APP_BASE_URL; process.env.APP_URL = 'https://hr.example.com';
+process.env.APP_BASE_URL = 'https://hr.example.com';
 import { __useFakeAdmin } from '../api/_lib/firebaseAdmin.ts';
 import { FakeFirestore } from './fakeFirestore.ts';
 import { routeFlow, advanceRun, __setMailer, __setNow } from '../api/_lib/flowApi.ts';

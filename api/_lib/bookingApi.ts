@@ -182,7 +182,7 @@ async function claim(id: string, fn: (cur: Item) => Item | null): Promise<Item |
 
 async function sendLink(bk: Item, kind: 'new' | 'reminder'): Promise<{ ok: boolean; error: string }> {
   const base = appBase(bk.appUrl);
-  if (!base) return { ok: false, error: 'The website address (APP_URL) is not set on the server.' };
+  if (!base) return { ok: false, error: 'The website address (APP_BASE_URL) is not set on the server.' };
   const company = await getCompanyName(bk.companyId);
   const offer = await offerOf(bk);
   try {
@@ -232,7 +232,7 @@ async function bookCreate(ctx: AuthContext, b: any, origin?: string): Promise<Re
   if (!a) return fail(404, 'Candidate not found.');
   if (a.status === 'Rejected') return fail(409, 'This candidate is marked Rejected.');
   if (!EMAIL_RE.test(a.email || '')) return fail(400, 'This candidate has no email address.');
-  if (!appBase(origin)) return fail(400, 'The website address (APP_URL) is not set on the server.');
+  if (!appBase(origin)) return fail(400, 'The website address (APP_BASE_URL) is not set on the server.');
   let offer: Offer | null = null;
   let plan: Item | null = null;
   let round = str(b.round, 60) || 'Interview';
@@ -341,7 +341,7 @@ export async function flowBooking(
   if (!freeSlots(plan.slots, plan.durationMinutes, await busyFor(cid, panel, plan as unknown as Offer), now()).length) return { why: waiting, help: `There are no free times left for "${round}". Add more under Hiring > Automation > Interview slots, or schedule it yourself.` };
   const problem = await linkProblem(cid, plan as unknown as Offer);
   if (problem) return { why: waiting, help: problem };
-  if (!appBase(plan.appUrl)) return { why: waiting, help: 'The website address (APP_URL) is not set on the server.' };
+  if (!appBase(plan.appUrl)) return { why: waiting, help: 'The website address (APP_BASE_URL) is not set on the server.' };
 
   // One id per step and attempt, so two engines running at once send one link.
   const id = `book_${createHash('sha256').update(`${key}|${all.filter((b) => b.flowKey === key).length}`).digest('hex').slice(0, 40)}`;

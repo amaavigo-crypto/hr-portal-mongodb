@@ -14,7 +14,6 @@ import { authErrorResponse, requireActiveTenant, type AuthContext } from './auth
 import { getApplication, getCompanyName, rateLimited } from './recruitmentData.js';
 import { dispatchLiveEmail } from './serverEmail.js';
 import { MANAGE_PERMS, getItem, listItems, newId, putItem, requisitionForApplication, whoIs, type Item, type PipeRequest } from './pipelineApi.js';
-import { envSiteUrl } from './siteUrl.js';
 
 type Result = { status: number; json: any };
 const db = () => adminDb();
@@ -25,7 +24,7 @@ const fail = (status: number, error: string): Result => ({ status, json: { succe
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export const NO_RESPONSE_DAYS = 3;
 const isHr = (ctx: AuthContext) => ctx.isCompanyAdmin || MANAGE_PERMS.some((p) => ctx.perms.includes(p));
-const link = (origin: string | undefined, token: string) => `${(envSiteUrl() || origin || '').replace(/\/$/, '')}/?screen=${token}`;
+const link = (origin: string | undefined, token: string) => `${(process.env.APP_BASE_URL || origin || '').replace(/\/$/, '')}/?screen=${token}`;
 
 async function create(ctx: AuthContext, b: any, origin?: string): Promise<Result> {
   const cid = ctx.companyId!;

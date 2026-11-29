@@ -16,13 +16,12 @@
  * Deployment variables (set once by the platform owner):
  *   GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET   OAuth client of a Google Cloud project with the Calendar API enabled
  *   GOOGLE_TOKEN_KEY                          any long random text; encrypts stored tokens and signs the sign-in `state`
- *   APP_URL                                   public address of this app; the redirect address is <APP_URL>/api/recruitment/google-callback
+ *   APP_BASE_URL                              public address of this app; the redirect address is <APP_BASE_URL>/api/recruitment/google-callback
  *                                             (or set GOOGLE_REDIRECT_URI to use another address, which must match Google exactly)
  */
 import crypto from 'node:crypto';
 import { adminDb } from './firebaseAdmin.js';
 import { authErrorResponse, requireActiveTenant, type AuthContext } from './authContext.js';
-import { envSiteUrl } from './siteUrl.js';
 
 type Result = { status: number; json: any };
 const db = () => adminDb();
@@ -110,8 +109,8 @@ export async function googleStatus(cid: string): Promise<{ platformReady: boolea
   return { platformReady, connected: !!s && s.status === 'CONNECTED', needsReconnect: !!s && s.status === 'NEEDS_RECONNECT', email: s?.email || '', connectedAt: s?.connectedAt || '' };
 }
 
-const redirectUri = (origin?: string) => env('GOOGLE_REDIRECT_URI') || `${(envSiteUrl() || origin || '').replace(/\/+$/, '')}/api/recruitment/google-callback`;
-const homeUrl = (origin?: string) => `${(envSiteUrl() || origin || '').replace(/\/+$/, '')}/`;
+const redirectUri = (origin?: string) => env('GOOGLE_REDIRECT_URI') || `${(env('APP_BASE_URL') || origin || '').replace(/\/+$/, '')}/api/recruitment/google-callback`;
+const homeUrl = (origin?: string) => `${(env('APP_BASE_URL') || origin || '').replace(/\/+$/, '')}/`;
 
 async function accessToken(cid: string): Promise<{ token?: string; error?: string; notConnected?: boolean }> {
   const hit = tokenCache.get(cid);
