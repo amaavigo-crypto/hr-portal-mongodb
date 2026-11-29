@@ -8,6 +8,7 @@ import { defaultStorageProvider } from './src/services/storage';
 import { defaultEmailProvider } from './src/services/email';
 import { routeEmail } from './api/_lib/emailGate';
 import { runFollowUpsAll } from './api/_lib/followUpApi';
+import { sweepBookings } from './api/_lib/bookingApi';
 import { routeHiring } from './api/_lib/hiringRouter.js';
 import { routeApply } from './api/_lib/applicationsApi';
 import { routeHrbp } from './api/_lib/hrbpApi.js';
@@ -1081,6 +1082,13 @@ async function startServer() {
         console.warn('[Scheduler] Daily re-review check error:', err);
       }
     }, 24 * 60 * 60 * 1000);
+
+    // Interview booking links: one reminder to the candidate, expiry, and telling HR. Only does anything when links exist.
+    setInterval(() => {
+      sweepBookings()
+        .then((r) => { if (r.reminded || r.expired || r.alerts) console.log(`[Scheduler] Booking links: ${r.reminded} reminded, ${r.expired} expired, ${r.alerts} alerts.`); })
+        .catch((err) => console.warn('[Scheduler] Booking pass error:', err?.message || err));
+    }, 30 * 60 * 1000);
 
     // Hiring follow-ups: only companies that switched them on, only in working hours, once a day per person per task.
     setInterval(() => {
