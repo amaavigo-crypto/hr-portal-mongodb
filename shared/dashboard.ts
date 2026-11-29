@@ -39,7 +39,8 @@ export interface WidgetTarget {
     | 'talent-acquisition-overview'
     | 'talent-acquisition-requisitions'
     | 'my-hiring'
-    | 'administration';
+    | 'administration'
+    | 'audit-trail';
   section?: string;
   /** Document module only: which of its tabs to open. */
   docTab?: 'creator' | 'reviewer' | 'compliance' | 'employee';

@@ -52,6 +52,7 @@ const PlatformAdminView = lazyPage(() => import('./components/PlatformAdminView'
 const AdminModule = lazyPage(() => import('./components/AdminModule').then((m) => m.AdminModule));
 const PolicySuggestionsDashboard = lazyPage(() => import('./components/PolicySuggestionsDashboard').then((m) => m.PolicySuggestionsDashboard));
 const AuditLogView = lazyPage(() => import('./components/AuditLogView').then((m) => m.AuditLogView));
+const AuditTrailModule = lazyPage(() => import('./components/AuditTrailModule').then((m) => m.AuditTrailModule));
 const TalentAcquisitionOverview = lazyPage(() => import('./components/TalentAcquisitionOverview').then((m) => m.TalentAcquisitionOverview));
 const RequisitionsModule = lazyPage(() => import('./components/RequisitionsModule').then((m) => m.RequisitionsModule));
 const OnboardingModule = lazyPage(() => import('./components/OnboardingModule').then((m) => m.OnboardingModule));
@@ -606,7 +607,15 @@ export default function App() {
         >
           {hrAgentModule === 'home' && (
             <div className="flex-1 min-w-0 overflow-y-auto">
-              <HomePage fallbackName={currentUser.name} onOpen={openDashboardTarget} />
+              <HomePage fallbackName={currentUser.name} onOpen={openDashboardTarget} isAdmin={!!currentUser.isCompanyAdmin} />
+            </div>
+          )}
+
+          {hrAgentModule === 'audit-trail' && currentUser.isCompanyAdmin && (
+            <div className="flex-1 min-w-0 overflow-y-auto">
+              <div className="w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+                <AuditTrailModule onBack={() => handleSelectHRAgentModule('home')} />
+              </div>
             </div>
           )}
 

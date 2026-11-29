@@ -80,7 +80,9 @@ export type HRAgentModule =
   | 'payroll'
   | 'people'
   | 'employee'
-  | 'administration';
+  | 'administration'
+  /** Company Admins only, opened from Quick Actions on Home; deliberately not in the sidebar. */
+  | 'audit-trail';
 
 interface HRAgentShellProps {
   currentUser: User;
@@ -148,7 +150,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
   // Auto-redirect if currently selected module is not permitted
   useEffect(() => {
     if (activeModule === 'home' || activeModule === 'policies') return;
-    if (activeModule === 'administration' || activeModule === 'leave-management' || activeModule === 'payroll' || activeModule === 'people' || activeModule === 'employee' || activeModule === 'my-hiring' || activeModule === 'hrbp' || activeModule === 'performance' || activeModule === 'tasks' || activeModule === 'hiring-automation' || activeModule === 'wellbeing') return;
+    if (activeModule === 'administration' || activeModule === 'leave-management' || activeModule === 'payroll' || activeModule === 'people' || activeModule === 'employee' || activeModule === 'my-hiring' || activeModule === 'hrbp' || activeModule === 'performance' || activeModule === 'tasks' || activeModule === 'hiring-automation' || activeModule === 'wellbeing' || activeModule === 'audit-trail') return;
     if (activeModule === 'document-version-control' && !hasDocGovAccess && hasTalentAccess) {
       onSelectModule('talent-acquisition-overview');
     } else if (
@@ -212,6 +214,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
   };
   const crumb: { section: string; page: string } | null = (() => {
     if (activeModule === 'home') return null;
+    if (activeModule === 'audit-trail') return { section: 'Audit Trail', page: '' };
     if (activeModule.startsWith('talent-acquisition')) {
       if (activeModule === 'talent-acquisition-requisitions' && !hasTalentAccess) return { section: pageTitle, page: '' };
       return { section: 'Talent Acquisition', page: TA_PAGES[activeModule] || '' };
