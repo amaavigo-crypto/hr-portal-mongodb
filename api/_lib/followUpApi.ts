@@ -15,6 +15,7 @@ import { adminDb } from './firebaseAdmin.js';
 import { authErrorResponse, requireActiveTenant, type AuthContext } from './authContext.js';
 import { getCompanyName, listApplications } from './recruitmentData.js';
 import { MANAGE_PERMS, getItem, listItems, putItem, whoIs, type Item, type PipeRequest } from './pipelineApi.js';
+import { appBase, feedbackLink } from './interviewApi.js';
 import { dispatchLiveEmail } from './serverEmail.js';
 import {
   WORKING_HOURS_TEXT, cleanFollowUpSettings, defaultFollowUpSettings, dueEscalations, dueReminders, isWorkingTime, istDayOf,
@@ -77,7 +78,7 @@ export async function gatherFollowUpFacts(cid: string): Promise<{ facts: FollowU
     interviews: interviews.filter((i) => i.status === 'SCHEDULED' && !gone(i.applicationId)).map((i) => ({
       id: i.id, applicationId: i.applicationId, candidateName: i.candidateName, round: i.round || 'interview', position: i.positionTitle || '', status: i.status,
       startIso: i.startIso, durationMinutes: i.durationMinutes,
-      pending: (i.panel || []).filter((p: any) => !(i.scorecards || []).some((c: any) => c.interviewerId === p.uid) && byUid.has(p.uid)).map((p: any) => contact(byUid.get(p.uid)!)),
+      pending: (i.panel || []).filter((p: any) => !(i.scorecards || []).some((c: any) => c.interviewerId === p.uid) && (p.external || byUid.has(p.uid))).map((p: any) => (p.external ? { email: String(p.email), name: String(p.name) } : contact(byUid.get(p.uid)!))),
     })),
     waiting: runs.filter((r) => (r.status === 'WAITING' || r.status === 'STUCK') && !r.waitUntil && !gone(r.applicationId)).map((r) => {
       const task = tasks.find((x) => x.runId === r.id && x.stepId === r.stepId && x.status === 'OPEN');
@@ -126,6 +127,17 @@ export async function planFollowUps(cid: string, settings: FollowUpSettings): Pr
   return { pending, logs };
 }
 
+/** An outside interviewer cannot sign in, so their feedback reminder carries their own private link (made only when sending). */
+async function withPrivateLink(cid: string, d: DueReminder): Promise<string> {
+  if (d.ruleId !== 'feedback') return d.body;
+  const i = await getItem(cid, d.targetKey.replace(/^interview:/, ''), 'interview');
+  const member = (i?.panel || []).find((p: any) => p.external && String(p.email).toLowerCase() === d.to.email.toLowerCase());
+  const base = appBase(i?.appUrl);
+  if (!i || !member || !base) return d.body;
+  const line = `Give your feedback here (a private link for you only): ${await feedbackLink(i, member.uid, base)}`;
+  return d.body.replace(/Open (it here: \S*|Hiring in the HR portal to do it\.)/, line);
+}
+
 export interface FollowUpPass { enabled: boolean; workingTime: boolean; sent: number; failed: number }
 
 /** One pass for one company. Does nothing unless the company switched follow-ups on and it is working time. */
@@ -147,7 +159,7 @@ export async function runFollowUps(cid: string): Promise<FollowUpPass> {
     if (!mine) continue;
     let error = '';
     try {
-      const r = await mailer({ to: d.to.email, recipientName: d.to.name, fromName: company, subject: d.subject, body: d.body });
+      const r = await mailer({ to: d.to.email, recipientName: d.to.name, fromName: company, subject: d.subject, body: await withPrivateLink(cid, d) });
       if (!r.success) error = r.error || 'The email service did not accept the message.';
     } catch (e: any) { error = e?.message || 'The email could not be sent.'; }
     await putItem({ ...entry, status: error ? 'FAILED' : 'SENT', ...(error ? { error: error.slice(0, 300) } : {}) });

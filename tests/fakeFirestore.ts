@@ -75,7 +75,8 @@ class InMemoryFirestore {
       const writes: (() => Promise<void>)[] = [];
       const reads: [DocRef, string][] = [];
       const tx = {
-        get: async (r: DocRef) => { const snap = await r.get(); reads.push([r, r.raw()]); await Promise.resolve(); return snap; },
+        // The version is noted in the same tick the record is read, so a save landing in between is seen as a conflict.
+        get: async (r: DocRef) => { reads.push([r, r.raw()]); const snap = await r.get(); await Promise.resolve(); return snap; },
         set: (r: DocRef, d: Doc, o?: any) => { writes.push(() => r.set(d, o)); },
         update: (r: DocRef, d: Doc) => { writes.push(() => r.update(d)); },
       };

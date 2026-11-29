@@ -41,6 +41,7 @@ import { downloadDocumentWithIntactFormat } from './utils/documentStamper';
 import { FileText, X, Download, ExternalLink, Users, FileSpreadsheet, UserCheck } from 'lucide-react';
 import { StatusBadge } from './components/StatusBadge';
 import { HRAgentShell, HRAgentModule } from './components/HRAgentShell';
+import { pipelineService } from './services/pipelineService';
 import { HiringShell } from './components/hiring/shell/HiringShell';
 import { HiringHome } from './components/hiring/shell/HiringHome';
 import { HiringOnboarding } from './components/hiring/shell/HiringOnboarding';
@@ -170,6 +171,12 @@ export default function App() {
     } catch { /* nothing to remember */ }
   }, [currentUser]);
 
+  // Arriving from the "Give feedback" link in an email (main.tsx remembered which interview): open My interviews.
+  useEffect(() => {
+    if (!currentUser) return;
+    try { if (sessionStorage.getItem('amaavigo_open_interview')) setHrAgentModule('my-hiring'); } catch { /* nothing to open */ }
+  }, [currentUser]);
+
   // URL Routing synchronization to maintain clean URLs across roles
   useEffect(() => {
     try {
@@ -225,6 +232,8 @@ export default function App() {
     governanceEngine.getDocumentSuggestions()
   );
   const [notificationCount, setNotificationCount] = useState(0);
+  const [hiringUnread, setHiringUnread] = useState(0);
+  const [hiringOpenKey, setHiringOpenKey] = useState(0);
   const [pendingComplianceCount, setPendingComplianceCount] = useState(0);
 
   // Modals
@@ -359,6 +368,16 @@ export default function App() {
 
   // Company data is only loaded once the person is signed in AND their company is approved.
   const sessionReady = session.kind === 'ready';
+
+  // The dot on the bell also counts unread interview updates. Checked on sign-in, when the panel closes, and every 2 minutes.
+  useEffect(() => {
+    if (!sessionReady || isNotifDrawerOpen) return;
+    let live = true;
+    const check = () => pipelineService.updates().then((r: any) => { if (live) setHiringUnread(Number(r.unread) || 0); }).catch(() => undefined);
+    check();
+    const t = setInterval(check, 120_000);
+    return () => { live = false; clearInterval(t); };
+  }, [sessionReady, isNotifDrawerOpen]);
   useEffect(() => {
     if (!sessionReady) return;
     refreshData();
@@ -609,7 +628,7 @@ export default function App() {
           onRefreshData={refreshData}
           pendingPolicyCount={employeePendingCount}
           onOpenNotifications={() => setIsNotifDrawerOpen(true)}
-          notificationCount={notificationCount}
+          notificationCount={notificationCount + hiringUnread}
         >
           {hrAgentModule === 'home' && (
             <div className="flex-1 min-w-0 overflow-y-auto">
@@ -852,8 +871,8 @@ export default function App() {
                 ) : home)}
                 {m === 'talent-acquisition-onboarding' && (access.talent ? <HiringOnboarding currentUser={currentUser} /> : home)}
                 {m === 'talent-acquisition-careers' && (access.talent && access.manageFlows ? <CareersAdmin /> : home)}
-                {m === 'my-hiring' && <MyHiringModule currentUser={currentUser} />}
-                {m === 'hiring-automation' && (access.manageFlows ? <HiringAutomationModule currentUser={currentUser} /> : home)}
+                {m === 'my-hiring' && <MyHiringModule key={hiringOpenKey} currentUser={currentUser} />}
+                {m === 'hiring-automation' && (access.manageFlows ? <HiringAutomationModule currentUser={currentUser} users={allUsers} /> : home)}
               </HiringShell>
             );
           })()}
@@ -1039,6 +1058,14 @@ export default function App() {
       {/* NOTIFICATION LOG DRAWER */}
       <NotificationDrawer
         isOpen={isNotifDrawerOpen}
+        onOpenUpdate={(link) => {
+          const interview = link.startsWith('hiring-interview:') ? link.slice('hiring-interview:'.length) : '';
+          if (interview) {
+            try { sessionStorage.setItem('amaavigo_open_interview', interview); } catch { /* opens the list */ }
+            setHiringOpenKey((k) => k + 1);
+            handleSelectHRAgentModule('my-hiring');
+          } else if (link === 'hiring-candidates') handleSelectHRAgentModule('talent-acquisition-pipeline');
+        }}
         onClose={() => setIsNotifDrawerOpen(false)}
       />
       {session.kind === 'ready' && currentUser && !claimAppMode() && <QuickClaimLauncher />}

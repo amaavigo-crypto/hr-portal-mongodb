@@ -7,6 +7,8 @@
  *   int-list                                    HR sees every interview; an interviewer sees the ones they are on
  *   int-panel-skip                              HR releases an interviewer who cannot give feedback, so the interview is not stuck (reason kept)
  *   int-feedback-get / int-feedback-submit      blind scorecards (see shared/interviewEngine.ts)
+ *   int-brief                                   candidate resume and job details for the people on an interview
+ *   fb-public-get / fb-public-submit            an outside interviewer's own feedback page (/?feedback=<token>, no sign-in)
  *   int-ai-summary                              summary of the panel's feedback, once everyone has submitted
  *   int-send-reminders                          emails the 24-hour and 1-hour reminders that are due (cron or HR)
  *   cand-detail / pipe-board                    one candidate with everything, and the board of all candidates
@@ -15,10 +17,13 @@ import { flowAdvanceHook } from './flowApi.js';
 import { createTeamsMeeting, sendWhatsApp } from './integrations.js';
 import { cancelGoogleMeeting, createGoogleMeeting, updateGoogleMeeting } from './googleCalendar.js';
 import { adminDb } from './firebaseAdmin.js';
+import { createHash, randomBytes } from 'node:crypto';
+import { inApp } from './leaveCore.js';
+import { listJobDescriptions } from './jobDescriptions.js';
 import { authErrorResponse, requireActiveTenant, type AuthContext } from './authContext.js';
-import { getApplication, listApplications, type ApplicationDoc } from './recruitmentData.js';
+import { designationKey, getApplication, getCompanyName, listApplications, rateLimited, type ApplicationDoc } from './recruitmentData.js';
 import { dispatchLiveEmail } from './serverEmail.js';
-import { MANAGE_PERMS, getItem, listItems, newId, putItem, saveRating, scoreFor, whoIs, type Item, type PipeRequest } from './pipelineApi.js';
+import { MANAGE_PERMS, getItem, listItems, newId, putItem, requisitionForApplication, saveRating, scoreFor, whoIs, type Item, type PipeRequest } from './pipelineApi.js';
 import {
   DEFAULT_CRITERIA, RECOMMENDATION_LABEL, blindView, buildIcs, reminderTimes, summarise, validateScorecard, type Scorecard,
 } from '../../shared/interviewEngine.js';
@@ -30,6 +35,8 @@ const str = (v: unknown, max = 300) => (v === null || v === undefined || typeof 
 const num = (v: unknown): number | null => (v === '' || v === null || v === undefined || !Number.isFinite(Number(v)) ? null : Number(v));
 const ok = (extra: Record<string, any> = {}): Result => ({ status: 200, json: { success: true, ...extra } });
 const fail = (status: number, error: string, extra: Record<string, any> = {}): Result => ({ status, json: { success: false, error, ...extra } });
+export const companyIsActive = async (cid: string): Promise<boolean> => { const c = await db().collection('companies').doc(cid).get(); return c.exists && c.get('status') === 'ACTIVE'; };
+export const clientIp = (h: Record<string, any>) => String(h?.['x-real-ip'] || String(h?.['x-forwarded-for'] || '').split(',')[0] || 'unknown').trim().slice(0, 80);
 const isManager = (ctx: AuthContext) => ctx.isCompanyAdmin || MANAGE_PERMS.some((p) => ctx.perms.includes(p));
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -126,7 +133,7 @@ async function assessResult(ctx: AuthContext, b: any): Promise<Result> {
 
 // ------------------------------------------------------------------ interviews
 
-interface PanelMember { uid: string; name: string; email: string }
+export interface PanelMember { uid: string; name: string; email: string; external?: boolean }
 
 let mailer: typeof dispatchLiveEmail = dispatchLiveEmail;
 /** Tests replace the mail sender (pass null to restore the real one). */
@@ -157,9 +164,39 @@ async function resolvePanel(cid: string, raw: unknown): Promise<{ panel?: PanelM
   return { panel };
 }
 
+export const MAX_OUTSIDERS = 5;
+export const outsiderUid = (email: string) => `ext_${createHash('sha256').update(email.trim().toLowerCase()).digest('hex').slice(0, 24)}`;
+
+/** Employees chosen as interviewers, plus outside interviewers (name and email, no login). Together they are the panel. */
+export async function resolveFullPanel(cid: string, ids: unknown, outsiders: unknown, candidateEmail: string): Promise<{ panel?: PanelMember[]; error?: string }> {
+  const rawOut = Array.isArray(outsiders) ? outsiders : [];
+  if (rawOut.length > MAX_OUTSIDERS) return { error: `Add up to ${MAX_OUTSIDERS} outside interviewers.` };
+  const internalIds = Array.isArray(ids) ? ids.filter(Boolean) : [];
+  let panel: PanelMember[] = [];
+  if (internalIds.length || !rawOut.length) {
+    const r = await resolvePanel(cid, internalIds);
+    if (!r.panel) return r;
+    panel = r.panel;
+  }
+  if (rawOut.length) {
+    const staff = await db().collection('employees').where('companyId', '==', cid).get();
+    const staffEmails = new Set(staff.docs.filter((d: any) => d.get('active') !== false).map((d: any) => String(d.get('email') || '').trim().toLowerCase()));
+    for (const o of rawOut as any[]) {
+      const email = str(o?.email, 200).toLowerCase();
+      if (!EMAIL_RE.test(email)) return { error: `"${email || str(o?.name, 60)}" needs a valid email address.` };
+      if (email === candidateEmail.trim().toLowerCase()) return { error: 'The candidate cannot be an interviewer.' };
+      if (staffEmails.has(email)) return { error: `${email} works in your company. Choose them in the interviewers list instead.` };
+      const uid = outsiderUid(email);
+      if (!panel.some((p) => p.uid === uid)) panel.push({ uid, name: str(o?.name, 80) || email.split('@')[0], email, external: true });
+    }
+  }
+  if (panel.length > 8) return { error: 'A panel can have up to 8 interviewers.' };
+  return { panel };
+}
+
 const overlaps = (aStart: number, aMin: number, bStart: number, bMin: number) => aStart < bStart + bMin * 60000 && bStart < aStart + aMin * 60000;
 
-async function findConflicts(cid: string, panel: PanelMember[], startIso: string, minutes: number, ignoreId?: string): Promise<{ name: string; with: string; at: string }[]> {
+export async function findConflicts(cid: string, panel: PanelMember[], startIso: string, minutes: number, ignoreId?: string): Promise<{ name: string; with: string; at: string }[]> {
   const start = new Date(startIso).getTime();
   const out: { name: string; with: string; at: string }[] = [];
   for (const i of await listItems(cid, 'interview')) {
@@ -189,29 +226,88 @@ function inviteFor(i: Item, organizer: { name: string; email: string }, cancel =
 
 const whenText = (iso: string) => new Date(iso).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'full', timeStyle: 'short' }) + ' IST';
 
-async function sendInvites(i: Item, organizer: { name: string; email: string }, kind: 'new' | 'moved' | 'cancelled'): Promise<number> {
+/** The website address used inside emails: the server setting first, otherwise the address a signed-in HR person was using. Never taken from a public page. */
+export const appBase = (saved?: string): string => (process.env.APP_BASE_URL || process.env.APP_URL || saved || '').trim().replace(/\/+$/, '');
+
+// ------------------------------------------------------------------ private feedback links for outside interviewers
+
+/** A link stays usable until this long after the interview ends. */
+export const FEEDBACK_LINK_DAYS = 7;
+const linkId = (token: string) => `fbl_${createHash('sha256').update(token).digest('hex')}`;
+
+/** Only a fingerprint of the token is stored, so the database never holds a usable link. */
+export async function feedbackLink(i: Item, uid: string, base: string): Promise<string> {
+  const token = randomBytes(24).toString('hex');
+  await putItem({ id: linkId(token), companyId: i.companyId, kind: 'fbLink', interviewId: i.id, uid, createdAt: nowIso() });
+  return `${base}/?feedback=${token}`;
+}
+
+/** Who on this interview signs in to the app: employees on the panel, and guests whose email is an active employee's. */
+async function signedInPeople(i: Item): Promise<{ uid: string; email: string }[]> {
+  const out = (i.panel as PanelMember[]).filter((p) => !p.external).map((p) => ({ uid: p.uid, email: p.email.trim().toLowerCase() }));
+  const guests = guestList(i);
+  if (guests.length) {
+    const staff = await db().collection('employees').where('companyId', '==', i.companyId).get();
+    for (const d of staff.docs) {
+      const email = String(d.get('email') || '').trim().toLowerCase();
+      if (d.get('active') !== false && guests.includes(email) && !out.some((x) => x.email === email)) out.push({ uid: String(d.get('authUid') || d.id), email });
+    }
+  }
+  return out;
+}
+
+/** The line that tells an interviewer where to give feedback. Empty when there is nothing safe to link to. */
+async function feedbackLine(i: Item, p: { email: string; uid?: string; external?: boolean }, signedIn: Set<string>): Promise<string> {
+  const base = appBase(i.appUrl);
+  if (!base) return '';
+  if (p.external && p.uid) return `Give your feedback after the interview (a private link for you only, please do not forward it): ${await feedbackLink(i, p.uid, base)}`;
+  return signedIn.has(p.email.trim().toLowerCase()) ? `Give feedback after the interview (sign in first): ${base}/?interview=${i.id}` : '';
+}
+
+type InviteKind = 'new' | 'moved' | 'cancelled';
+
+async function sendInvites(i: Item, organizer: { name: string; email: string }, kind: InviteKind, only?: PanelMember[]): Promise<number> {
   const cancel = kind === 'cancelled';
   const ics = { content: inviteFor(i, organizer, cancel), method: (cancel ? 'CANCEL' : 'REQUEST') as 'REQUEST' | 'CANCEL' };
   let sent = 0;
   const verb = kind === 'new' ? 'scheduled' : kind === 'moved' ? 'rescheduled' : 'cancelled';
-  const people = [{ name: i.candidateName, email: i.candidateEmail, candidate: true }, ...(i.panel as PanelMember[]).map((p) => ({ ...p, candidate: false })), ...guestList(i).map((email) => ({ name: email.split('@')[0], email, candidate: false }))];
-  for (const p of people) {
+  const everyone: (PanelMember & { candidate?: boolean })[] = [
+    { uid: '', name: i.candidateName, email: i.candidateEmail, candidate: true }, ...(i.panel as PanelMember[]),
+    ...guestList(i).map((email) => ({ uid: '', name: email.split('@')[0], email })),
+  ];
+  const people = only || everyone;
+  const signedIn = cancel ? [] : await signedInPeople(i);
+  const signedInEmails = new Set(signedIn.map((x) => x.email));
+  for (const p of people as (PanelMember & { candidate?: boolean })[]) {
     if (!EMAIL_RE.test(p.email)) continue;
+    const feedback = cancel || p.candidate ? '' : await feedbackLine(i, p, signedInEmails);
     const lines = [
       `Hello ${p.name},`, '',
-      p.candidate ? `Your ${i.round} for ${i.positionTitle} has been ${verb}.` : `${i.round} with ${i.candidateName} for ${i.positionTitle} has been ${verb}.`,
+      only ? `You have been taken off the ${i.round} with ${i.candidateName} for ${i.positionTitle}. You do not need to attend.`
+        : p.candidate ? `Your ${i.round} for ${i.positionTitle} has been ${verb}.` : `${i.round} with ${i.candidateName} for ${i.positionTitle} has been ${verb}.`,
       cancel ? '' : `When: ${whenText(i.startIso)} (${i.durationMinutes} minutes)`,
       cancel ? '' : `Mode: ${i.mode}${i.location && !/^https?:\/\//i.test(i.location) ? ` - ${i.location}` : ''}`,
       cancel || !/^https?:\/\//i.test(i.location || '') ? '' : `Join link: ${i.location}`,
+      '', feedback,
       '', cancel ? 'The calendar event has been cancelled.' : 'A calendar invite is attached.',
     ].filter((x, idx, arr) => !(x === '' && arr[idx - 1] === ''));
     if (await safeMail(p.email, p.name, `${cancel ? 'Cancelled: ' : ''}${i.round} - ${i.candidateName} - ${i.positionTitle}`, lines.join('\n'), ics)) sent++;
   }
+  // The same news in the app for everyone who signs in.
+  const targets = only ? only.filter((p) => !p.external && p.uid).map((p) => p.uid) : (cancel ? await signedInPeople(i) : signedIn).map((x) => x.uid);
+  const title = only ? `Taken off an interview: ${i.candidateName}` : `Interview ${verb}: ${i.candidateName}`;
+  try { await inApp(i.companyId, targets, title, `${i.round} for ${i.positionTitle}, ${whenText(i.startIso)}.${cancel || only ? '' : ' Open to see details and give feedback.'}`, cancel || only ? 'hiring' : `hiring-interview:${i.id}`); }
+  catch (e: any) { console.warn('[Interview] in-app update failed:', e?.message || e); }
   return sent;
 }
 
-async function intSchedule(ctx: AuthContext, b: any, existing?: Item): Promise<Result> {
-  const cid = ctx.companyId!;
+export interface ScheduleOptions {
+  /** A video interview must end up with a meeting link (used when a candidate books by themselves). */
+  requireLink?: boolean;
+  appUrl?: string;
+}
+
+export async function scheduleInterview(cid: string, actor: { name: string; email: string }, b: any, existing?: Item, opts: ScheduleOptions = {}): Promise<Result> {
   const a = existing ? await getApplication(cid, existing.applicationId) : await getApplication(cid, str(b.applicationId, 100));
   if (!a) return fail(404, 'Candidate not found.');
   const parsedStart = new Date(str(b.startIso, 40));
@@ -220,12 +316,13 @@ async function intSchedule(ctx: AuthContext, b: any, existing?: Item): Promise<R
   if (new Date(startIso).getTime() < Date.now() - 5 * 60000) return fail(400, 'The interview time is in the past.');
   const minutes = num(b.durationMinutes) ?? 45;
   if (!Number.isInteger(minutes) || minutes < 10 || minutes > 480) return fail(400, 'Duration must be between 10 and 480 minutes.');
-  const { panel, error } = await resolvePanel(cid, b.panel ?? existing?.panel?.map((p: PanelMember) => p.uid));
+  const before = (existing?.panel || []) as PanelMember[];
+  const { panel, error } = await resolveFullPanel(cid, b.panel ?? before.filter((p) => !p.external).map((p) => p.uid), b.outsiders ?? before.filter((p) => p.external), a.email);
   if (!panel) return fail(400, error || 'Panel is not valid.');
   const conflicts = await findConflicts(cid, panel, startIso, minutes, existing?.id);
   if (conflicts.length && !b.force) return fail(409, 'An interviewer already has an interview at that time.', { conflicts, canForce: true });
   const mode = ['Video', 'Phone', 'In person'].includes(str(b.mode, 20)) ? str(b.mode, 20) : existing?.mode || 'Video';
-  const who = await whoIs(ctx);
+  const who = actor.name;
   // Guests: other people who should be in the meeting (not interviewers), given as email addresses.
   const rawGuests = Array.isArray(b.guests) ? b.guests : typeof b.guests === 'string' ? b.guests.split(/[,;\s]+/) : (existing?.guests || []);
   const guests = [...new Set(rawGuests.map((g: any) => str(g, 200).toLowerCase()).filter(Boolean))] as string[];
@@ -268,17 +365,40 @@ async function intSchedule(ctx: AuthContext, b: any, existing?: Item): Promise<R
   }
   // Google is connected but failed: schedule nothing, so no invite ever goes out without its link. HR can try again or paste a link.
   if (meetNote) return fail(502, `${meetNote} Nothing was scheduled and no email was sent. Try again in a moment, or paste a meeting link yourself.`);
+  if (opts.requireLink && mode === 'Video' && !/^https?:\/\//i.test(location)) {
+    if (googleEventId) await cancelGoogleMeeting(cid, googleEventId);
+    return fail(502, 'No meeting link could be created. Connect Google Calendar, set up Teams, or add a meeting link to the slots.');
+  }
   const it: Item = {
     ...(existing || {}), id: existing?.id || newId(), companyId: cid, kind: 'interview', applicationId: a.id, candidateName: a.name, candidateEmail: a.email, positionTitle: a.designation,
     round: str(b.round, 60) || existing?.round || 'Interview', mode, location, teamsLink, googleEventId, meetProvider, guests, candidateMobile: a.mobile || '', startIso, durationMinutes: minutes, panel,
     status: 'SCHEDULED', sequence: existing ? (existing.sequence || 0) + 1 : 0, criteria: existing?.criteria || [...DEFAULT_CRITERIA],
     scorecards: existing?.scorecards || [], reminders: reminderTimes(startIso, nowIso()).map((r) => ({ ...r, sent: false })),
+    appUrl: opts.appUrl || existing?.appUrl || '',
     createdBy: existing?.createdBy || who, createdAt: existing?.createdAt || nowIso(), updatedAt: nowIso(),
   };
   await putItem(it);
   await db().collection('applications').doc(a.id).update({ status: 'Interview Scheduled', interviewDate: startIso.slice(0, 10), updatedAt: nowIso() });
-  const sent = await sendInvites(it, { name: who, email: ctx.email }, existing ? 'moved' : 'new');
+  const sent = await sendInvites(it, actor, existing ? 'moved' : 'new');
+  if (existing) {
+    // Anyone taken off the interview is told, with a calendar cancellation.
+    const still = new Set([...panel.map((p) => p.email.toLowerCase()), ...guests]);
+    const removed = [...before, ...guestList(existing).map((email) => ({ uid: '', name: email.split('@')[0], email }))].filter((p) => !still.has(p.email.toLowerCase()));
+    if (removed.length) await sendInvites({ ...it, panel: removed, guests: [] }, actor, 'cancelled', removed);
+  }
   return ok({ interview: it, invitesSent: sent, meet: { provider: meetProvider, link: mode === 'Video' ? location : '', note: meetNote } });
+}
+
+async function intSchedule(ctx: AuthContext, b: any, existing?: Item, origin?: string): Promise<Result> {
+  const cid = ctx.companyId!;
+  if (!existing && (await listItems(cid, 'booking')).some((x) => x.applicationId === str(b.applicationId, 100) && x.status === 'BOOKING' && Date.parse(x.claimAt) > Date.now() - 60_000)) return fail(409, 'The candidate is booking a time right now. Wait a minute, then refresh.');
+  const r = await scheduleInterview(cid, { name: await whoIs(ctx), email: ctx.email }, b, existing, { appUrl: origin });
+  // HR picked the time themselves, so any booking link waiting for this candidate stops working.
+  if (r.status === 200 && !existing) {
+    await (await import('./bookingApi.js')).closeBookingsFor(cid, r.json.interview.applicationId, 'HR scheduled the interview');
+    await flowAdvanceHook(cid, r.json.interview.applicationId);
+  }
+  return r;
 }
 
 async function intCancel(ctx: AuthContext, b: any): Promise<Result> {
@@ -338,9 +458,16 @@ async function feedbackSubmit(ctx: AuthContext, b: any): Promise<Result> {
   const panelMe = (first.panel as PanelMember[]).find((p) => p.uid === ctx.uid);
   if (!panelMe && !isGuestOf(first, ctx)) return fail(403, 'Only people on this interview (the panel or guests added to the meeting) can submit a scorecard.');
   const me = panelMe || { uid: ctx.uid, name: await whoIs(ctx), email: ctx.email };
-  if (first.status === 'CANCELLED') return fail(409, 'This interview was cancelled.');
-  const parsed = validateScorecard(b.scorecard, first.criteria);
-  if (!parsed.value) return fail(400, parsed.error || 'Scorecard is not valid.');
+  const saved = await saveScorecard(cid, id, first, { uid: ctx.uid, name: me.name || ctx.email }, b.scorecard);
+  if ('error' in saved) return saved.error;
+  return ok({ panelComplete: saved.done, view: viewFor(saved.next, ctx) });
+}
+
+/** Saves one person's scorecard, once. The caller has already checked that this person may give feedback. */
+async function saveScorecard(cid: string, id: string, first: Item, person: { uid: string; name: string }, scorecard: unknown): Promise<{ error: Result } | { next: Item; done: boolean }> {
+  if (first.status === 'CANCELLED') return { error: fail(409, 'This interview was cancelled.') };
+  const parsed = validateScorecard(scorecard as any, first.criteria);
+  if (!parsed.value) return { error: fail(400, parsed.error || 'Scorecard is not valid.') };
 
   // Re-read inside a transaction so two interviewers submitting together cannot overwrite each other.
   const ref = db().collection('hiringItems').doc(id);
@@ -348,8 +475,8 @@ async function feedbackSubmit(ctx: AuthContext, b: any): Promise<Result> {
     const snap = await tx.get(ref);
     const cur = snap.exists ? (snap.data() as Item) : null;
     if (!cur || cur.companyId !== cid) return { error: fail(404, 'Interview not found.') };
-    if ((cur.scorecards || []).some((s: Scorecard) => s.interviewerId === ctx.uid)) return { error: fail(409, 'You have already submitted your scorecard. It cannot be changed.') };
-    const card: Scorecard = { ...parsed.value!, interviewerId: ctx.uid, interviewerName: me.name || ctx.email, submittedAt: nowIso() };
+    if ((cur.scorecards || []).some((s: Scorecard) => s.interviewerId === person.uid)) return { error: fail(409, 'You have already submitted your scorecard. It cannot be changed.') };
+    const card: Scorecard = { ...parsed.value!, interviewerId: person.uid, interviewerName: person.name, submittedAt: nowIso() };
     const cards = [...(cur.scorecards || []), card];
     // Only the panel decides when the interview is complete; a guest's late feedback is added without re-triggering anything.
     const done = cur.status !== 'COMPLETED' && (cur.panel as PanelMember[]).every((p) => cards.some((c) => c.interviewerId === p.uid));
@@ -357,11 +484,12 @@ async function feedbackSubmit(ctx: AuthContext, b: any): Promise<Result> {
     tx.set(ref, JSON.parse(JSON.stringify(next)));
     return { next, done };
   });
-  if ('error' in outcome && outcome.error) return outcome.error;
+  if ('error' in outcome && outcome.error) return { error: outcome.error };
   const { next, done } = outcome as { next: Item; done: boolean };
   if (done) await afterPanelComplete(cid, next);
-  return ok({ panelComplete: done, view: viewFor(next, ctx) });
+  return { next, done };
 }
+
 
 /** Everything that follows once the whole panel has given feedback (or HR released the people who could not). */
 async function afterPanelComplete(cid: string, it: Item): Promise<void> {
@@ -406,6 +534,72 @@ async function intPanelSkip(ctx: AuthContext, b: any): Promise<Result> {
   const { next, done } = outcome as { next: Item; done: boolean };
   if (done) await afterPanelComplete(cid, next);
   return ok({ panelComplete: done, interview: next });
+}
+
+// ------------------------------------------------------------------ the outside interviewer's page (no sign-in)
+
+async function openLink(token: string): Promise<{ error: Result } | { it: Item; member: PanelMember; state: 'OPEN' | 'DONE' | 'CANCELLED' | 'EXPIRED' }> {
+  const notValid = { error: fail(404, 'This link is not valid.') };
+  if (!/^[a-f0-9]{48}$/.test(token)) return notValid;
+  const snap = await db().collection('hiringItems').doc(linkId(token)).get();
+  const link = snap.exists ? (snap.data() as Item) : null;
+  if (!link || link.kind !== 'fbLink') return notValid;
+  const it = await getItem(link.companyId, link.interviewId, 'interview');
+  const member = (it?.panel as PanelMember[] | undefined)?.find((p) => p.uid === link.uid && p.external);
+  if (!it || !member) return notValid;   // taken off the panel: the link stops working
+  if (!(await companyIsActive(link.companyId))) return notValid;
+  const done = (it.scorecards || []).some((c: Scorecard) => c.interviewerId === member.uid);
+  const ends = Date.parse(it.startIso) + it.durationMinutes * 60000;
+  return { it, member, state: done ? 'DONE' : it.status === 'CANCELLED' ? 'CANCELLED' : Date.now() > ends + FEEDBACK_LINK_DAYS * 86400000 ? 'EXPIRED' : 'OPEN' };
+}
+
+async function jobDetails(cid: string, a: ApplicationDoc | null, position: string): Promise<{ jobDescription: string; keySkills: string; jobLocation: string }> {
+  const req: any = a ? await requisitionForApplication(cid, a) : null;
+  let text = String(req?.jd?.text || '');
+  if (!text) { try { text = (await listJobDescriptions(cid)).get(designationKey(position))?.text || ''; } catch { /* no saved description */ } }
+  return { jobDescription: text.slice(0, 20000), keySkills: String(req?.keySkills || ''), jobLocation: String(req?.location || '') };
+}
+
+/** What an outside interviewer sees: their own form and the job. Never the resume, contact details, pay, or anyone's scorecard. */
+async function linkGet(token: string, ip: string): Promise<Result> {
+  if (rateLimited(`fb-get:${ip}`, 40)) return fail(429, 'Too many requests. Please try again in a minute.');
+  const l = await openLink(token);
+  if ('error' in l) return l.error;
+  const base = { state: l.state, companyName: await getCompanyName(l.it.companyId), interviewerName: l.member.name, candidateName: l.it.candidateName, position: l.it.positionTitle, round: l.it.round, startIso: l.it.startIso, durationMinutes: l.it.durationMinutes };
+  if (l.state !== 'OPEN') return ok(base);
+  const { jobDescription, keySkills } = await jobDetails(l.it.companyId, await getApplication(l.it.companyId, l.it.applicationId), l.it.positionTitle);
+  return ok({ ...base, mode: l.it.mode, criteria: l.it.criteria, jobDescription, keySkills });
+}
+
+async function linkSubmit(b: any, ip: string): Promise<Result> {
+  if (rateLimited(`fb-send:${ip}`, 10)) return fail(429, 'Too many requests. Please try again in a minute.');
+  const l = await openLink(str(b.token, 80));
+  if ('error' in l) return l.error;
+  if (l.state !== 'OPEN') return fail(409, l.state === 'DONE' ? 'You have already sent your feedback.' : l.state === 'CANCELLED' ? 'This interview was cancelled.' : 'This link has run out. Please contact HR.');
+  const saved = await saveScorecard(l.it.companyId, l.it.id, l.it, { uid: l.member.uid, name: `${l.member.name} (outside interviewer)` }, b.scorecard);
+  return 'error' in saved ? saved.error : ok({ state: 'DONE' });
+}
+
+// ------------------------------------------------------------------ candidate and job details for the people on an interview
+
+async function intBrief(ctx: AuthContext, q: any): Promise<Result> {
+  const cid = ctx.companyId!;
+  const it = await getItem(cid, str(q.interviewId, 100), 'interview');
+  if (!it) return fail(404, 'Interview not found.');
+  const manager = isManager(ctx);
+  if (!manager && !isPanelOf(it, ctx) && !isGuestOf(it, ctx)) return fail(403, 'You are not on this interview.');
+  if (!manager && it.status === 'CANCELLED') return fail(409, 'This interview was cancelled.');
+  const a = await getApplication(cid, it.applicationId);
+  const resume = String(a?.resumeUrl || '');
+  const facts = (await listItems(cid, 'resume')).find((r) => r.applicationId === it.applicationId)?.facts;
+  // Deliberately no email, phone number or pay: an interviewer does not need them.
+  return ok({
+    candidateName: it.candidateName, position: it.positionTitle,
+    experience: a?.totalExperienceYears ?? a?.experience ?? '', qualification: String((a as any)?.qualification || ''),
+    resumeUrl: /^(https?:\/\/|\/api\/recruitment\/careers-resume-file\?)/i.test(resume) ? resume : '',
+    skillsFound: facts?.skillsFound || [],
+    ...(await jobDetails(cid, a, it.positionTitle)),
+  });
 }
 
 // ------------------------------------------------------------------ AI summary
@@ -481,11 +675,12 @@ export async function sendDueReminders(only?: string): Promise<{ sent: number; c
     if (!due.length) continue;
     // A reminder is sent once. If both the 24h and 1h are overdue (cron ran late), only the closest one goes out.
     const pick = due[due.length - 1];
-    const people = [{ name: i.candidateName, email: i.candidateEmail }, ...(i.panel as PanelMember[])];
+    const people: { uid?: string; name: string; email: string; external?: boolean }[] = [{ name: i.candidateName, email: i.candidateEmail }, ...(i.panel as PanelMember[])];
+    const signedIn = new Set((await signedInPeople(i)).map((x) => x.email));
     for (const p of people) {
       if (!EMAIL_RE.test(p.email)) continue;
       if (p.email === i.candidateEmail && i.candidateMobile) await sendWhatsApp(i.candidateMobile, `Reminder: ${i.round} for ${i.positionTitle} ${pick.kind === '1h' ? 'in about an hour' : 'tomorrow'} (${whenText(i.startIso)}).${i.location ? ` ${i.location}` : ''}`);
-      if (await safeMail(p.email, p.name, `Reminder: ${i.round} with ${i.candidateName} ${pick.kind === '1h' ? 'in about an hour' : 'tomorrow'}`, `Hello ${p.name},\n\nA reminder: ${i.round} for ${i.positionTitle}\nWhen: ${whenText(i.startIso)}\nMode: ${i.mode}${i.location ? ` - ${i.location}` : ''}\n`)) sent++;
+      if (await safeMail(p.email, p.name, `Reminder: ${i.round} with ${i.candidateName} ${pick.kind === '1h' ? 'in about an hour' : 'tomorrow'}`, `Hello ${p.name},\n\nA reminder: ${i.round} for ${i.positionTitle}\nWhen: ${whenText(i.startIso)}\nMode: ${i.mode}${i.location ? ` - ${i.location}` : ''}\n${p.email === i.candidateEmail ? '' : await feedbackLine(i, p, signedIn)}`)) sent++;
     }
     const reminders = (i.reminders || []).map((r: any) => (new Date(r.at).getTime() <= now ? { ...r, sent: true } : r));
     await d.ref.update({ reminders });
@@ -543,11 +738,22 @@ const ACTIONS: Record<string, { method: 'GET' | 'POST'; who: 'manage' | 'tenant'
   'assess-list': { method: 'GET', who: 'manage' }, 'assess-assign': { method: 'POST', who: 'manage' }, 'assess-result': { method: 'POST', who: 'manage' },
   'int-schedule': { method: 'POST', who: 'manage' }, 'int-reschedule': { method: 'POST', who: 'manage' }, 'int-cancel': { method: 'POST', who: 'manage' }, 'int-panel-skip': { method: 'POST', who: 'manage' },
   'int-list': { method: 'GET', who: 'tenant' }, 'int-feedback-get': { method: 'GET', who: 'tenant' }, 'int-feedback-submit': { method: 'POST', who: 'tenant' },
+  'int-brief': { method: 'GET', who: 'tenant' },
   'int-ai-summary': { method: 'POST', who: 'manage' }, 'int-send-reminders': { method: 'POST', who: 'tenant' },
   'cand-detail': { method: 'GET', who: 'manage' }, 'pipe-board': { method: 'GET', who: 'manage' },
 };
 
 export async function routeInterview(r: PipeRequest): Promise<Result | null> {
+  if (r.action === 'fb-public-get' || r.action === 'fb-public-submit') {
+    try {
+      if (r.method !== (r.action === 'fb-public-get' ? 'GET' : 'POST')) return fail(405, 'Method not allowed.');
+      const ip = clientIp(r.headers);
+      return r.action === 'fb-public-get' ? await linkGet(str(r.query.token, 80), ip) : await linkSubmit(r.body && typeof r.body === 'object' ? r.body : {}, ip);
+    } catch (err: any) {
+      console.error('[Interview] feedback link error:', err);
+      return fail(500, 'Something went wrong. Please try again.');
+    }
+  }
   const spec = ACTIONS[r.action];
   if (!spec) return null;
   try {
@@ -565,18 +771,19 @@ export async function routeInterview(r: PipeRequest): Promise<Result | null> {
       case 'assess-list': return await assessList(cid, r.query);
       case 'assess-assign': return await assessAssign(ctx, b);
       case 'assess-result': return await assessResult(ctx, b);
-      case 'int-schedule': return await intSchedule(ctx, b);
+      case 'int-schedule': return await intSchedule(ctx, b, undefined, r.origin);
       case 'int-reschedule': {
         const it = await getItem(cid, str(b.id, 100), 'interview');
         if (!it) return fail(404, 'Interview not found.');
         if (it.status === 'CANCELLED') return fail(409, 'This interview was cancelled. Schedule a new one.');
-        return await intSchedule(ctx, b, it);
+        return await intSchedule(ctx, b, it, r.origin);
       }
       case 'int-cancel': return await intCancel(ctx, b);
       case 'int-panel-skip': return await intPanelSkip(ctx, b);
       case 'int-list': return await intList(ctx, r.query);
       case 'int-feedback-get': return await feedbackGet(ctx, r.query);
       case 'int-feedback-submit': return await feedbackSubmit(ctx, b);
+      case 'int-brief': return await intBrief(ctx, r.query);
       case 'int-ai-summary': return await intAiSummary(ctx, b);
       case 'cand-detail': return await candDetail(ctx, r.query);
       default: return await pipeBoard(cid, r.query);

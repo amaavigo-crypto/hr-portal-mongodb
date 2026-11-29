@@ -5,7 +5,7 @@ import { pipelineService } from '../../services/pipelineService';
 import { offerService } from '../../services/hiringExtraService';
 import { flowService, type FlowTask } from '../../services/flowService';
 import { hasModulePermission } from '../../utils/authorization';
-import { FeedbackPanel } from '../hiring/InterviewsTab';
+import { FeedbackPanel, InterviewBrief } from '../hiring/InterviewsTab';
 import { awaitingMyFeedback } from '../hiring/shell/homeData';
 
 /** Hiring on the phone: what needs you, a short candidate card and interview feedback. It uses the same server rules as the website. */
@@ -215,7 +215,7 @@ export const RecruiterView: React.FC<{ work: HiringWork; users: User[] }> = ({ w
   if (interview) return (
     <div className="space-y-3">
       <Back onClick={() => { setInterview(null); void work.reload(); }} />
-      <div className={card}><h2 className="text-lg font-extrabold text-slate-900">{interview.candidateName}</h2><p className="mb-3 text-sm text-slate-600">{interview.round} · {when(interview.startIso)}</p><FeedbackPanel interviewId={interview.id} manager={false} onChanged={() => { void work.reload(); }} /></div>
+      <div className={card}><h2 className="text-lg font-extrabold text-slate-900">{interview.candidateName}</h2><p className="mb-3 text-sm text-slate-600">{interview.round} · {when(interview.startIso)}</p><div className="mb-3"><InterviewBrief interviewId={interview.id} /></div><FeedbackPanel interviewId={interview.id} manager={false} onChanged={() => { void work.reload(); }} /></div>
     </div>
   );
   const nothing = !work.feedback.length && !work.offers.length && !work.tasks.length;

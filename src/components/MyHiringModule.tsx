@@ -13,7 +13,7 @@ const TABS: { value: Tab; label: string; Icon: React.ComponentType<{ className?:
 /** For every employee: refer people for open jobs, follow your referrals, and give feedback on interviews you are asked to take. */
 export const MyHiringModule: React.FC<{ currentUser: User }> = () => {
   const [tab, setTab] = useState<Tab>(() => {
-    try { const t = sessionStorage.getItem('amaavigo_hiring_open_tab'); sessionStorage.removeItem('amaavigo_hiring_open_tab'); if (t === 'interviews') return 'interviews'; } catch { /* first tab */ }
+    try { const t = sessionStorage.getItem('amaavigo_hiring_open_tab'); sessionStorage.removeItem('amaavigo_hiring_open_tab'); if (t === 'interviews' || sessionStorage.getItem('amaavigo_open_interview')) return 'interviews'; } catch { /* first tab */ }
     return 'referrals';
   });
   return (

@@ -7,6 +7,8 @@ import { CandidateAi } from './AiTab';
 import { Card, EmptyState, Field, Notice, btnGhost, btnPrimary, input, useRunner } from '../leave/ui';
 import { Loading, Pill, useLoad } from '../common/loadUi';
 import { FeedbackPanel } from './InterviewsTab';
+import { OutsiderEditor, SlotEditor, type Outsider } from './BookingParts';
+import { BookingLinks } from './BookingLinks';
 import { SidePanel } from './shell/SidePanel';
 import { STAGES, stageOf } from './PipelineBoard';
 
@@ -44,6 +46,21 @@ export const CandidateDrawer: React.FC<{ id: string; users: User[]; onClose: () 
   const [asg, setAsg] = useState({ title: '', type: 'TECHNICAL', maxScore: '100', passScore: '60', link: '', dueOn: '' });
   const [iv, setIv] = useState({ startLocal: '', durationMinutes: '45', mode: 'Video', location: '', round: 'Interview', panel: [] as string[], guests: '' });
   const google = useLoad(() => pipelineService.googleStatus(), []);
+  const [picker, setPicker] = useState<'hr' | 'candidate'>('hr');
+  const [outsiders, setOutsiders] = useState<Outsider[]>([]);
+  const [slots, setSlots] = useState<string[]>([]);
+  const [useSaved, setUseSaved] = useState(false);
+  const [days, setDays] = useState('3');
+  const links = useLoad(() => pipelineService.bookings(id), [id]);
+  const savedRounds: string[] = links.data?.savedRounds || [];
+  const savedForRound = savedRounds.find((r) => r.trim().toLowerCase() === iv.round.trim().toLowerCase());
+  const fromSaved = picker === 'candidate' && useSaved && !!savedForRound;
+  const sendBookingLink = () => run(async () => {
+    const r: any = await pipelineService.bookCreate({ ...iv, applicationId: id, days: Number(days), useSaved: fromSaved, slots, outsiders, guests: iv.guests.split(/[,;\s]+/).filter(Boolean), durationMinutes: Number(iv.durationMinutes) });
+    await Promise.all([links.reload(), reload()]);
+    if (!r.emailSent) throw new Error(`The link was created but the email did not go: ${r.emailError} Copy the link below or press "Send again".`);
+    setSlots([]);
+  }, 'Booking link emailed to the candidate.');
   const [conflict, setConflict] = useState<any[] | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [view, setView] = useState<PanelTab>('overview');
@@ -51,9 +68,9 @@ export const CandidateDrawer: React.FC<{ id: string; users: User[]; onClose: () 
   const staff = users.filter((u) => u.active !== false).sort((x, y) => x.name.localeCompare(y.name));
   const schedule = (force = false) => run(async () => {
     try {
-      await pipelineService.schedule({ ...iv, guests: iv.guests.split(/[,;\s]+/).filter(Boolean), applicationId: id, startIso: new Date(iv.startLocal).toISOString(), durationMinutes: Number(iv.durationMinutes), force });
+      await pipelineService.schedule({ ...iv, outsiders, guests: iv.guests.split(/[,;\s]+/).filter(Boolean), applicationId: id, startIso: new Date(iv.startLocal).toISOString(), durationMinutes: Number(iv.durationMinutes), force });
       setConflict(null);
-      await reload();
+      await Promise.all([reload(), links.reload()]);
     } catch (e: any) {
       if (/already has an interview/i.test(e?.message || '')) setConflict([{}]);
       throw e;
@@ -171,16 +188,31 @@ export const CandidateDrawer: React.FC<{ id: string; users: User[]; onClose: () 
             {d.data.interviews.map((i: any) => (
               <div key={i.id} className="border-b border-slate-100 py-2 text-xs">
                 <div className="flex items-center justify-between gap-2"><div><span className="font-bold text-slate-800">{i.round}</span> <span className="text-slate-500">{when(i.startIso)} - {i.mode}</span></div><Pill tone={i.status === 'COMPLETED' ? 'green' : i.status === 'CANCELLED' ? 'slate' : 'blue'}>{i.status.toLowerCase()}</Pill></div>
-                <div className="text-slate-500">Panel: {(i.panel as any[]).map((p) => p.name).join(', ')} - {i.submittedCount}/{(i.panel as any[]).length} scorecards</div>
+                <div className="text-slate-500">Panel: {(i.panel as any[]).map((p) => (p.external ? `${p.name} (outside)` : p.name)).join(', ')} - {i.submittedCount}/{(i.panel as any[]).length} scorecards</div>
                 {Array.isArray(i.guests) && i.guests.length > 0 && <div className="text-slate-500">Also invited: {i.guests.join(', ')}</div>}
                 {i.status !== 'CANCELLED' && /^https?:\/\//i.test(i.location || '') && <div><a className="text-[#FA7014] underline" href={i.location} target="_blank" rel="noreferrer">{i.meetProvider === 'google' ? 'Join Google Meet' : 'Meeting link'}</a></div>}
                 {i.status !== 'CANCELLED' && <button className={`${btnGhost} mt-1`} onClick={() => setOpen(open === i.id ? null : i.id)}>{open === i.id ? 'Hide feedback' : 'Feedback'}</button>}
                 {open === i.id && <div className="mt-2"><FeedbackPanel interviewId={i.id} manager onChanged={reload} /></div>}
               </div>
             ))}
+            <BookingLinks links={links} onChanged={reload} />
+            <fieldset className="mt-4 border-t border-slate-100 pt-3">
+              <legend className="sr-only">Who picks the time?</legend>
+              <p aria-hidden className="mb-1.5 text-xs font-bold text-slate-700">Who picks the time?</p>
+              <div className="flex flex-wrap gap-2">
+                {([['hr', "I'll pick it"], ['candidate', 'Candidate picks it']] as const).map(([v, label]) => (
+                  <label key={v} className={`cursor-pointer rounded-lg border px-3 py-2 text-xs font-bold ${picker === v ? 'border-[#c2500a] bg-[#fdf1e9] text-[#8f3a06]' : 'border-slate-300 bg-white text-slate-700'}`}>
+                    <input type="radio" name="who-picks" className="sr-only" checked={picker === v} onChange={() => setPicker(v)} />{label}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
             <div className="mt-3 grid gap-3 md:grid-cols-2">
-              <Field label="Date and time (your time)"><input className={input} type="datetime-local" value={iv.startLocal} onChange={(e) => setIv({ ...iv, startLocal: e.target.value })} /></Field>
+              {picker === 'hr' && <Field label="Date and time (your time)"><input className={input} type="datetime-local" value={iv.startLocal} onChange={(e) => setIv({ ...iv, startLocal: e.target.value })} /></Field>}
               <Field label="Round"><input className={input} value={iv.round} onChange={(e) => setIv({ ...iv, round: e.target.value })} /></Field>
+              {picker === 'candidate' && <Field label="Days the candidate has to pick"><input className={input} type="number" min={1} max={14} value={days} onChange={(e) => setDays(e.target.value)} /></Field>}
+              {picker === 'candidate' && savedForRound && <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 md:col-span-2"><input type="checkbox" checked={useSaved} onChange={(e) => setUseSaved(e.target.checked)} />Use the saved slots for "{savedForRound}" (their interviewers, times and meeting details)</label>}
+              {!fromSaved && <>
               <Field label="Mode"><select className={input} value={iv.mode} onChange={(e) => setIv({ ...iv, mode: e.target.value })}><option>Video</option><option>Phone</option><option>In person</option></select></Field>
               <Field label="Minutes"><input className={input} type="number" value={iv.durationMinutes} onChange={(e) => setIv({ ...iv, durationMinutes: e.target.value })} /></Field>
               <div className="md:col-span-2"><Field label={iv.mode === 'Video' && google.data?.connected ? 'Meeting link (leave empty to create a Google Meet)' : 'Meeting link or address'}><input className={input} value={iv.location} onChange={(e) => setIv({ ...iv, location: e.target.value })} placeholder={iv.mode === 'Video' && google.data?.connected ? 'A Google Meet link is created for you' : ''} /></Field>
@@ -197,9 +229,14 @@ export const CandidateDrawer: React.FC<{ id: string; users: User[]; onClose: () 
                 <select multiple className={`${input} h-28`} value={iv.panel} onChange={(e) => setIv({ ...iv, panel: Array.from(e.target.selectedOptions).map((o) => o.value) })}>
                   {staff.map((u) => <option key={u.id} value={u.id}>{u.name}{u.departmentName ? ` - ${u.departmentName}` : ''}</option>)}
                 </select></Field></div>
+              <div className="md:col-span-2"><OutsiderEditor value={outsiders} onChange={setOutsiders} /></div>
+              {picker === 'candidate' && <div className="md:col-span-2"><SlotEditor slots={slots} onChange={setSlots} /></div>}
+              </>}
             </div>
             {conflict && <Notice tone="warn">An interviewer is already booked then. Pick another time, or <button className="underline" onClick={() => schedule(true)}>schedule anyway</button>.</Notice>}
-            <button className={`${btnPrimary} mt-3`} disabled={busy || !iv.startLocal || iv.panel.length === 0} onClick={() => schedule(false)}>Schedule and send invites</button>
+            {picker === 'hr'
+              ? <button className={`${btnPrimary} mt-3`} disabled={busy || !iv.startLocal || (iv.panel.length === 0 && outsiders.length === 0)} onClick={() => schedule(false)}>Schedule and send invites</button>
+              : <button className={`${btnPrimary} mt-3`} disabled={busy || (!fromSaved && (!slots.length || (iv.panel.length === 0 && outsiders.length === 0)))} onClick={sendBookingLink}>Send booking link</button>}
           </Card>
           )}
         </div>

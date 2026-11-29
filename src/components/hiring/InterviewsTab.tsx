@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { pipelineService } from '../../services/pipelineService';
 import { Card, EmptyState, Field, Notice, btnGhost, btnPrimary, input, useRunner } from '../leave/ui';
 import { Loading, Pill, useLoad } from '../common/loadUi';
@@ -88,10 +88,46 @@ const SkipInterviewer: React.FC<{ interview: any; onDone: () => void }> = ({ int
   );
 };
 
+/** The candidate's resume and the job, for the people on the interview. No contact details or pay. */
+export const InterviewBrief: React.FC<{ interviewId: string }> = ({ interviewId }) => {
+  const b = useLoad(() => pipelineService.brief(interviewId), [interviewId]);
+  const d: any = b.data;
+  return (
+    <div className="space-y-2 rounded-lg border border-slate-200 p-3 text-xs text-slate-700">
+      <Loading error={b.error} loading={b.loading} />
+      {d && (
+        <>
+          <p><strong>{d.candidateName}</strong> - {d.position}{d.experience !== '' && ` - experience: ${d.experience}${typeof d.experience === 'number' ? ' years' : ''}`}{d.qualification && ` - ${d.qualification}`}</p>
+          {d.resumeUrl ? <a className={btnGhost} href={d.resumeUrl} target="_blank" rel="noreferrer">Open resume</a> : <p className="text-slate-500">No resume file is saved for this candidate. Ask HR if you need it.</p>}
+          {(d.skillsFound || []).length > 0 && <p><strong>Skills in the resume:</strong> {d.skillsFound.join(', ')}</p>}
+          <div className="border-t border-slate-100 pt-2">
+            <p className="font-bold text-slate-800">Job details{d.jobLocation ? ` - ${d.jobLocation}` : ''}</p>
+            {d.keySkills && <p><strong>Key skills:</strong> {d.keySkills}</p>}
+            {d.jobDescription ? <p className="mt-1 max-h-64 overflow-y-auto whitespace-pre-wrap">{d.jobDescription}</p> : <p className="text-slate-500">No job description is saved for this role.</p>}
+          </div>
+        </>
+      )}
+    </div>
+  );
+};
+
 /** Interviews: HR sees all; an interviewer sees the ones they are on and can open the scorecard. */
 export const InterviewsTab: React.FC = () => {
   const list = useLoad(() => pipelineService.interviews(), []);
   const [open, setOpen] = useState<string | null>(null);
+  const [details, setDetails] = useState<string | null>(null);
+  // Arriving from a "Give feedback" email link or an in-app update: open that interview.
+  const [focus] = useState<string>(() => { try { return sessionStorage.getItem('amaavigo_open_interview') || ''; } catch { return ''; } });
+  const focusRef = useRef<HTMLDivElement>(null);
+  const [missing, setMissing] = useState(false);
+  useEffect(() => {
+    if (!focus || !list.data) return;
+    try { sessionStorage.removeItem('amaavigo_open_interview'); } catch { /* nothing to clear */ }
+    const found = (list.data.items || []).find((i: any) => i.id === focus);
+    if (!found) { setMissing(true); return; }
+    if (found.status !== 'CANCELLED') setOpen(focus);
+    setTimeout(() => focusRef.current?.scrollIntoView({ block: 'start' }), 50);
+  }, [focus, list.data]);
   const { run, busy, note } = useRunner();
   const items: any[] = list.data?.items || [];
   const manager = !!list.data?.manager;
@@ -100,12 +136,14 @@ export const InterviewsTab: React.FC = () => {
     <div className="space-y-4">
       {note && <Notice tone={note.tone}>{note.text}</Notice>}
       <Loading error={list.error} loading={list.loading} />
+      {missing && <Notice tone="warn">That interview is not in your list. You may have been taken off it, or you are signed in with a different account.</Notice>}
       {!list.loading && items.length === 0 && <EmptyState title="No interviews" text={manager ? 'Schedule one from a candidate.' : 'Interviews you are asked to take will show here.'} />}
       {items.map((i) => (
-        <Card key={i.id} title={`${i.round}: ${i.candidateName}`} subtitle={`${i.positionTitle} - ${when(i.startIso)} - ${i.mode}${i.location ? ` - ${i.location}` : ''}`}
+        <div key={i.id} ref={i.id === focus ? focusRef : undefined}>
+        <Card className={i.id === focus ? 'ring-2 ring-[#FA7014]/50' : ''} title={`${i.round}: ${i.candidateName}`} subtitle={`${i.positionTitle} - ${when(i.startIso)} - ${i.mode}${i.location ? ` - ${i.location}` : ''}`}
           right={<Pill tone={i.status === 'COMPLETED' ? 'green' : i.status === 'CANCELLED' ? 'slate' : 'blue'}>{i.status.toLowerCase()}</Pill>}>
           <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-            <span>Panel: {(i.panel as any[]).map((p) => p.name).join(', ')}</span>
+            <span>Panel: {(i.panel as any[]).map((p) => (p.external ? `${p.name} (outside)` : p.name)).join(', ')}</span>
             {(i.guests || []).length > 0 && <span>- Guests: {(i.guests as string[]).join(', ')}</span>}
             <span>- {i.submittedCount}/{(i.panel as any[]).length} scorecards</span>
             {i.iAmOnPanel && !i.iSubmitted && i.status !== 'CANCELLED' && <Pill tone="amber">Your scorecard is due</Pill>}
@@ -113,13 +151,16 @@ export const InterviewsTab: React.FC = () => {
           </div>
           <div className="mt-2 flex flex-wrap gap-2">
             {(i.iAmOnPanel || i.iAmGuest || manager) && i.status !== 'CANCELLED' && <button className={btnGhost} onClick={() => setOpen(open === i.id ? null : i.id)}>{open === i.id ? 'Hide' : (i.iAmOnPanel || i.iAmGuest) && !i.iSubmitted ? 'Give feedback' : 'View feedback'}</button>}
+            {(i.iAmOnPanel || i.iAmGuest || manager) && i.status !== 'CANCELLED' && <button className={btnGhost} aria-expanded={details === i.id} onClick={() => setDetails(details === i.id ? null : i.id)}>{details === i.id ? 'Hide resume and job' : 'Resume and job details'}</button>}
             {manager && i.status === 'SCHEDULED' && <button className={btnGhost} disabled={busy} onClick={() => run(async () => { await pipelineService.cancel(i.id, ''); await list.reload(); }, 'Interview cancelled and everyone notified.')}>Cancel</button>}
           </div>
           {manager && i.status !== 'CANCELLED' && i.status !== 'COMPLETED' && (i.pending || []).length > 0 && (i.panel as any[]).length > 1 && (
             <SkipInterviewer interview={i} onDone={list.reload} />
           )}
+          {details === i.id && <div className="mt-3"><InterviewBrief interviewId={i.id} /></div>}
           {open === i.id && <div className="mt-3"><FeedbackPanel interviewId={i.id} manager={manager} onChanged={list.reload} /></div>}
         </Card>
+        </div>
       ))}
     </div>
   );
