@@ -4,10 +4,16 @@ import { pmService } from '../../services/pmService';
 import { Loading, useLoad } from '../common/loadUi';
 import { Card, Field, Notice, btnDanger, btnGhost, btnPrimary, input, todayIst, useRunner } from '../leave/ui';
 import { GuardedButton, Intro, Note, RatingPick, ResultNote, SopPick, StatusChip, ratingText, score, when } from './common';
-import { SOP_WORDS, scoreReview, type SopResult } from '../../../shared/pmEngine';
+import { EXAMPLE_RATINGS, MIN_EXAMPLE, SOP_WORDS, needsExample, scoreReview, type SopResult } from '../../../shared/pmEngine';
 
-const STEPS = [{ key: 'SELF', label: 'Self-review' }, { key: 'MANAGER', label: 'Manager' }, { key: 'HR', label: 'HR approval' }, { key: 'PUBLISHED', label: 'Shared' }, { key: 'DONE', label: 'Done' }];
-const stepIndex = (s: string) => ({ SELF: 0, MANAGER: 1, HR: 2, APPROVED: 3, PUBLISHED: 3, DISPUTED: 3, ACKNOWLEDGED: 5, RESOLVED: 5 } as Record<string, number>)[s] ?? 0;
+/** Four steps people recognise. HR only opens a review in step 3 when something is flagged or it needs approval. */
+const STEPS = [
+  { key: 'SELF', label: 'Self-review', who: 'Employee' },
+  { key: 'MANAGER', label: 'Manager review', who: 'Manager, after talking it through' },
+  { key: 'HR', label: 'HR check', who: 'HR approves; flagged ones first' },
+  { key: 'RESULT', label: 'Result', who: 'Employee agrees or disagrees' },
+];
+const stepIndex = (s: string) => ({ SELF: 0, MANAGER: 1, HR: 2, APPROVED: 2, PUBLISHED: 3, DISPUTED: 3, ACKNOWLEDGED: 4, RESOLVED: 4 } as Record<string, number>)[s] ?? 0;
 
 /** One screen for every step of a review. It shows only what this person may do now; everything else is read-only. */
 export const ReviewScreen: React.FC<{ id: string; back: () => void }> = ({ id, back }) => {
@@ -25,8 +31,11 @@ export const ReviewScreen: React.FC<{ id: string; back: () => void }> = ({ id, b
         {rv.amended && <span className="text-xs font-bold text-amber-700">Amended ({rv.amendments.length})</span>}
       </div>
       {!['ON_HOLD', 'DEFERRED'].includes(rv.status) && (
-        <ol className="flex flex-wrap gap-1.5" aria-label="Progress">{STEPS.map((s, i) => (
-          <li key={s.key} className={`flex items-center gap-1 px-2 py-1 rounded-full text-[11px] font-bold border ${i < cur ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : i === cur ? 'bg-[#FA7014] border-[#FA7014] text-white' : 'bg-white border-slate-200 text-slate-400'}`}>{i < cur ? <Check className="w-3 h-3" /> : <span>{i + 1}</span>}{s.label}</li>
+        <ol className="grid grid-cols-2 md:grid-cols-4 gap-2" aria-label="Progress">{STEPS.map((s, i) => (
+          <li key={s.key} aria-current={i === cur ? 'step' : undefined} className={`flex items-center gap-2.5 px-3 py-2.5 rounded-xl border-2 ${i === cur ? 'border-[#FA7014] bg-orange-50' : 'border-slate-200 bg-white'}`}>
+            <span className={`w-7 h-7 rounded-full shrink-0 flex items-center justify-center text-xs font-bold ${i < cur ? 'bg-emerald-600 text-white' : i === cur ? 'bg-[#FA7014] text-white' : 'bg-slate-100 text-slate-500'}`}>{i < cur ? <Check className="w-4 h-4" /> : i + 1}</span>
+            <span className="min-w-0"><span className="block text-sm font-bold text-slate-900">{s.label}</span><span className="block text-[11px] text-slate-500">{s.who}</span></span>
+          </li>
         ))}</ol>
       )}
       {rv.status === 'ON_HOLD' && <Notice tone="warn">This review is waiting for approved targets. It starts by itself once they are approved.</Notice>}
@@ -90,7 +99,7 @@ const SelfForm: React.FC<{ rv: any; evidence: any[]; reload: () => void }> = ({ 
 
 const ManagerForm: React.FC<{ rv: any; evidence: any[]; checkins: any[]; canAi: boolean; reload: () => void }> = ({ rv, evidence, checkins, canAi, reload }) => {
   const m = rv.manager || {};
-  const [f, setF] = useState(() => ({ kpis: { ...(m.kpis || {}) }, comps: { ...(m.comps || {}) }, sops: { ...(m.sops || {}) } as Record<string, SopResult>, strengths: m.strengths || '', improve: m.improve || '', training: m.training || '', comment: m.comment || '', discussedOn: m.discussedOn || '' }));
+  const [f, setF] = useState(() => ({ kpis: { ...(m.kpis || {}) }, comps: { ...(m.comps || {}) }, compNotes: { ...(m.compNotes || {}) } as Record<string, string>, sops: { ...(m.sops || {}) } as Record<string, SopResult>, strengths: m.strengths || '', improve: m.improve || '', training: m.training || '', comment: m.comment || '', discussedOn: m.discussedOn || '' }));
   const { busy, note, run } = useRunner();
   const [aiNote, setAiNote] = useState('');
   const live = useMemo(() => scoreReview({
@@ -98,9 +107,11 @@ const ManagerForm: React.FC<{ rv: any; evidence: any[]; checkins: any[]; canAi: 
     comps: rv.snap.comps.map((x: any) => ({ id: x.id, rating: f.comps[x.id] })),
     sops: rv.snap.sops.map((x: any) => ({ id: x.id, critical: x.critical, result: f.sops[x.id] })),
   }, rv.snap.weights), [f, rv]);
+  const noExample = needsExample(rv.snap.comps, f.comps, f.compNotes);
   const missing = [
     ...rv.snap.kpis.filter((k: any) => !f.kpis[k.id]).map((k: any) => `a rating for "${k.kpi}"`),
     ...rv.snap.comps.filter((x: any) => !f.comps[x.id]).map((x: any) => `a rating for "${x.name}"`),
+    ...noExample.map((n) => `an example for "${n}"`),
     ...rv.snap.sops.filter((x: any) => !f.sops[x.id]).map((x: any) => `an answer for SOP "${x.title}"`),
     ...live.blocking,
     ...(!f.discussedOn ? ['you enter the date you discussed it with them'] : []),
@@ -109,57 +120,87 @@ const ManagerForm: React.FC<{ rv: any; evidence: any[]; checkins: any[]; canAi: 
   const save = (submit: boolean) => run(async () => { await pmService.post('review-manager', { id: rv.id, ...f, submit }); await reload(); }, submit ? 'Sent to HR.' : 'Saved.');
   const draft = () => run(async () => { const r = await pmService.post('ai-draft', { id: rv.id }); setF((x) => ({ ...x, strengths: x.strengths || r.draft.strengths, improve: x.improve || r.draft.improve, training: x.training || r.draft.training })); setAiNote(r.note || ''); });
   const self = rv.self || {};
+  const used = live.used || rv.snap.weights;
+  const bars: [string, number | null, number][] = [['Results', live.results, used.results], ['Behaviour', live.behaviour, used.behaviour], ['SOPs', live.sop, used.sop]];
   return (
-    <>
-      {rv.selfSkipped && <Notice tone="info">{rv.name} did not do the self-review by {rv.selfDue}. You can continue without it.</Notice>}
-      <div className="sticky top-0 z-10 bg-white/95 backdrop-blur border border-slate-200 rounded-xl px-4 py-2 flex flex-wrap gap-x-6 gap-y-1 text-sm">
-        <span>Results <b>{score(live.results)}</b></span><span>Behaviour <b>{score(live.behaviour)}</b></span><span>SOP <b>{live.sop === null ? 'left out' : score(live.sop)}</b></span>
-        <span>Overall <b className="text-[#FA7014]">{score(live.overall)}</b> {live.overall !== null && <span className="text-slate-500">({live.band})</span>}</span>
-        {live.criticalBreach && <span className="text-rose-700 font-bold flex items-center gap-1"><AlertTriangle className="w-4 h-4" />Critical SOP breach: HR must look at it</span>}
-      </div>
-      <Card title="1. Results (KPIs)" subtitle="Their own rating is shown in grey. The recorded work for the quarter is under each KPI.">
-        {rv.snap.kpis.map((k: any) => (
-          <div key={k.id} className="border-t border-slate-100 py-3 first:border-t-0">
-            <div className="text-sm"><b>{k.kpi}</b> <span className="text-xs text-slate-500">· target: {k.target} · weight {k.weight}%</span></div>
-            <div className="text-xs text-slate-500">They said: {ratingText(self.kpis?.[k.id])}</div>
-            <WorkList items={workFor(evidence, k.id)} />
-            <div className="mt-2"><RatingPick label={k.kpi} value={f.kpis[k.id]} onChange={(v) => setF({ ...f, kpis: { ...f.kpis, [k.id]: v } })} /></div>
-          </div>
-        ))}
-      </Card>
-      <Card title="2. Behaviours" subtitle="Rate what you observed at work. Never personality, motives or private life.">
-        {rv.snap.comps.map((x: any) => (
-          <div key={x.id} className="border-t border-slate-100 py-2 first:border-t-0">
-            <div className="text-sm"><b>{x.name}</b>{x.standard && <span className="text-xs text-slate-500"> · {x.standard}</span>} <span className="text-xs text-slate-400">· they said: {ratingText(self.comps?.[x.id])}</span></div>
-            <div className="mt-1.5"><RatingPick label={x.name} value={f.comps[x.id]} onChange={(v) => setF({ ...f, comps: { ...f.comps, [x.id]: v } })} /></div>
-          </div>
-        ))}
-      </Card>
-      <Card title="3. SOPs followed" subtitle="Did they follow each process this quarter? 'Not applicable' and 'Not verified' are left out of the score.">
-        {rv.snap.sops.length === 0 ? <p className="text-sm text-slate-500">No SOPs apply. This part is left out and the other weights are rescaled.</p> : rv.snap.sops.map((x: any) => (
-          <div key={x.id} className="border-t border-slate-100 py-2 first:border-t-0">
-            <div className="text-sm"><b>{x.title}</b> <span className="text-xs text-slate-500">v{x.versionNumber}</span>{x.critical && <span className="ml-1 text-[11px] font-bold text-rose-700">CRITICAL</span>}</div>
-            <div className="mt-1.5"><SopPick value={f.sops[x.id]} onChange={(v) => setF({ ...f, sops: { ...f.sops, [x.id]: v } })} /></div>
-          </div>
-        ))}
-      </Card>
-      {checkins.length > 0 && (
-        <Card title="Check-ins this quarter">
-          <ul className="text-xs text-slate-600 space-y-1">{checkins.map((c: any) => <li key={c.id}><b>{c.month}</b> · {c.status === 'DONE' ? c.managerComment : 'not done'}</li>)}</ul>
+    <div className="grid lg:grid-cols-3 gap-4 items-start">
+      <div className="lg:col-span-2 space-y-4 min-w-0">
+        {rv.selfSkipped && <Notice tone="info">{rv.name} did not do the self-review by {rv.selfDue}. You can continue without it.</Notice>}
+        <Card title={`1. What they delivered · ${rv.snap.weights.results}%`} subtitle="Their own rating is in grey. Recorded work for the quarter is under each KPI. Rate against the agreed target.">
+          {rv.snap.kpis.map((k: any) => (
+            <div key={k.id} className="border-t border-slate-100 py-3 first:border-t-0">
+              <div className="text-sm"><b>{k.kpi}</b> <span className="text-xs text-slate-500">· target: {k.target} · weight {k.weight}%</span></div>
+              <div className="text-xs text-slate-500">They said: {ratingText(self.kpis?.[k.id])}</div>
+              <WorkList items={workFor(evidence, k.id)} />
+              <div className="mt-2"><RatingPick label={k.kpi} value={f.kpis[k.id]} onChange={(v) => setF({ ...f, kpis: { ...f.kpis, [k.id]: v } })} /></div>
+            </div>
+          ))}
         </Card>
-      )}
-      <Card title="4. Your words" right={canAi && <button className={btnGhost} disabled={busy} onClick={draft}><Sparkles className="w-4 h-4" />Draft from recorded work</button>}>
-        {aiNote && <Notice tone="info">{aiNote}</Notice>}
-        {self.achievements && <p className="text-xs text-slate-500 mb-2">They wrote: "{self.achievements}"</p>}
-        <Note label="Strengths" rows={2} value={f.strengths} onChange={(v) => setF({ ...f, strengths: v })} />
-        <Note label="Areas to improve" rows={2} value={f.improve} onChange={(v) => setF({ ...f, improve: v })} />
-        <Note label="Training or support (one per line)" rows={2} value={f.training} onChange={(v) => setF({ ...f, training: v })} hint="These go to the development plan and to HRBP." />
-        <Note label="Overall comment" rows={3} value={f.comment} onChange={(v) => setF({ ...f, comment: v })} />
-        <Field label="Date you discussed this review with them" hint="The review cannot go to HR before you have talked it through."><input type="date" className={input} min={rv.from} max={todayIst()} value={f.discussedOn} onChange={(e) => setF({ ...f, discussedOn: e.target.value })} /></Field>
-        <ResultNote note={note} />
-        <div className="flex gap-2 items-start mt-2"><GuardedButton busy={busy} missing={missing} onClick={() => save(true)}>Send to HR</GuardedButton><button className={btnGhost} disabled={busy} onClick={() => save(false)}>Save for later</button></div>
-      </Card>
-    </>
+        <Card title={`2. How they worked · ${rv.snap.weights.behaviour}%`} subtitle="Rate what you observed at work, never personality, motives or private life. A 1, 2 or 5 needs an example you saw.">
+          {rv.snap.comps.map((x: any) => {
+            const v = f.comps[x.id];
+            const needs = EXAMPLE_RATINGS.includes(v as number);
+            const short = needs && (f.compNotes[x.id] || '').trim().length < MIN_EXAMPLE;
+            return (
+              <div key={x.id} className="border-t border-slate-100 py-2.5 first:border-t-0">
+                <div className="text-sm"><b>{x.name}</b>{x.standard && <span className="text-xs text-slate-500"> · {x.standard}</span>} <span className="text-xs text-slate-400">· they said: {ratingText(self.comps?.[x.id])}</span></div>
+                <div className="mt-1.5"><RatingPick label={x.name} value={v} onChange={(nv) => setF({ ...f, comps: { ...f.comps, [x.id]: nv } })} /></div>
+                {needs && (
+                  <div className="mt-2">
+                    <input className={input} aria-label={`Example for ${x.name}`} value={f.compNotes[x.id] || ''} placeholder="What did you see? e.g. Flagged the delayed client approval two days early" onChange={(e) => setF({ ...f, compNotes: { ...f.compNotes, [x.id]: e.target.value } })} />
+                    {short && <p className="text-[11px] text-amber-700 mt-1">A {v} needs a short example you saw at work.</p>}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </Card>
+        <Card title={`3. How they followed process · ${rv.snap.weights.sop}%`} subtitle="'Not applicable' and 'Not verified' are left out. A critical SOP not followed is flagged for HR, never averaged away.">
+          {rv.snap.sops.length === 0 ? <p className="text-sm text-slate-500">No SOPs apply. This part is left out and the other weights are rescaled.</p> : rv.snap.sops.map((x: any) => (
+            <div key={x.id} className="border-t border-slate-100 py-2 first:border-t-0">
+              <div className="text-sm"><b>{x.title}</b> <span className="text-xs text-slate-500">v{x.versionNumber}</span>{x.critical && <span className="ml-1 text-[11px] font-bold text-rose-700">CRITICAL</span>}</div>
+              <div className="mt-1.5"><SopPick value={f.sops[x.id]} onChange={(v) => setF({ ...f, sops: { ...f.sops, [x.id]: v } })} /></div>
+            </div>
+          ))}
+        </Card>
+        {checkins.length > 0 && (
+          <Card title="Check-ins this quarter">
+            <ul className="text-xs text-slate-600 space-y-1">{checkins.map((c: any) => <li key={c.id}><b>{c.month}</b> · {c.status === 'DONE' ? c.managerComment : 'not done'}</li>)}</ul>
+          </Card>
+        )}
+        <Card title="4. Your words" right={canAi && <button className={btnGhost} disabled={busy} onClick={draft}><Sparkles className="w-4 h-4" />Draft from recorded work</button>}>
+          {aiNote && <Notice tone="info">{aiNote}</Notice>}
+          {canAi && !aiNote && <p className="text-[11px] text-slate-500 mb-2">The AI draft uses only recorded work. Edit it before sending; it never rates.</p>}
+          {self.achievements && <p className="text-xs text-slate-500 mb-2">They wrote: "{self.achievements}"</p>}
+          <Note label="Strengths" rows={2} value={f.strengths} onChange={(v) => setF({ ...f, strengths: v })} />
+          <Note label="Areas to improve" rows={2} value={f.improve} onChange={(v) => setF({ ...f, improve: v })} />
+          <Note label="Training or support (one per line)" rows={2} value={f.training} onChange={(v) => setF({ ...f, training: v })} hint="These go to the development plan and to HRBP's training needs." />
+          <Note label="Overall comment" rows={3} value={f.comment} onChange={(v) => setF({ ...f, comment: v })} />
+        </Card>
+      </div>
+
+      <div className="space-y-4 min-w-0 lg:sticky lg:top-2">
+        <Card title="Live result">
+          <div className="flex items-baseline gap-1.5"><span className="text-4xl font-extrabold text-[#FA7014] tracking-tight">{score(live.overall)}</span><span className="text-sm text-slate-500">/ 5</span></div>
+          <p className="text-sm font-bold text-slate-800">{live.overall !== null ? live.band : 'Not scored yet'}</p>
+          <div className="mt-3 space-y-2.5">
+            {bars.map(([label, v, wt]) => (
+              <div key={label}>
+                <div className="flex justify-between text-xs"><span>{label} · {wt}%</span><b>{v === null ? (label === 'SOPs' ? 'left out' : '-') : score(v)}</b></div>
+                <div className="h-2 rounded bg-slate-100 overflow-hidden mt-1"><div className="h-2 rounded bg-[#FA7014]" style={{ width: v === null ? '0%' : `${(v / 5) * 100}%` }} /></div>
+              </div>
+            ))}
+          </div>
+          {live.criticalBreach && <p className="mt-3 text-xs font-bold text-rose-700 bg-rose-50 rounded-lg px-2.5 py-2 flex items-start gap-1.5"><AlertTriangle className="w-4 h-4 shrink-0" />A critical SOP was marked not compliant. HR reviews it separately; it is not hidden in the average.</p>}
+          <p className="text-[11px] text-slate-500 mt-3">Not observed, N/A and not verified are left out. {rv.name} sees this only after HR approves.</p>
+        </Card>
+        <Card title="Send to HR">
+          <Field label="Date you discussed it with them" hint="The review cannot go to HR before you have talked it through."><input type="date" className={input} min={rv.from} max={todayIst()} value={f.discussedOn} onChange={(e) => setF({ ...f, discussedOn: e.target.value })} /></Field>
+          <ResultNote note={note} />
+          <div className="flex flex-col gap-2 mt-2"><GuardedButton busy={busy} missing={missing} onClick={() => save(true)}>Send to HR</GuardedButton><button className={btnGhost} disabled={busy} onClick={() => save(false)}>Save for later</button></div>
+        </Card>
+      </div>
+    </div>
   );
 };
 
@@ -168,12 +209,19 @@ const ReadOnly: React.FC<{ rv: any; evidence: any[] }> = ({ rv, evidence }) => {
   return (
     <>
       {rv.score && (
-        <Card title="Score">
-          <div className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
-            <span>Results <b>{score(rv.score.results)}</b></span><span>Behaviour <b>{score(rv.score.behaviour)}</b></span><span>SOP <b>{rv.score.sop === null ? 'left out' : score(rv.score.sop)}</b></span>
-            <span>Overall <b className="text-[#FA7014] text-base">{score(rv.score.overall)}</b> ({rv.score.band})</span>
+        <Card title={['PUBLISHED', 'DISPUTED', 'ACKNOWLEDGED', 'RESOLVED'].includes(rv.status) ? `${rv.cycleName} result` : 'Score so far'}>
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <div className="flex items-baseline gap-1.5"><span className="text-4xl font-extrabold text-[#FA7014] tracking-tight">{score(rv.score.overall)}</span><span className="text-sm text-slate-500">/ 5</span></div>
+              <p className="text-sm font-bold text-slate-800">{rv.score.band}</p>
+            </div>
+            <div className="grid grid-cols-3 gap-2 flex-1 min-w-[260px] max-w-md">
+              {([['Results', rv.score.results, rv.score.used.results], ['Behaviour', rv.score.behaviour, rv.score.used.behaviour], ['SOPs', rv.score.sop, rv.score.used.sop]] as [string, number | null, number][]).map(([l, v, wt]) => (
+                <div key={l} className="rounded-lg bg-slate-50 px-3 py-2"><div className="text-[11px] text-slate-500">{l} · {wt}%</div><div className="text-sm font-bold">{v === null ? 'left out' : score(v)}</div></div>
+              ))}
+            </div>
           </div>
-          <p className="text-[11px] text-slate-500 mt-1">Weights used: results {rv.score.used.results}%, behaviour {rv.score.used.behaviour}%, SOP {rv.score.used.sop}%.</p>
+          {rv.score.criticalBreach && <p className="mt-3 text-xs font-bold text-rose-700">A critical SOP was marked not compliant. HR reviewed it separately.</p>}
         </Card>
       )}
       {rv.flags?.length > 0 && <Notice tone="warn"><b>For HR to check:</b> {rv.flags.join(' · ')}</Notice>}
@@ -182,7 +230,7 @@ const ReadOnly: React.FC<{ rv: any; evidence: any[] }> = ({ rv, evidence }) => {
           <thead><tr className="text-left text-xs text-slate-500"><th className="py-1">Item</th><th>Self</th>{hasM && <th>Manager</th>}</tr></thead>
           <tbody>
             {rv.snap.kpis.map((k: any) => <tr key={k.id} className="border-t border-slate-100"><td className="py-1.5"><b>{k.kpi}</b><div className="text-[11px] text-slate-500">target {k.target} · {k.weight}% · {workFor(evidence, k.id).length} work item(s)</div></td><td>{ratingText(self.kpis?.[k.id])}</td>{hasM && <td>{ratingText(m.kpis?.[k.id])}</td>}</tr>)}
-            {rv.snap.comps.map((x: any) => <tr key={x.id} className="border-t border-slate-100"><td className="py-1">{x.name}</td><td>{ratingText(self.comps?.[x.id])}</td>{hasM && <td>{ratingText(m.comps?.[x.id])}</td>}</tr>)}
+            {rv.snap.comps.map((x: any) => <tr key={x.id} className="border-t border-slate-100"><td className="py-1">{x.name}{hasM && m.compNotes?.[x.id] ? <div className="text-[11px] text-slate-500">Example: {m.compNotes[x.id]}</div> : null}</td><td>{ratingText(self.comps?.[x.id])}</td>{hasM && <td>{ratingText(m.comps?.[x.id])}</td>}</tr>)}
             {hasM && rv.snap.sops.map((x: any) => <tr key={x.id} className="border-t border-slate-100"><td className="py-1">SOP: {x.title}{x.critical ? ' (critical)' : ''}</td><td>-</td><td>{SOP_WORDS[m.sops?.[x.id] as SopResult] || '-'}</td></tr>)}
           </tbody>
         </table>

@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { __useFakeAdmin } from '../api/_lib/firebaseAdmin.ts';
 import { FakeFirestore } from './fakeFirestore.ts';
 import { routePm } from '../api/_lib/pmApi.ts';
-import { addDays, istToday, quarterOf, scoreReview, weightsProblem, kpiProblem, previousQuarter, quarterByKey } from '../shared/pmEngine.ts';
+import { addDays, istToday, quarterOf, scoreReview, weightsProblem, kpiProblem, previousQuarter, quarterByKey, needsExample, nineBoxLevel } from '../shared/pmEngine.ts';
 
 // ---------------------------------------------------------------- pure rules
 {
@@ -25,6 +25,11 @@ import { addDays, istToday, quarterOf, scoreReview, weightsProblem, kpiProblem, 
   assert.ok(scoreReview({ kpis: [{ id: 'k1', weight: 100, rating: 'NO' }], comps: [{ id: 'c', rating: 3 }], sops: [] }, { results: 60, behaviour: 25, sop: 15 }).blocking.length > 0, 'nothing rated on results: cannot be scored');
   assert.equal(quarterByKey('2026-Q4')!.to, '2026-12-31');
   assert.equal(previousQuarter('2026-01-05').key, '2025-Q4');
+  const cs = [{ id: 'a', name: 'Ownership' }, { id: 'b', name: 'Communication' }, { id: 'c', name: 'Quality' }];
+  assert.deepEqual(needsExample(cs, { a: 5, b: 3, c: 'NO' }, {}), ['Ownership'], 'only 1, 2 and 5 need an example; 3 and "Not observed" do not');
+  assert.deepEqual(needsExample(cs, { a: 2 }, { a: 'Missed two deadlines without telling the client' }), []);
+  assert.deepEqual(needsExample(cs, { a: 1 }, { a: 'late' }), ['Ownership'], 'an example must say something');
+  assert.equal(nineBoxLevel(2.4), 1); assert.equal(nineBoxLevel(3.0), 2); assert.equal(nineBoxLevel(4.2), 3); assert.equal(nineBoxLevel(null), null);
 }
 
 // ---------------------------------------------------------------- the app
@@ -154,6 +159,14 @@ async function main() {
   const pb = planOf('u_b');
   okc(await post(BOSS, 'plan-targets', { id: pb.id, kpis: [{ id: 'k1', target: '15' }, { id: 'k2', target: '85%' }], send: true }));
   okc(await post(HR, 'plan-approve', { id: pb.id }));
+  // One click acknowledges the whole plan, but reading stays a separate event: every SOP must be opened first.
+  no(await post(B, 'plan-ack-all', { id: pb.id }), 400, 'cannot acknowledge the plan before opening its SOPs');
+  no(await post(A, 'plan-ack-all', { id: pb.id }), 404, 'nobody acknowledges someone else\'s plan');
+  for (const x of okc(await get(B, 'my')).plan.sops) okc(await post(B, 'sop-open', { planId: pb.id, documentId: x.documentId }));
+  okc(await post(B, 'plan-ack-all', { id: pb.id }));
+  const pbAcked = okc(await get(B, 'my')).plan;
+  assert.ok(pbAcked.ackAt && pbAcked.sops.every((x: any) => x.ackAt && x.openedAt), 'targets and every SOP acknowledged together');
+  assert.equal(okc(await post(B, 'plan-ack-all', { id: pb.id })).message, 'Already acknowledged.');
   okc(await post(HR, 'run-daily'));
   assert.equal(okc(await get(HR, 'review', { id: `${CID}_${Q.key}_u_b` })).review.status, 'SELF');
 
@@ -166,6 +179,9 @@ async function main() {
   // ---- manager part
   const mBody = { id: rid, kpis: { k1: 4, k2: 'NO' }, comps, sops: { 'SOP-BRIEF': 'C', 'SOP-SEC': 'N' }, strengths: 'On-time delivery', improve: 'First-time acceptance', training: 'Advanced motion design', comment: 'A solid quarter overall.' };
   no(await post(BOSS, 'review-manager', { ...mBody, submit: true }), 400, 'cannot go to HR before the discussion date is entered');
+  const c1 = rv.snap.comps[0].id;
+  no(await post(BOSS, 'review-manager', { ...mBody, comps: { ...comps, [c1]: 5 }, discussedOn: T, submit: true }), 400, 'a behaviour rated 5 needs an example');
+  no(await post(BOSS, 'review-manager', { ...mBody, comps: { ...comps, [c1]: 1 }, compNotes: { [c1]: 'late' }, discussedOn: T, submit: true }), 400, 'a one-word example is not enough');
   const sub = okc(await post(BOSS, 'review-manager', { ...mBody, discussedOn: T, submit: true }));
   assert.equal(sub.score.results, 4, 'UAT 6: missing evidence ("Not observed") does not produce a negative score');
   assert.ok(sub.score.criticalBreach, 'the critical SOP is flagged');

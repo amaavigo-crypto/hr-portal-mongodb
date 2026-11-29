@@ -52,7 +52,7 @@ export const PerformanceModule: React.FC<{ currentUser: User; users: User[] }> =
   };
   return (
     <ToastProvider>
-      <div className="flex-1 overflow-auto p-4 md:p-6 max-w-5xl w-full mx-auto">{body()}</div>
+      <div className="flex-1 overflow-auto p-4 md:p-6 max-w-6xl w-full mx-auto">{body()}</div>
     </ToastProvider>
   );
 };
