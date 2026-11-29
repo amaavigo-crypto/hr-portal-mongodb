@@ -30,6 +30,7 @@ import { designationKey, getApplication, listApplications, updateApplication, ty
 import { MANAGE_PERMS, getItem, listItems, putItem, scoreFor, whoIs, type Item } from './pipelineApi.js';
 import { dispatchLiveEmail } from './serverEmail.js';
 import { summarise, type Scorecard } from '../../shared/interviewEngine.js';
+import { schedulingOf } from '../../shared/booking.js';
 import {
   STEP_INFO, evalCondition, interviewRound, isAiTest, isAutoMode, isManualStep, makeStep, nextTarget, renderText, standardSteps, stepInfo, validateFlow,
   type Facts, type FlowDoc, type FlowStep, type Result as StepResult,
@@ -522,7 +523,17 @@ async function observe(cid: string, run: RunDoc, flow: FlowDoc, step: FlowStep, 
       const k = interviewRound(flow, step.id);
       const list = (await listFor(cid, 'interview', a.id)).filter((x) => x.applicationId === a.id && x.status !== 'CANCELLED').sort((x, y) => String(x.createdAt).localeCompare(String(y.createdAt)));
       const it = list[k - 1];
-      if (!it) return { kind: 'wait', why: `Waiting for interview round ${k} to be scheduled.` };
+      if (!it) {
+        const how = schedulingOf(step.settings);
+        if (how === 'candidate') {
+          const owner = (await people(cid)).find((p) => p.uid === step.ownerUid);
+          const r = await (await import('./bookingApi.js')).flowBooking(cid, run, step, a, owner ? { name: owner.name, uid: owner.uid, email: owner.email } : null);
+          return { kind: 'wait', why: r.why, ...(r.help ? { help: r.help } : {}) };
+        }
+        const sentByHr = (await listItems(cid, 'booking')).find((b) => b.applicationId === a.id && b.status === 'OPEN' && Date.parse(b.expiresAt) > Date.now());
+        if (sentByHr) return { kind: 'wait', why: `Waiting for the candidate to pick a time (link open until ${String(sentByHr.expiresAt).slice(0, 10)}).` };
+        return { kind: 'wait', why: how === 'ask' ? `Waiting for HR to choose who picks the time for interview round ${k}.` : `Waiting for interview round ${k} to be scheduled.` };
+      }
       if (it.status !== 'COMPLETED') return { kind: 'wait', why: `Waiting for the panel's feedback on round ${k}.` };
       const avg = summarise(it.scorecards as Scorecard[]).average;
       const min = Number(step.settings.minAverage ?? 3);
@@ -654,7 +665,15 @@ async function ensureTask(cid: string, run: RunDoc, flow: FlowDoc, step: FlowSte
   if (isAiTest(step) && !ask) return null;   // an app-given test only needs a person once a low score is handed to them
   if (isAutoMode(step) && !help) return null; // the app does this step; a person is called in only when it gets stuck
   const id = taskId(run.id, step.id);
-  if (await getItem(cid, id, 'flowTask')) return null;
+  // "Candidate picks it": a person is only asked to act while there is something to fix, and may be asked again later.
+  const booking = step.type === 'interview' && schedulingOf(step.settings) === 'candidate';
+  const earlier = await getItem(cid, id, 'flowTask');
+  if (booking && earlier?.bookingHelp) {
+    if (!help) { await db().collection('hiringItems').doc(id).delete(); return null; }
+    if (earlier.status === 'OPEN') { if (earlier.instruction !== help) await putItem({ ...earlier, instruction: help }); return null; }
+    await db().collection('hiringItems').doc(id).delete();
+  } else if (earlier) return null;
+  if (booking && !help) return null;
   const owner = staff.find((p) => p.uid === step.ownerUid);
   if (!owner) return `${step.ownerName || 'The person chosen for this step'} is no longer an active employee. Press "Choose someone else" to reassign.`;
   const due = new Date(Date.parse(run.enteredAt) + (step.deadlineDays || 3) * 86400000).toISOString().slice(0, 10);
@@ -662,7 +681,7 @@ async function ensureTask(cid: string, run: RunDoc, flow: FlowDoc, step: FlowSte
   const created = await createOnce({
     id, companyId: cid, kind: 'flowTask', runId: run.id, applicationId: run.applicationId, candidateName: run.candidateName, designation: run.designation,
     stepId: step.id, stepType: step.type, stepTitle: step.title, ownerUid: owner.uid, ownerName: owner.name,
-    instruction: ask ? 'The candidate took the skills test and scored below the pass mark.' : help || String(step.settings.instruction || TASK_WORDS[step.type] || ''), question: decide ? (ask || String(step.settings.question || '')) : '',
+    instruction: ask ? 'The candidate took the skills test and scored below the pass mark.' : help || (step.type === 'interview' && schedulingOf(step.settings) === 'ask' ? "Open the candidate and choose who picks the time: \"I'll pick it\" or \"Candidate picks it\". Then make sure the panel gives feedback." : String(step.settings.instruction || TASK_WORDS[step.type] || '')), ...(booking ? { bookingHelp: true } : {}), question: decide ? (ask || String(step.settings.question || '')) : '',
     decide, link: decide ? '' : LINK[step.type] || '', dueOn: due, status: 'OPEN', createdAt: nowIso(),
   });
   if (!created) return null;   // another engine created it a moment ago
@@ -910,6 +929,7 @@ async function runAction(ctx: AuthContext, b: any): Promise<Res> {
   if (!flow || !step) return fail(409, 'The flow step is missing.');
   if (action === 'retry') {
     if (step.type === 'test' && isAiTest(step)) await (await import('./skillTestApi.js')).retryAiTest(cid, run.id, step.id, run.applicationId);
+    if (step.type === 'interview') await (await import('./bookingApi.js')).retryFlowBooking(cid, run.applicationId, `${run.id}:${step.id}`);
     await mutateRun(run.id, (f) => { if (f.decisions[step.id]?.email === 'SENDING') delete f.decisions[step.id].email; f.status = 'RUNNING'; f.stuckReason = ''; log(f, step.id, `HR pressed Retry.${note ? ` ${note}` : ''}`, who); });
   }
   else if (action === 'skip') {
@@ -939,6 +959,8 @@ async function runAction(ctx: AuthContext, b: any): Promise<Res> {
     await putItem(custom as unknown as Item);
     run.flowId = custom.id; run.status = 'RUNNING'; run.stuckReason = ''; log(run, step.id, `HR gave this step to ${p.name}.`, who); await persist(run);
   } else return fail(400, 'Unknown action.');
+  // A skipped, rejected or stopped applicant must not be able to book an interview with an old link.
+  if (step.type === 'interview' && ['skip', 'reject', 'stop'].includes(action)) await (await import('./bookingApi.js')).closeBookingsFor(cid, run.applicationId, 'HR moved the applicant on');
   const after = await advanceRun(cid, run.id);
   return ok({ run: after && { ...after, decisions: undefined } });
 }
