@@ -11,7 +11,7 @@ import { awaitingMyFeedback } from '../hiring/shell/homeData';
 /** Hiring on the phone: what needs you, a short candidate card and interview feedback. It uses the same server rules as the website. */
 
 const big = 'w-full flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-bold disabled:opacity-50';
-const solid = `${big} bg-[#4C3EB0] text-white active:bg-[#3F3393]`;
+const solid = `${big} bg-[#c2500a] text-white active:bg-[#a84308]`;
 const outline = `${big} border-2 border-slate-200 bg-white text-slate-800`;
 const field = 'mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-base';
 const card = 'rounded-2xl border border-slate-200 bg-white p-4';
@@ -43,7 +43,7 @@ export function useHiringWork(user: User): HiringWork {
   return { ...state, talent, founder, feedback: awaitingMyFeedback(state.interviews, Date.now()), reload };
 }
 
-const Back: React.FC<{ onClick: () => void }> = ({ onClick }) => <button type="button" onClick={onClick} className="flex items-center gap-1.5 py-1 text-sm font-bold text-[#3F3393]"><ArrowLeft className="h-4 w-4" />Back</button>;
+const Back: React.FC<{ onClick: () => void }> = ({ onClick }) => <button type="button" onClick={onClick} className="flex items-center gap-1.5 py-1 text-sm font-bold text-[#a84308]"><ArrowLeft className="h-4 w-4" />Back</button>;
 
 const OfferCard: React.FC<{ o: any; onDone: () => Promise<void> }> = ({ o, onDone }) => {
   const [mode, setMode] = useState<'' | 'approve' | 'reject'>('');
@@ -135,7 +135,7 @@ const Schedule: React.FC<{ applicationId: string; users: User[]; onDone: () => v
         <input aria-label="Find an interviewer" placeholder="Find a person" value={find} onChange={(e) => setFind(e.target.value)} className={field} />
         <div className="mt-2 max-h-44 overflow-y-auto rounded-xl border border-slate-200">
           {staff.filter((u) => panel.includes(u.id) || u.name.toLowerCase().includes(find.toLowerCase())).map((u) => (
-            <label key={u.id} className="flex items-center gap-3 border-b border-slate-100 px-3 py-2.5 text-sm last:border-0"><input type="checkbox" className="h-5 w-5 accent-[#4C3EB0]" checked={panel.includes(u.id)} onChange={(e) => setPanel(e.target.checked ? [...panel, u.id] : panel.filter((x) => x !== u.id))} />{u.name}</label>
+            <label key={u.id} className="flex items-center gap-3 border-b border-slate-100 px-3 py-2.5 text-sm last:border-0"><input type="checkbox" className="h-5 w-5 accent-[#c2500a]" checked={panel.includes(u.id)} onChange={(e) => setPanel(e.target.checked ? [...panel, u.id] : panel.filter((x) => x !== u.id))} />{u.name}</label>
           ))}
         </div>
       </fieldset>
@@ -166,7 +166,7 @@ const Candidate: React.FC<{ id: string; users: User[]; onBack: () => void }> = (
           <section className={card}>
             <h2 className="text-lg font-extrabold text-slate-900">{a.name}</h2>
             <p className="text-sm text-slate-600">{a.designation} · {a.status}</p>
-            {a.tags?.length > 0 && <p className="mt-1 text-xs font-bold text-[#3F3393]">{a.tags.join(' · ')}</p>}
+            {a.tags?.length > 0 && <p className="mt-1 text-xs font-bold text-[#a84308]">{a.tags.join(' · ')}</p>}
             <dl className="mt-3 divide-y divide-slate-100">
               {d.score && fact('Resume score', <>{d.score.earned} of 100{d.score.complete ? '' : ' so far'}</>)}
               {fact('Experience', d.years || d.years === 0 ? `${d.years} years` : a.experience || 'Not given')}
@@ -233,7 +233,7 @@ export const RecruiterView: React.FC<{ work: HiringWork; users: User[] }> = ({ w
           </ul>
         )}
       </section>
-      {soon.length > 0 && <section><h2 className="mb-2 text-base font-extrabold text-slate-900">Coming interviews</h2><ul className="space-y-2">{soon.map((i) => <li key={i.id} className={card}><p className="font-bold text-slate-900">{i.candidateName}</p><p className="text-sm text-slate-600">{i.round} · {when(i.startIso)}</p>{/^https?:\/\//i.test(i.location || '') && <a className="mt-1 inline-block text-sm font-bold text-[#3F3393] underline" href={i.location} target="_blank" rel="noreferrer">Meeting link</a>}</li>)}</ul></section>}
+      {soon.length > 0 && <section><h2 className="mb-2 text-base font-extrabold text-slate-900">Coming interviews</h2><ul className="space-y-2">{soon.map((i) => <li key={i.id} className={card}><p className="font-bold text-slate-900">{i.candidateName}</p><p className="text-sm text-slate-600">{i.round} · {when(i.startIso)}</p>{/^https?:\/\//i.test(i.location || '') && <a className="mt-1 inline-block text-sm font-bold text-[#a84308] underline" href={i.location} target="_blank" rel="noreferrer">Meeting link</a>}</li>)}</ul></section>}
       {work.talent && <Candidates onOpen={setCandidate} />}
     </div>
   );

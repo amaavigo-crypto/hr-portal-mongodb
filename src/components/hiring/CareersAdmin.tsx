@@ -7,8 +7,8 @@ import { Switch } from './shell/Switch';
 import { SidePanel } from './shell/SidePanel';
 
 const ghost = 'inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-[#dfe1e5] bg-white px-3.5 text-[13px] font-semibold text-[#16181d] hover:bg-[#f8f8f9] disabled:opacity-50';
-const primary = 'h-9 cursor-pointer rounded-lg bg-[#4C3EB0] px-4 text-[13px] font-semibold text-white hover:bg-[#3F3393] disabled:opacity-50';
-const field = 'mt-1 w-full rounded-lg border border-[#dfe1e5] bg-white px-3 py-2 text-sm font-normal outline-none focus:border-[#4C3EB0]';
+const primary = 'h-9 cursor-pointer rounded-lg bg-[#c2500a] px-4 text-[13px] font-semibold text-white hover:bg-[#a84308] disabled:opacity-50';
+const field = 'mt-1 w-full rounded-lg border border-[#dfe1e5] bg-white px-3 py-2 text-sm font-normal outline-none focus:border-[#c2500a]';
 const BOARDS = ['Job board 1', 'Job board 2'];
 
 const JobPanel: React.FC<{ job: CareersJob; state: CareersState; busy: boolean; onHide: (hidden: boolean) => void; onClose: () => void }> = ({ job, state, busy, onHide, onClose }) => {

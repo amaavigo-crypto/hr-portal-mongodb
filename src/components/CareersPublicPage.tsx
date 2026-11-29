@@ -24,7 +24,7 @@ const readBase64 = (file: File) => new Promise<string>((resolve, reject) => {
 });
 
 const meta = (j: Job) => [j.department, j.location, j.workMode, j.employmentType, j.experience].filter(Boolean).join(' · ');
-const input = 'mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-base outline-none focus:border-[#4C3EB0] sm:text-sm';
+const input = 'mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-base outline-none focus:border-[#c2500a] sm:text-sm';
 
 const ApplyForm: React.FC<{ page: Page; job: Job; slug: string; source: string }> = ({ page, job, slug, source }) => {
   const [f, setF] = useState({ name: '', email: '', phone: '', expectedCtcLpa: '', website: '', consent: false });
@@ -53,12 +53,12 @@ const ApplyForm: React.FC<{ page: Page; job: Job; slug: string; source: string }
         <label className="block text-sm font-semibold text-slate-800">Phone<input required type="tel" maxLength={30} autoComplete="tel" value={f.phone} onChange={set('phone')} className={input} /></label>
       </div>
       <label className="block text-sm font-semibold text-slate-800">Expected salary (₹ lakhs per year)<input required type="number" inputMode="decimal" min="0.1" max="1000" step="0.01" value={f.expectedCtcLpa} onChange={set('expectedCtcLpa')} className={input} /></label>
-      <label className="block text-sm font-semibold text-slate-800">Resume (PDF or .docx, up to 5 MB)<input required type="file" accept=".pdf,.docx" onChange={(e) => setFile(e.target.files?.[0] || null)} className="mt-1 block w-full text-sm font-normal file:mr-3 file:cursor-pointer file:rounded-lg file:border-0 file:bg-[#efedfa] file:px-3 file:py-2 file:text-sm file:font-semibold file:text-[#3F3393]" /></label>
+      <label className="block text-sm font-semibold text-slate-800">Resume (PDF or .docx, up to 5 MB)<input required type="file" accept=".pdf,.docx" onChange={(e) => setFile(e.target.files?.[0] || null)} className="mt-1 block w-full text-sm font-normal file:mr-3 file:cursor-pointer file:rounded-lg file:border-0 file:bg-[#efedfa] file:px-3 file:py-2 file:text-sm file:font-semibold file:text-[#a84308]" /></label>
       {/* Left empty by people. Form-filling robots complete it. */}
       <div aria-hidden className="absolute -left-[9999px] h-px w-px overflow-hidden"><label>Website<input tabIndex={-1} autoComplete="off" value={f.website} onChange={set('website')} /></label></div>
-      <label className="flex items-start gap-2.5 text-sm text-slate-700"><input required type="checkbox" checked={f.consent} onChange={set('consent')} className="mt-1 h-4 w-4 shrink-0 accent-[#4C3EB0]" /><span>{page.consent}</span></label>
+      <label className="flex items-start gap-2.5 text-sm text-slate-700"><input required type="checkbox" checked={f.consent} onChange={set('consent')} className="mt-1 h-4 w-4 shrink-0 accent-[#c2500a]" /><span>{page.consent}</span></label>
       {error && <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>}
-      <button type="submit" disabled={busy} className="w-full cursor-pointer rounded-lg bg-[#4C3EB0] px-4 py-3 text-sm font-bold text-white hover:bg-[#3F3393] disabled:opacity-60 sm:w-auto sm:px-8">{busy ? 'Sending…' : 'Submit application'}</button>
+      <button type="submit" disabled={busy} className="w-full cursor-pointer rounded-lg bg-[#c2500a] px-4 py-3 text-sm font-bold text-white hover:bg-[#a84308] disabled:opacity-60 sm:w-auto sm:px-8">{busy ? 'Sending…' : 'Submit application'}</button>
     </form>
   );
 };
@@ -91,7 +91,7 @@ export const CareersPublicPage: React.FC = () => {
             {open && !job && <p className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900">That role is no longer open. Here are the current ones.</p>}
             {job ? (
               <>
-                <button type="button" onClick={() => show('')} className="inline-flex cursor-pointer items-center gap-1.5 text-sm font-semibold text-[#3F3393]"><ArrowLeft className="h-4 w-4" />All open roles</button>
+                <button type="button" onClick={() => show('')} className="inline-flex cursor-pointer items-center gap-1.5 text-sm font-semibold text-[#a84308]"><ArrowLeft className="h-4 w-4" />All open roles</button>
                 <section className="rounded-2xl border border-slate-200 bg-white p-5">
                   <h1 className="text-2xl font-bold text-slate-900">{job.title}</h1>
                   {meta(job) && <p className="mt-1 text-sm text-slate-600">{meta(job)}</p>}
@@ -108,7 +108,7 @@ export const CareersPublicPage: React.FC = () => {
                     {shown.map((j) => (
                       <li key={j.id}><button type="button" onClick={() => show(j.id)} className="flex w-full cursor-pointer items-center justify-between gap-3 px-5 py-4 text-left hover:bg-slate-50">
                         <span className="min-w-0"><span className="block font-semibold text-slate-900">{j.title}</span><span className="block text-sm text-slate-500">{meta(j)}</span></span>
-                        <span className="shrink-0 text-sm font-semibold text-[#3F3393]">View and apply</span>
+                        <span className="shrink-0 text-sm font-semibold text-[#a84308]">View and apply</span>
                       </button></li>
                     ))}
                   </ul>

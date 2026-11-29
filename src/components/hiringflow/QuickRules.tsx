@@ -8,8 +8,8 @@ import { useToast } from '../leave/ui';
 import { whenIst } from './when';
 
 const ghost = 'h-9 cursor-pointer rounded-lg border border-[#dfe1e5] bg-white px-3.5 text-[13px] font-semibold text-[#16181d] hover:bg-[#f8f8f9] disabled:opacity-50';
-const primary = 'h-9 cursor-pointer rounded-lg bg-[#4C3EB0] px-4 text-[13px] font-semibold text-white hover:bg-[#3F3393] disabled:opacity-50';
-const field = 'h-9 min-w-0 rounded-lg border border-[#dfe1e5] bg-white px-2.5 text-[13px] outline-none focus:border-[#4C3EB0]';
+const primary = 'h-9 cursor-pointer rounded-lg bg-[#c2500a] px-4 text-[13px] font-semibold text-white hover:bg-[#a84308] disabled:opacity-50';
+const field = 'h-9 min-w-0 rounded-lg border border-[#dfe1e5] bg-white px-2.5 text-[13px] outline-none focus:border-[#c2500a]';
 type Draft = QuickRuleInput & { id?: string; status?: string };
 
 const newAction = (type: RuleAction['type']): RuleAction => (type === 'tag' ? { type, tag: '' } : type === 'notify' ? { type, uid: '' } : { ...(RULE_TEMPLATES.find((t) => t.id === 'ack')!.rule.actions[0]) });
@@ -43,7 +43,7 @@ const Editor: React.FC<{ initial: Draft; people: { uid: string; name: string }[]
             <button type="button" aria-label="Remove condition" onClick={() => change({ conditions: rule.conditions.filter((_, j) => j !== i) })} className="cursor-pointer p-2 text-[#5c626d] hover:text-rose-700"><Trash2 className="h-4 w-4" /></button>
           </div>
         ))}
-        {rule.conditions.length < MAX_CONDITIONS && <button type="button" onClick={() => change({ conditions: [...rule.conditions, { field: 'experience', op: 'atLeast', value: '' }] })} className="cursor-pointer text-[13px] font-semibold text-[#3F3393]">+ Add condition</button>}
+        {rule.conditions.length < MAX_CONDITIONS && <button type="button" onClick={() => change({ conditions: [...rule.conditions, { field: 'experience', op: 'atLeast', value: '' }] })} className="cursor-pointer text-[13px] font-semibold text-[#a84308]">+ Add condition</button>}
       </section>
       <section className="space-y-3 rounded-[12px] border border-[#e8e9ec] p-4">
         <p className="text-xs font-semibold uppercase tracking-wide text-[#5c626d]">Then</p>
@@ -57,12 +57,12 @@ const Editor: React.FC<{ initial: Draft; people: { uid: string; name: string }[]
             </div>
             {a.type === 'ack' && <>
               <input aria-label="Email subject" value={a.subject} onChange={(e) => setA(i, { ...a, subject: e.target.value })} className={`${field} w-full`} />
-              <textarea aria-label="Email message" rows={6} value={a.message} onChange={(e) => setA(i, { ...a, message: e.target.value })} className="w-full rounded-lg border border-[#dfe1e5] px-2.5 py-2 text-[13px] outline-none focus:border-[#4C3EB0]" />
+              <textarea aria-label="Email message" rows={6} value={a.message} onChange={(e) => setA(i, { ...a, message: e.target.value })} className="w-full rounded-lg border border-[#dfe1e5] px-2.5 py-2 text-[13px] outline-none focus:border-[#c2500a]" />
               <p className="text-xs text-[#5c626d]">{'{name}, {job} and {company} are filled in for each person.'}</p>
             </>}
           </div>
         ))}
-        {rule.actions.length < MAX_ACTIONS && <button type="button" onClick={() => change({ actions: [...rule.actions, newAction('tag')] })} className="cursor-pointer text-[13px] font-semibold text-[#3F3393]">+ Add action</button>}
+        {rule.actions.length < MAX_ACTIONS && <button type="button" onClick={() => change({ actions: [...rule.actions, newAction('tag')] })} className="cursor-pointer text-[13px] font-semibold text-[#a84308]">+ Add action</button>}
       </section>
       <p className="text-[13px] text-[#5c626d]">A rule cannot reject a candidate or change their stage. It runs once per candidate, only on applications that arrive after you turn it on, and every run is recorded.</p>
       {test && (
@@ -121,8 +121,8 @@ export const QuickRules: React.FC = () => {
         <h2 className="text-base font-semibold text-[#16181d]">Start from a template</h2>
         <div className="mt-2 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           {RULE_TEMPLATES.map((t) => (
-            <button key={t.id} type="button" onClick={() => setEditing(JSON.parse(JSON.stringify(t.rule)))} className="cursor-pointer rounded-[12px] border border-[#e8e9ec] p-4 text-left hover:border-[#4C3EB0]">
-              <Plus className="h-4 w-4 text-[#4C3EB0]" aria-hidden />
+            <button key={t.id} type="button" onClick={() => setEditing(JSON.parse(JSON.stringify(t.rule)))} className="cursor-pointer rounded-[12px] border border-[#e8e9ec] p-4 text-left hover:border-[#c2500a]">
+              <Plus className="h-4 w-4 text-[#c2500a]" aria-hidden />
               <span className="mt-2 block text-sm font-semibold text-[#16181d]">{t.title}</span>
               <span className="mt-0.5 block text-[13px] text-[#5c626d]">{t.blurb}</span>
             </button>

@@ -83,7 +83,7 @@ export const FollowUps: React.FC<{ onShowActivity: () => void }> = ({ onShowActi
       </section>
 
       <section>
-        <div className="flex items-center justify-between gap-3"><h2 className="text-base font-semibold text-[#16181d]">Sent lately</h2><button type="button" onClick={onShowActivity} className="cursor-pointer text-[13px] font-semibold text-[#3F3393] hover:underline">All activity</button></div>
+        <div className="flex items-center justify-between gap-3"><h2 className="text-base font-semibold text-[#16181d]">Sent lately</h2><button type="button" onClick={onShowActivity} className="cursor-pointer text-[13px] font-semibold text-[#a84308] hover:underline">All activity</button></div>
         {state.recent.length === 0 ? <p className="py-4 text-sm text-[#5c626d]">No reminders have been sent yet.</p> : (
           <ul className="mt-2 divide-y divide-[#eef0f2] border-y border-[#eef0f2]">
             {state.recent.map((r, i) => (
