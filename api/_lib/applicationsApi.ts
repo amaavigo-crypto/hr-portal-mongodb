@@ -29,6 +29,7 @@ import {
   usesLegacySource,
   type RecruitmentSettings,
 } from './recruitmentData.js';
+import { envSiteUrl } from './siteUrl.js';
 
 export interface ApplicationsRequest {
   method: string;
@@ -52,7 +53,7 @@ const s = (v: unknown) => (v === undefined || v === null ? '' : String(v)).trim(
 const MAX_IMPORT_ROWS = 500;
 
 function appBase(origin?: string): string {
-  return (process.env.APP_URL || origin || 'http://localhost:3000').replace(/\/+$/, '');
+  return (envSiteUrl() || origin || 'http://localhost:3000').replace(/\/+$/, '');
 }
 
 function header(headers: Record<string, any>, name: string): string {

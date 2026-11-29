@@ -35,6 +35,7 @@ import {
   STEP_INFO, evalCondition, interviewRound, isAiTest, isAutoMode, isManualStep, makeStep, nextTarget, renderText, standardSteps, stepInfo, validateFlow,
   type Facts, type FlowDoc, type FlowStep, type Result as StepResult,
 } from '../../shared/flowEngine.js';
+import { envSiteUrl } from './siteUrl.js';
 
 export interface FlowRequest { method: string; action: string; query: Record<string, any>; body?: any; headers: Record<string, any>; origin?: string }
 type Res = { status: number; json: any };
@@ -562,7 +563,7 @@ async function observe(cid: string, run: RunDoc, flow: FlowDoc, step: FlowStep, 
       const o = latestOffer(await listFor(cid, 'offer', a.id), a.id);
       if (o && isAutoMode(step) && o.onboardingId && o.status !== 'JOINED') {
         const auto = await import('./joinerAuto.js');
-        const notes = await auto.runJoinerSetup(cid, o.id, step.settings, step.ownerUid || '', process.env.APP_BASE_URL || undefined);
+        const notes = await auto.runJoinerSetup(cid, o.id, step.settings, step.ownerUid || '', envSiteUrl() || undefined);
         notes.forEach((n) => log(run, step.id, n, 'Automation'));
         if (notes.length) return { kind: 'wait', why: 'The joiner was set up. Waiting for the joining checklist to finish or for the first day at work.' };
         const fresh = latestOffer(await listFor(cid, 'offer', a.id), a.id) || o;

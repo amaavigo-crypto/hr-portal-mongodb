@@ -21,6 +21,7 @@ import {
   WORKING_HOURS_TEXT, cleanFollowUpSettings, defaultFollowUpSettings, dueEscalations, dueReminders, isWorkingTime, istDayOf,
   type Contact, type DueReminder, type FollowUpFacts, type FollowUpSettings,
 } from '../../shared/followUps.js';
+import { envSiteUrl } from './siteUrl.js';
 
 type Res = { status: number; json: any };
 const db = () => adminDb();
@@ -38,7 +39,7 @@ export const __setFollowUpMailer = (fn: typeof dispatchLiveEmail | null) => { ma
 
 const canManage = (ctx: AuthContext) => ctx.isCompanyAdmin || MANAGE_PERMS.some((p) => ctx.perms.includes(p));
 const settingsId = (cid: string) => `followup_settings_${cid}`;
-const appUrl = () => (process.env.APP_BASE_URL || process.env.APP_URL || '').replace(/\/+$/, '');
+const appUrl = () => envSiteUrl();
 
 export async function followUpSettings(cid: string): Promise<FollowUpSettings & { updatedBy?: string; updatedAt?: string }> {
   const it = await getItem(cid, settingsId(cid), 'followupSettings');

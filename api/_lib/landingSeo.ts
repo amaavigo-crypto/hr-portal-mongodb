@@ -19,13 +19,14 @@ import {
   textFor,
   type LandingOverrides,
 } from '../../shared/landingContent.js';
+import { envSiteUrl } from './siteUrl.js';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const jsonForScript = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c').replace(/[\u2028\u2029]/g, (c) => (c === '\u2028' ? '\\u2028' : '\\u2029'));
 
 /** Public address of the site: APP_URL if set, otherwise the address the request came in on. */
 export function siteOrigin(headers: Record<string, any>, fallbackProto = 'https'): string {
-  const fromEnv = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
+  const fromEnv = envSiteUrl();
   if (/^https?:\/\//i.test(fromEnv)) return fromEnv;
   const proto = String(headers['x-forwarded-proto'] || fallbackProto).split(',')[0].trim();
   const host = String(headers['x-forwarded-host'] || headers.host || '').split(',')[0].trim();

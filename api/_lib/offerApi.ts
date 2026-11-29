@@ -29,6 +29,7 @@ import {
   COST_CATEGORIES, DEFAULT_PACK_TEMPLATES, addDay, buildPack, checkRecommendedCtc, dueReminders, isDay, isFinalOffer, offerTransition,
   type OfferAction, type OfferStatus, type PackDoc,
 } from '../../shared/offerEngine.js';
+import { envSiteUrl } from './siteUrl.js';
 
 type Result = { status: number; json: any };
 const db = () => adminDb();
@@ -46,7 +47,7 @@ const isFounder = (ctx: AuthContext) => ctx.isCompanyAdmin || ctx.perms.includes
 
 // ------------------------------------------------------------------ small helpers
 
-const baseUrl = (origin?: string) => (origin || process.env.APP_BASE_URL || '').replace(/\/$/, '');
+const baseUrl = (origin?: string) => (origin || envSiteUrl()).replace(/\/$/, '');
 const offerLink = (token: string, origin?: string) => `${baseUrl(origin)}/?offer=${token}`;
 
 async function mail(to: string, name: string, subject: string, body: string, fromName?: string): Promise<boolean> {

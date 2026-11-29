@@ -28,6 +28,7 @@ import { MANAGE_PERMS, getItem, listItems, newId, putItem, requisitionForApplica
 import {
   DEFAULT_CRITERIA, RECOMMENDATION_LABEL, blindView, buildIcs, reminderTimes, summarise, validateScorecard, type Scorecard,
 } from '../../shared/interviewEngine.js';
+import { envSiteUrl } from './siteUrl.js';
 
 type Result = { status: number; json: any };
 const db = () => adminDb();
@@ -228,7 +229,7 @@ function inviteFor(i: Item, organizer: { name: string; email: string }, cancel =
 const whenText = (iso: string) => new Date(iso).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'full', timeStyle: 'short' }) + ' IST';
 
 /** The website address used inside emails: the server setting first, otherwise the address a signed-in HR person was using. Never taken from a public page. */
-export const appBase = (saved?: string): string => (process.env.APP_BASE_URL || process.env.APP_URL || saved || '').trim().replace(/\/+$/, '');
+export const appBase = (saved?: string): string => (envSiteUrl() || saved || '').trim().replace(/\/+$/, '');
 
 // ------------------------------------------------------------------ private feedback links for outside interviewers
 

@@ -20,6 +20,7 @@ import { WATCH_WELLBEING_QUIET_DAYS } from '../../shared/wellbeingAgentTools.js'
 import { CONSENT_VERSION } from '../../shared/wellbeingEngine.js';
 import { documentWatch } from '../../shared/documentAgentTools.js';
 import { loadDocumentData } from './documentAgent.js';
+import { envSiteUrl } from './siteUrl.js';
 
 const db = () => adminDb();
 export const WATCH_LOG = 'agentWatchLog';
@@ -94,7 +95,7 @@ export async function runWatcher(cid: string, opts: { dry?: boolean; today?: str
   const digests = buildDigests(await gatherWatchInput(cid, today));
   if (opts.dry) return { people: digests.length, sent: 0, alreadySent: 0, preview: digests.map((d) => ({ to: d.email || d.name, title: d.title, sections: d.sections })) };
   const company = digests.length ? await companyLabel(cid) : '';
-  const link = (process.env.APP_BASE_URL || '').trim().replace(/\/+$/, '');
+  const link = envSiteUrl();
   let sent = 0;
   let alreadySent = 0;
   for (const d of digests) {

@@ -28,6 +28,7 @@ import { getApplicationRecord } from './serverSheets.js';
 import { authErrorResponse, requirePermission } from './authContext.js';
 import { startChecklistForEmail } from './lifecycleApi.js';
 import { getCompanyName, getSettings, defaultPrefix, cleanPrefix, usesLegacySource } from './recruitmentData.js';
+import { envSiteUrl } from './siteUrl.js';
 
 // ------------------------------------------------------------------ constants
 
@@ -154,7 +155,7 @@ async function mailHr(rec: any, subject: string, body: string) {
 }
 
 function appBase(origin?: string): string {
-  return (process.env.APP_URL || origin || 'http://localhost:3000').replace(/\/+$/, '');
+  return (envSiteUrl() || origin || 'http://localhost:3000').replace(/\/+$/, '');
 }
 
 function uploadLink(rec: any, origin?: string): string {

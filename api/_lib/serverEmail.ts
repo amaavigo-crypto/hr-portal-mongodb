@@ -1,4 +1,5 @@
 import nodemailer from 'nodemailer';
+import { envSiteUrl } from './siteUrl.js';
 
 export interface EmailDispatchPayload {
   to: string;
@@ -172,7 +173,7 @@ export async function dispatchLiveEmail(payload: EmailDispatchPayload): Promise<
     ? 'HR Document Revision Notice'
     : 'Official HR Policy Notice';
 
-  const appPortalUrl = process.env.APP_URL || 'https://hr-document-governance-system.vercel.app/';
+  const appPortalUrl = envSiteUrl() || 'https://hr-document-governance-system.vercel.app/';
   const bodyHtmlContent = convertBodyToOutlookHtml(cleanBody);
 
   const formattedHtml = `
