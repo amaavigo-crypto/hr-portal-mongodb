@@ -247,6 +247,16 @@ async function offerAct(ctx: AuthContext, b: any, origin?: string): Promise<Resu
   if (founderOnly && !isFounder(ctx)) return fail(403, 'Only the founder can approve or reject an offer.');
   if (!founderOnly && !isHr(ctx)) return fail(403, 'You do not have permission to do this.');
 
+  // Acceptance tries to start onboarding once. If that failed, HR can try again; the offer's status does not change.
+  if (String(b.action) === 'retry-onboarding') {
+    if (cur.status !== 'ACCEPTED') return fail(409, 'Onboarding can only be started for an accepted offer.');
+    if (cur.onboardingId) return fail(409, 'Onboarding has already started for this candidate.');
+    const patch = await startOnboardingFor(cid, cur, who, ctx.email, origin);
+    await putItem({ ...cur, ...patch });
+    if (patch.onboardingError) return fail(409, patch.onboardingError);
+    return ok({ item: publicView({ ...cur, ...patch }) });
+  }
+
   let res: { offer?: Item; error?: string; status?: number };
   let emailSent: boolean | undefined;
   let link = '';

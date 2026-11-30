@@ -161,6 +161,7 @@ async function main() {
   assert.ok(final.onboardingId, 'onboarding was started automatically: ' + JSON.stringify(final.onboardingError));
   assert.equal(fdb.all('onboardings').length, 1);
   assert.equal(fdb.all('onboardings')[0].onboardingDate, again.joiningDate);
+  assert.equal((await call(HR, 'POST', 'offer-act', { id, action: 'retry-onboarding' })).status, 409, 'no second onboarding');
 
   // ---- after acceptance: HR marks the joining
   assert.equal((await call(HR, 'POST', 'offer-act', { id, action: 'send' })).status, 409);

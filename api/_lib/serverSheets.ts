@@ -13,7 +13,7 @@
  *   RECRUITMENT_API_AUTH_HEADER header name for the key (default Authorization: Bearer)
  */
 
-import { listApplications, listOpenings, listRequisitionJds, usesLegacySource, type ApplicationDoc, type RequisitionJd } from './recruitmentData.js';
+import { getApplication, listApplications, listOpenings, listRequisitionJds, usesLegacySource, type ApplicationDoc, type RequisitionJd } from './recruitmentData.js';
 import { designationKey, listJobDescriptions, type JobDescriptionDoc } from './jobDescriptions.js';
 
 import type { SheetRowData, RecruitmentOverviewResult, ColumnMappingReport, RecruitmentKPIs } from '../../shared/recruitmentTypes.js';
@@ -367,8 +367,12 @@ export async function getApplicationRecord(companyId: string, id: string): Promi
   status: string;
   raw: Record<string, any>;
 } | null> {
-  const apps = await loadApplications(companyId, true);
-  const a = apps.find(x => x.id === String(id));
+  // Offers and the other hiring tabs use stored applications, also for the home company (webhook, manual and CSV
+  // candidates are only there, and homeSync copies website candidates in). Look there first, then in the website feed.
+  const stored = await getApplication(companyId, String(id));
+  const a = stored
+    ? mapApplication(fromStored(stored), 0)
+    : (await loadApplications(companyId, true)).find(x => x.id === String(id));
   if (!a) return null;
   return {
     id: a.id,
@@ -377,7 +381,8 @@ export async function getApplicationRecord(companyId: string, id: string): Promi
     mobile: str(a.raw.mobile),
     designation: a.designation,
     status: a.status,
-    raw: a.raw,
+    // Saved as a snapshot on the onboarding record, and the database refuses `undefined` (fields a stored application lacks).
+    raw: JSON.parse(JSON.stringify(a.raw)),
   };
 }
 
