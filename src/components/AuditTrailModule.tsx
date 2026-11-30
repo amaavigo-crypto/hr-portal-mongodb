@@ -1,5 +1,6 @@
 /**
- * The company-wide Audit Trail. Company Admins open it from Quick Actions on Home; it has no sidebar item.
+ * The company-wide Audit Trail. Company Admins open it from Quick Actions on Home or Administration > Audit trail;
+ * it has no sidebar item.
  * The server (api/_lib/auditTrailApi.ts) checks the admin, limits everything to their company and does the filtering.
  */
 import React, { useEffect, useRef, useState } from 'react';
@@ -29,7 +30,8 @@ const words = (action: string) => {
 
 const select = 'bg-transparent font-bold text-slate-900 focus:outline-hidden cursor-pointer min-w-0 max-w-[13rem]';
 
-export const AuditTrailModule: React.FC<{ onBack: () => void }> = ({ onBack }) => {
+/** Without `onBack` (inside Administration) there is no "Back to Home" link. */
+export const AuditTrailModule: React.FC<{ onBack?: () => void }> = ({ onBack }) => {
   const [filters, setFilters] = useState(NO_FILTERS);
   const [typed, setTyped] = useState('');
   const [page, setPage] = useState(1);
@@ -97,9 +99,11 @@ export const AuditTrailModule: React.FC<{ onBack: () => void }> = ({ onBack }) =
 
   return (
     <div>
-      <button type="button" onClick={onBack} className="mb-3 inline-flex items-center gap-1.5 text-sm font-bold text-slate-600 hover:text-[#6d4cf0] cursor-pointer">
-        <ArrowLeft className="w-4 h-4" />Back to Home
-      </button>
+      {onBack && (
+        <button type="button" onClick={onBack} className="mb-3 inline-flex items-center gap-1.5 text-sm font-bold text-slate-600 hover:text-[#6d4cf0] cursor-pointer">
+          <ArrowLeft className="w-4 h-4" />Back to Home
+        </button>
+      )}
       <PageHeader
         icon={History}
         title="Audit Trail"

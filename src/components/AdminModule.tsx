@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertCircle, Building2, CalendarDays, CheckCircle2, Copy, Loader2, Mail, Pencil, Plus, ShieldCheck, Trash2, Upload, UserPlus, Users, X,
+  AlertCircle, Building2, CalendarDays, CheckCircle2, Copy, History, Loader2, Mail, Network, Pencil, Plus, ShieldCheck, Trash2, Upload, UserPlus, Users, X,
 } from 'lucide-react';
 import type { Company, Department, User } from '../types';
 import { adminApi, parseCsv, subscribeToDepartments, subscribeToRoles } from '../services/adminService';
@@ -8,10 +8,12 @@ import { pipelineService } from '../services/pipelineService';
 import { firestoreService } from '../services/firestoreService';
 import { PERMISSIONS, hasPerm, type RoleDef } from '../../shared/permissions';
 import { ToastProvider, useToast } from './leave/ui';
+import { DirectoryTab } from './lifecycle/DirectoryTab';
+import { AuditTrailModule } from './AuditTrailModule';
 
 import { NotificationDrawer } from './NotificationDrawer';
 
-type Tab = 'users' | 'departments' | 'roles' | 'integrations';
+type Tab = 'users' | 'departments' | 'roles' | 'integrations' | 'orgchart' | 'audit';
 
 /** Set by App.tsx when Google sends the browser back to /?google=... after the connect screen. */
 const readGoogleFlash = (): { result: string; reason: string } | null => {
@@ -74,14 +76,21 @@ export const AdminModule: React.FC<Props> = ({ currentUser, company }) => {
   const canRoles = hasPerm(perms, 'roles.manage');
   const canIntegrations = !!currentUser.isCompanyAdmin;
 
+  // The chart is read-only company structure, so it comes with any other admin tab; it does not open Administration by itself.
+  const canOrgChart = canUsers || canDepts || canRoles || canIntegrations;
+  // The server only gives the audit trail to company administrators.
+  const canAudit = !!currentUser.isCompanyAdmin;
+
   const tabs = useMemo(
     () => [
       canUsers && { key: 'users' as Tab, label: 'People', icon: <Users className="h-3.5 w-3.5" /> },
       canDepts && { key: 'departments' as Tab, label: 'Departments', icon: <Building2 className="h-3.5 w-3.5" /> },
       canRoles && { key: 'roles' as Tab, label: 'Roles & permissions', icon: <ShieldCheck className="h-3.5 w-3.5" /> },
       canIntegrations && { key: 'integrations' as Tab, label: 'Integrations', icon: <CalendarDays className="h-3.5 w-3.5" /> },
+      canOrgChart && { key: 'orgchart' as Tab, label: 'Org chart', icon: <Network className="h-3.5 w-3.5" /> },
+      canAudit && { key: 'audit' as Tab, label: 'Audit trail', icon: <History className="h-3.5 w-3.5" /> },
     ].filter(Boolean) as { key: Tab; label: string; icon: React.ReactNode }[],
-    [canUsers, canDepts, canRoles, canIntegrations]
+    [canUsers, canDepts, canRoles, canIntegrations, canOrgChart, canAudit]
   );
   const [tab, setTab] = useState<Tab>(() => (readGoogleFlash() && canIntegrations ? 'integrations' : tabs[0]?.key || 'users'));
 
@@ -134,6 +143,8 @@ export const AdminModule: React.FC<Props> = ({ currentUser, company }) => {
       {tab === 'departments' && canDepts && <DepartmentsTab users={users} departments={departments} />}
       {tab === 'roles' && canRoles && <RolesTab roles={roles} users={users} company={company} currentUser={currentUser} />}
       {tab === 'integrations' && canIntegrations && <IntegrationsTab />}
+      {tab === 'orgchart' && canOrgChart && <DirectoryTab chartOnly canManage={currentUser.isCompanyAdmin || hasPerm(perms, 'lifecycle.manage')} />}
+      {tab === 'audit' && canAudit && <AuditTrailModule />}
     </div>
     </ToastProvider>
   );
