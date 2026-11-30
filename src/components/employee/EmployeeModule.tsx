@@ -8,6 +8,7 @@ import { EmployeeIdentityPage } from './EmployeeIdentityPage';
 import { PersonalInfoPage } from './PersonalInfoPage';
 import { FamilyDetailsPage } from './FamilyDetailsPage';
 import { QualificationPage } from './QualificationPage';
+import { EmployeeDocumentsPage } from './EmployeeDocumentsPage';
 import { SeparationPage } from './SeparationPage';
 import { WeekoffReportPage } from './WeekoffReportPage';
 import { ExitClearanceReportPage } from './ExitClearanceReportPage';
@@ -15,10 +16,10 @@ import { Employee360Page } from './Employee360Page';
 import { EmployeePicker } from './EmployeePicker';
 import type { HRAgentModule } from '../HRAgentShell';
 
-type ProfileTab = 'basic' | 'identity' | 'personal' | 'family' | 'qualification';
+type ProfileTab = 'basic' | 'identity' | 'personal' | 'family' | 'qualification' | 'documents';
 const PROFILE_TABS: { key: ProfileTab; label: string }[] = [
   { key: 'basic', label: 'Basic' }, { key: 'identity', label: 'Identity' }, { key: 'personal', label: 'Personal' },
-  { key: 'family', label: 'Family' }, { key: 'qualification', label: 'Qualification' },
+  { key: 'family', label: 'Family' }, { key: 'qualification', label: 'Qualification' }, { key: 'documents', label: 'Documents' },
 ];
 
 /** Screens that already exist elsewhere in the app. The rest show a "not set up yet" page until they are built. */
@@ -77,6 +78,7 @@ export const EmployeeModule: React.FC<{ currentUser: User; canPick?: boolean; on
               {profileTab === 'personal' && <PersonalInfoPage uid={pickedUid} />}
               {profileTab === 'family' && <FamilyDetailsPage uid={pickedUid} />}
               {profileTab === 'qualification' && <QualificationPage uid={pickedUid} />}
+              {profileTab === 'documents' && <EmployeeDocumentsPage uid={pickedUid} />}
             </div>
           </div>
         )}

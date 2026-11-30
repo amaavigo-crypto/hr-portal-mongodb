@@ -81,6 +81,7 @@ export async function runJoinerSetup(cid: string, offerId: string, settings: Rec
   const by = 'Automation';
   const joinDate = str(offer.joiningDate, 10);
   let uid = '';
+  let blockedJoiner = false;
   const people0 = await loadPeople(cid);
 
   // 1. login and employee record
@@ -89,7 +90,11 @@ export async function runJoinerSetup(cid: string, offerId: string, settings: Rec
     uid = r.uid;
     notes.push(r.created
       ? (r.emailed ? 'Login created and the invitation email was sent.' : r.inviteLink ? `Login created, but the invitation email could not be sent. Share this link with them: ${r.inviteLink}` : `Login created, but no invitation went out (${r.inviteError || 'unknown problem'}). Resend it from Administration > Users.`)
-      : 'This person already has a login in your company, so it was reused.');
+      : 'This person already has an account in your company, so it was reused.');
+    // Onboarding creates the account first and keeps it blocked until the documents are verified.
+    const ob = offer.onboardingId ? (await db().collection('onboardings').doc(String(offer.onboardingId)).get()).data() : null;
+    blockedJoiner = !!ob && ob.employeeUid === uid && ob.accountOrigin === 'CREATED' && ob.accountState === 'BLOCKED';
+    if (blockedJoiner) notes[notes.length - 1] = 'Onboarding has created their account. They get the sign-in invitation after HR verifies their documents.';
   } catch (e: any) {
     notes.push(`Login not created: ${e?.message || 'unknown problem'}. Add them in Administration > Users, then start payroll and probation by hand.`);
   }
@@ -115,7 +120,7 @@ export async function runJoinerSetup(cid: string, offerId: string, settings: Rec
     const months = Number(offer.probationMonths ?? 0);
     if (months >= 1 && months <= 12) {
       try {
-        const pr = await startProbation(cid, uid, { joinDate, months, by });
+        const pr = await startProbation(cid, uid, { joinDate, months, by, notYetActive: blockedJoiner });
         notes.push(pr.status === 200 ? `Probation reviews scheduled from ${joinDate} (${months} months).` : pr.status === 409 ? 'Probation was already running.' : `Probation not started: ${pr.json?.error || 'unknown reason'}.`);
       } catch (e: any) { notes.push(`Probation not started: ${e?.message || 'unknown problem'}.`); }
     } else notes.push('No probation on this offer.');

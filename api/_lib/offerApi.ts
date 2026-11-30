@@ -337,6 +337,7 @@ async function offerAct(ctx: AuthContext, b: any, origin?: string): Promise<Resu
     }
     case 'withdraw':
       res = await moveOffer(cid, id, 'withdraw', who, note, () => ({ withdrawnReason: note }));
+      if (!res.error && cur.onboardingId) await (await import('./onboarding.js')).revokeOnboardingAccount(cid, cur.onboardingId, who);
       break;
     default:
       return fail(400, 'Unknown action.');

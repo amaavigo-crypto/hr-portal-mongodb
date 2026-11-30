@@ -26,7 +26,14 @@ class DocRef {
   async update(data: Doc) {
     rejectUndefined(data);
     if (!this.store.has(this.id)) throw new Error('NOT_FOUND');
-    this.store.set(this.id, { ...this.store.get(this.id)!, ...structuredClone(data) });
+    // As in the real adapter, a key such as 'docs.bank' changes that one entry inside the map.
+    const next: any = structuredClone(this.store.get(this.id)!);
+    for (const [key, value] of Object.entries(structuredClone(data))) {
+      const path = key.split('.');
+      const last = path.pop()!;
+      path.reduce((o: any, k) => (o[k] = o[k] && typeof o[k] === 'object' ? o[k] : {}), next)[last] = value;
+    }
+    this.store.set(this.id, next);
   }
   async delete() { this.store.delete(this.id); }
 }

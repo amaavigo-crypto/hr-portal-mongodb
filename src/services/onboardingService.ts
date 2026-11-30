@@ -27,6 +27,13 @@ export interface DocDef {
   required: boolean;
 }
 
+export interface EmployeeOnboardingDocs {
+  onboardingId: string;
+  employeeId: string;
+  status: string;
+  documents: (DocDef & { uploaded: { fileName: string; uploadedAt: string } | null })[];
+}
+
 export interface AccountItemDef {
   key: string;
   label: string;
@@ -71,6 +78,20 @@ async function call<T = any>(
 
 const hr = (user: User) => ({ hrName: user.name, hrEmail: user.email });
 
+/** Files need the sign-in header, so they cannot be plain links. */
+async function openBlob(path: string): Promise<void> {
+  const res = await apiFetch(path);
+  if (!res.ok) {
+    const j = await res.json().catch(() => ({}));
+    throw new Error(j.error || `Could not open the file (HTTP ${res.status}).`);
+  }
+  const url = URL.createObjectURL(await res.blob());
+  window.open(url, '_blank', 'noopener');
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+const who = (uid?: string) => (uid ? `uid=${encodeURIComponent(uid)}&` : '');
+
 export const onboardingService = {
   candidateStatuses: (user: User) =>
     call<{ statuses: Record<string, CandidateStatus>; onboardings: Record<string, { id: string; status: string; employeeId: string }> }>(
@@ -111,17 +132,17 @@ export const onboardingService = {
   updateDate: (user: User, onboardingId: string, onboardingDate: string) =>
     call('/api/onboarding/update-date', user, { method: 'POST', body: { onboardingId, onboardingDate, ...hr(user) } }),
 
-  /** Fetches a candidate document (needs the HR role header, so it cannot be a plain link) and opens it. */
-  async openFile(user: User, onboardingId: string, docKey: string): Promise<void> {
-    const res = await apiFetch(`/api/onboarding/file?id=${encodeURIComponent(onboardingId)}&key=${encodeURIComponent(docKey)}`);
-    if (!res.ok) {
-      const j = await res.json().catch(() => ({}));
-      throw new Error(j.error || `Could not open the file (HTTP ${res.status}).`);
-    }
-    const url = URL.createObjectURL(await res.blob());
-    window.open(url, '_blank', 'noopener');
-    setTimeout(() => URL.revokeObjectURL(url), 60_000);
-  },
+  openFile: (user: User, onboardingId: string, docKey: string): Promise<void> =>
+    openBlob(`/api/onboarding/file?id=${encodeURIComponent(onboardingId)}&key=${encodeURIComponent(docKey)}`),
+
+  /** Creates the joiner's account, or sends the sign-in invitation again once documents are verified. */
+  account: (user: User, onboardingId: string) =>
+    call<{ accountState: string; accountNote: string; invited: boolean }>('/api/onboarding/account', user, { method: 'POST', body: { onboardingId, ...hr(user) } }),
+
+  /** The signed-in person's own onboarding files, or (for HR) those of the employee `uid`. */
+  employeeDocs: (uid?: string) => call<{ items: EmployeeOnboardingDocs[] }>(`/api/onboarding/employee-docs?${who(uid)}`, null),
+  openEmployeeFile: (uid: string | undefined, onboardingId: string, docKey: string) =>
+    openBlob(`/api/onboarding/employee-doc-file?${who(uid)}id=${encodeURIComponent(onboardingId)}&key=${encodeURIComponent(docKey)}`),
 
   // ---- candidate (public)
   publicInfo: (token: string) =>
