@@ -35,6 +35,7 @@ import {
   requestsOfUser, str,
 } from './leaveCore.js';
 import { attendanceOfUser, buildMonth, monthRange } from './leaveApi.js';
+import { readProfilePhoto, writeProfilePhoto } from './profilePhoto.js';
 
 export interface HomeRequestIn {
   method: string;
@@ -332,18 +333,15 @@ async function saveMyDates(w: Who, body: any): Promise<Result> {
 
 /** A person's own profile picture: a small square JPEG kept as a data URL. Only that person can set it; everyone in the company may see it. */
 const MAX_PHOTO_CHARS = 150_000;
-const photoId = (cid: string, uid: string) => `${cid}__${uid}`;
 async function myPhoto(w: Who): Promise<Result> {
-  const snap = await db().collection('profilePhotos').doc(photoId(w.cid, w.ctx.uid)).get();
-  return ok({ photo: snap.exists ? String((snap.data() as any).photo || '') : '' });
+  return ok({ photo: await readProfilePhoto(w.cid, w.ctx.uid) });
 }
 async function saveMyPhoto(w: Who, body: any): Promise<Result> {
   const photo = typeof body?.photo === 'string' ? body.photo : '';
-  const ref = db().collection('profilePhotos').doc(photoId(w.cid, w.ctx.uid));
-  if (!photo) { await ref.delete(); return ok({ photo: '' }); }
+  if (!photo) { await writeProfilePhoto(w.cid, w.ctx.uid, '', w.ctx.uid); return ok({ photo: '' }); }
   if (!photo.startsWith('data:image/jpeg;base64,')) return fail(400, 'Upload a photo (JPG or PNG).');
   if (photo.length > MAX_PHOTO_CHARS) return fail(400, 'That photo is too large. Try a smaller one.');
-  await ref.set({ companyId: w.cid, uid: w.ctx.uid, photo, updatedAt: nowIso() });
+  await writeProfilePhoto(w.cid, w.ctx.uid, photo, w.ctx.uid);
   return ok({ photo });
 }
 

@@ -1,3 +1,4 @@
+import { announcePhotoChange } from '../../utils/profilePhoto';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Briefcase, Building2, Camera, FileText, Pencil, RefreshCw, Trash2, UserRound } from 'lucide-react';
 import { squarePhoto } from './shrinkImage';
@@ -79,7 +80,7 @@ export const EmployeeProfilePage: React.FC<{ uid?: string }> = ({ uid }) => {
   const p = data.profile;
   const setPhoto = async (fn: () => Promise<string>) => {
     setPhotoBusy(true); setPhotoErr(null);
-    try { await lifecycleService.saveProfilePhoto(p.uid, await fn()); await load(); }
+    try { await lifecycleService.saveProfilePhoto(p.uid, await fn()); announcePhotoChange(); await load(); }
     catch (e: any) { setPhotoErr(e?.message || 'Could not save the photo.'); }
     finally { setPhotoBusy(false); if (fileRef.current) fileRef.current.value = ''; }
   };

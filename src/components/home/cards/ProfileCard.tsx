@@ -4,6 +4,7 @@ import { Card, Drawer, Field, Notice, btnGhost, btnPrimary, input, niceDate, use
 import { homeService, type HomeProfile, type PersonStatus } from '../../../services/homeService';
 import { Avatar } from '../parts';
 import { useLoad } from '../useLoad';
+import { PHOTO_EVENT } from '../../../utils/profilePhoto';
 
 const STATUS_LOOK: Record<PersonStatus, { label: string; cls: string }> = {
   ACTIVE: { label: 'Active', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
@@ -66,13 +67,19 @@ export const ProfileCard: React.FC<{ fallbackName: string; refreshKey: number }>
   const load = useLoad(() => homeService.profile(), [refreshKey]);
   const [datesOpen, setDatesOpen] = useState(false);
   const p: HomeProfile | null = load.data;
+  const photo = useLoad(() => homeService.myPhoto(), [refreshKey]);
+  const reloadPhoto = photo.reload;
+  React.useEffect(() => {
+    window.addEventListener(PHOTO_EVENT, reloadPhoto);
+    return () => window.removeEventListener(PHOTO_EVENT, reloadPhoto);
+  }, [reloadPhoto]);
   const name = p?.name || fallbackName;
 
   return (
     <Card className="overflow-hidden !p-0">
       <div className="h-16 bg-gradient-to-r from-orange-100 via-orange-50 to-amber-100" />
       <div className="px-4 pb-4 -mt-8 text-center">
-        <div className="flex justify-center"><span className="ring-4 ring-white rounded-full"><Avatar name={name || '?'} size="lg" /></span></div>
+        <div className="flex justify-center"><span className="ring-4 ring-white rounded-full"><Avatar name={name || '?'} size="lg" photo={photo.data?.photo} /></span></div>
         <h2 className="mt-2 text-base font-black text-slate-800">{name}</h2>
         <p className="text-xs text-slate-500">{[p?.title, p?.department].filter(Boolean).join(' · ') || ' '}</p>
         {p?.joinDate && <p className="text-[11px] text-slate-400 mt-0.5">Joined {niceDate(p.joinDate)}{p.empId ? ` · ${p.empId}` : ''}</p>}

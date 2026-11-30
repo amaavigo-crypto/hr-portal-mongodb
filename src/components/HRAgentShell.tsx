@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { homeService } from '../services/homeService';
-import { toProfilePhoto } from '../utils/profilePhoto';
+import { toProfilePhoto, announcePhotoChange, PHOTO_EVENT } from '../utils/profilePhoto';
 import {
   Briefcase,
   Layers,
@@ -269,15 +269,20 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
       try { localStorage.setItem(DOCK_KEY, String(dockTop)); } catch { /* storage blocked: position lasts until reload */ }
     }
   };
-  useEffect(() => { homeService.myPhoto().then((r) => setPhoto(r.photo || '')).catch(() => undefined); }, [currentUser.id]);
+  useEffect(() => {
+    const load = () => { homeService.myPhoto().then((r) => setPhoto(r.photo || '')).catch(() => undefined); };
+    load();
+    window.addEventListener(PHOTO_EVENT, load);
+    return () => window.removeEventListener(PHOTO_EVENT, load);
+  }, [currentUser.id]);
   const choosePhoto = async (file?: File | null) => {
     if (!file) return;
     setPhotoMsg('Saving…');
-    try { const p = await toProfilePhoto(file); const r = await homeService.saveMyPhoto(p); setPhoto(r.photo || p); setPhotoMsg(''); }
+    try { const p = await toProfilePhoto(file); const r = await homeService.saveMyPhoto(p); setPhoto(r.photo || p); setPhotoMsg(''); announcePhotoChange(); }
     catch (e: any) { setPhotoMsg(e?.message || 'Could not save the photo.'); }
     if (photoInput.current) photoInput.current.value = '';
   };
-  const removePhoto = async () => { setPhotoMsg('Removing…'); try { await homeService.saveMyPhoto(''); setPhoto(''); setPhotoMsg(''); } catch (e: any) { setPhotoMsg(e?.message || 'Could not remove the photo.'); } };
+  const removePhoto = async () => { setPhotoMsg('Removing…'); try { await homeService.saveMyPhoto(''); setPhoto(''); setPhotoMsg(''); announcePhotoChange(); } catch (e: any) { setPhotoMsg(e?.message || 'Could not remove the photo.'); } };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
