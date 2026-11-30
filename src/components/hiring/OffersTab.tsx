@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { offerService } from '../../services/hiringExtraService';
+import { includedDocs, unfilledFields, type PackDoc } from '../../../shared/offerEngine';
 import { pipelineService } from '../../services/pipelineService';
 import { Card, ConfirmButton, Drawer, EmptyState, Field, Notice, btnDanger, btnGhost, btnPrimary, input, todayIst, useRunner } from '../leave/ui';
 import { Loading, Pill, useLoad } from '../common/loadUi';
@@ -16,6 +17,8 @@ const OfferDrawer: React.FC<{ id: string; canApprove: boolean; onClose: () => vo
   const [comment, setComment] = useState('');
   const [docs, setDocs] = useState<Record<string, string> | null>(null);
   const o = d.data?.item;
+  const sending: PackDoc[] = includedDocs(o?.packInclude).filter((k) => o?.pack?.[k]);
+  const unfilled = unfilledFields(o?.pack, o?.packInclude);
   const act = (action: string, done: string) => run(async () => { const r = await offerService.act({ id, action, note: comment, approvedCtcLpa: counter || undefined }); setExtra(r.probationNote || ''); await d.reload(); onChanged(); }, done);
   return (
     <Drawer open onClose={onClose} title={o?.candidateName || 'Offer'} subtitle={o ? `${o.designation} - ${o.joiningDate}` : ''}>
@@ -54,12 +57,18 @@ const OfferDrawer: React.FC<{ id: string; canApprove: boolean; onClose: () => vo
             </div>
           </Card>
           {o.pack && (
-            <Card title="Offer pack" subtitle={o.status === 'APPROVED' ? 'Edit the wording before you send it.' : 'Read only after sending.'}>
-              {(o.packMissing || []).length > 0 && <Notice tone="warn">Fill these before sending: {o.packMissing.join(', ')}.</Notice>}
+            <Card title="Offer pack" subtitle={o.status === 'APPROVED' ? 'Tick the documents to send, and edit their wording before you send.' : 'Read only after sending.'}>
+              {o.status === 'APPROVED' && unfilled.length > 0 && <Notice tone="warn">Fill these before sending: {unfilled.join(', ')}.</Notice>}
+              <p className="my-2 text-xs text-slate-500">{sending.length} of {DOCS.filter(([k]) => o.pack[k]).length} documents {o.status === 'APPROVED' ? 'will be sent' : 'selected'}.</p>
               {DOCS.filter(([k]) => o.pack[k]).map(([k, label]) => (
-                <details key={k} className="mb-2 rounded-lg border border-slate-200 p-2"><summary className="cursor-pointer text-xs font-bold text-slate-800">{label}</summary>
-                  <textarea className={`${input} mt-2 h-48 font-mono text-xs`} readOnly={o.status !== 'APPROVED'} value={(docs || o.pack)[k] ?? ''} onChange={(e) => setDocs({ ...(docs || o.pack), [k]: e.target.value })} />
-                </details>
+                <div key={k} className="mb-2 flex items-start gap-2">
+                  <input type="checkbox" className="mt-2.5 h-4 w-4 shrink-0" aria-label={`Send ${label}`} checked={sending.includes(k as PackDoc)}
+                    disabled={busy || o.status !== 'APPROVED' || (sending.length === 1 && sending[0] === k)}
+                    onChange={(e) => run(async () => { await offerService.packSave(id, {}, e.target.checked ? [...sending, k] : sending.filter((x) => x !== k)); await d.reload(); })} />
+                  <details className="min-w-0 flex-1 rounded-lg border border-slate-200 p-2"><summary className={`cursor-pointer text-xs font-bold ${sending.includes(k as PackDoc) ? 'text-slate-800' : 'text-slate-400'}`}>{label}{sending.includes(k as PackDoc) ? '' : ' - not sent'}</summary>
+                    <textarea className={`${input} mt-2 h-48 font-mono text-xs`} readOnly={o.status !== 'APPROVED'} value={(docs || o.pack)[k] ?? ''} onChange={(e) => setDocs({ ...(docs || o.pack), [k]: e.target.value })} />
+                  </details>
+                </div>
               ))}
               {o.status === 'APPROVED' && docs && <button className={btnPrimary} disabled={busy} onClick={() => run(async () => { await offerService.packSave(id, docs); setDocs(null); await d.reload(); }, 'Documents saved.')}>Save documents</button>}
             </Card>
