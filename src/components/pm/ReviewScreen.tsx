@@ -32,8 +32,8 @@ export const ReviewScreen: React.FC<{ id: string; back: () => void }> = ({ id, b
       </div>
       {!['ON_HOLD', 'DEFERRED'].includes(rv.status) && (
         <ol className="grid grid-cols-2 md:grid-cols-4 gap-2" aria-label="Progress">{STEPS.map((s, i) => (
-          <li key={s.key} aria-current={i === cur ? 'step' : undefined} className={`flex items-center gap-2.5 px-3 py-2.5 rounded-xl border-2 ${i === cur ? 'border-[#FA7014] bg-orange-50' : 'border-slate-200 bg-white'}`}>
-            <span className={`w-7 h-7 rounded-full shrink-0 flex items-center justify-center text-xs font-bold ${i < cur ? 'bg-emerald-600 text-white' : i === cur ? 'bg-[#FA7014] text-white' : 'bg-slate-100 text-slate-500'}`}>{i < cur ? <Check className="w-4 h-4" /> : i + 1}</span>
+          <li key={s.key} aria-current={i === cur ? 'step' : undefined} className={`flex items-center gap-2.5 px-3 py-2.5 rounded-xl border-2 ${i === cur ? 'border-[#6050D0] bg-brand-50' : 'border-slate-200 bg-white'}`}>
+            <span className={`w-7 h-7 rounded-full shrink-0 flex items-center justify-center text-xs font-bold ${i < cur ? 'bg-emerald-600 text-white' : i === cur ? 'bg-[#6050D0] text-white' : 'bg-slate-100 text-slate-500'}`}>{i < cur ? <Check className="w-4 h-4" /> : i + 1}</span>
             <span className="min-w-0"><span className="block text-sm font-bold text-slate-900">{s.label}</span><span className="block text-[11px] text-slate-500">{s.who}</span></span>
           </li>
         ))}</ol>
@@ -181,13 +181,13 @@ const ManagerForm: React.FC<{ rv: any; evidence: any[]; checkins: any[]; canAi: 
 
       <div className="space-y-4 min-w-0 lg:sticky lg:top-2">
         <Card title="Live result">
-          <div className="flex items-baseline gap-1.5"><span className="text-4xl font-extrabold text-[#FA7014] tracking-tight">{score(live.overall)}</span><span className="text-sm text-slate-500">/ 5</span></div>
+          <div className="flex items-baseline gap-1.5"><span className="text-4xl font-extrabold text-[#6050D0] tracking-tight">{score(live.overall)}</span><span className="text-sm text-slate-500">/ 5</span></div>
           <p className="text-sm font-bold text-slate-800">{live.overall !== null ? live.band : 'Not scored yet'}</p>
           <div className="mt-3 space-y-2.5">
             {bars.map(([label, v, wt]) => (
               <div key={label}>
                 <div className="flex justify-between text-xs"><span>{label} · {wt}%</span><b>{v === null ? (label === 'SOPs' ? 'left out' : '-') : score(v)}</b></div>
-                <div className="h-2 rounded bg-slate-100 overflow-hidden mt-1"><div className="h-2 rounded bg-[#FA7014]" style={{ width: v === null ? '0%' : `${(v / 5) * 100}%` }} /></div>
+                <div className="h-2 rounded bg-slate-100 overflow-hidden mt-1"><div className="h-2 rounded bg-[#6050D0]" style={{ width: v === null ? '0%' : `${(v / 5) * 100}%` }} /></div>
               </div>
             ))}
           </div>
@@ -212,7 +212,7 @@ const ReadOnly: React.FC<{ rv: any; evidence: any[] }> = ({ rv, evidence }) => {
         <Card title={['PUBLISHED', 'DISPUTED', 'ACKNOWLEDGED', 'RESOLVED'].includes(rv.status) ? `${rv.cycleName} result` : 'Score so far'}>
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
-              <div className="flex items-baseline gap-1.5"><span className="text-4xl font-extrabold text-[#FA7014] tracking-tight">{score(rv.score.overall)}</span><span className="text-sm text-slate-500">/ 5</span></div>
+              <div className="flex items-baseline gap-1.5"><span className="text-4xl font-extrabold text-[#6050D0] tracking-tight">{score(rv.score.overall)}</span><span className="text-sm text-slate-500">/ 5</span></div>
               <p className="text-sm font-bold text-slate-800">{rv.score.band}</p>
             </div>
             <div className="grid grid-cols-3 gap-2 flex-1 min-w-[260px] max-w-md">
