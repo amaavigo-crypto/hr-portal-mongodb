@@ -40,10 +40,13 @@ const OrgBranch: React.FC<{ node: OrgNode<P>; depth: number; open: Set<string>; 
   );
 };
 
-/** Directory (search, filter) and the reporting tree. HR and leave managers can change who someone reports to. */
-export const DirectoryTab: React.FC<{ canManage: boolean }> = ({ canManage }) => {
+/**
+ * Directory (search, filter) and the reporting tree. HR and leave managers can change who someone reports to.
+ * `chartOnly` shows just the tree (Administration > Org chart).
+ */
+export const DirectoryTab: React.FC<{ canManage: boolean; chartOnly?: boolean }> = ({ canManage, chartOnly }) => {
   const [data, setData] = useState<{ people: P[]; canEdit: boolean; me: string } | null>(null);
-  const [view, setView] = useState<'list' | 'chart'>('list');
+  const [view, setView] = useState<'list' | 'chart'>(chartOnly ? 'chart' : 'list');
   const [q, setQ] = useState('');
   const [dept, setDept] = useState('');
   const [showAll, setShowAll] = useState(false);
@@ -74,11 +77,13 @@ export const DirectoryTab: React.FC<{ canManage: boolean }> = ({ canManage }) =>
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs font-bold">
-          {([['list', 'Directory'], ['chart', 'Org chart']] as const).map(([k, l]) => (
-            <button key={k} onClick={() => setView(k)} className={`px-3 py-1.5 rounded-md ${view === k ? 'bg-[#6050D0] text-white' : 'text-slate-600'}`}>{l}</button>
-          ))}
-        </div>
+        {!chartOnly && (
+          <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs font-bold">
+            {([['list', 'Directory'], ['chart', 'Org chart']] as const).map(([k, l]) => (
+              <button key={k} onClick={() => setView(k)} className={`px-3 py-1.5 rounded-md ${view === k ? 'bg-[#6050D0] text-white' : 'text-slate-600'}`}>{l}</button>
+            ))}
+          </div>
+        )}
         {view === 'list' && (
           <>
             <label className="relative min-w-[240px] max-w-md flex-1"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" /><input className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-sm outline-none focus:border-[#6050D0]" placeholder="Search employee by name, email or role…" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} /></label>
@@ -97,7 +102,7 @@ export const DirectoryTab: React.FC<{ canManage: boolean }> = ({ canManage }) =>
         {canManage && <label className="text-xs text-slate-600 flex items-center gap-1.5 ml-auto"><input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} /> Include inactive people</label>}
       </div>
       {note && <Notice tone={note.tone}>{note.text}</Notice>}
-      {data.canEdit && noManager > 1 && <Notice>{noManager} active people have no reporting manager (one is normally the head of the company). Set them here so approvals and the chart are right.</Notice>}
+      {data.canEdit && noManager > 1 && <Notice>{noManager} active people have no reporting manager (one is normally the head of the company). Set them {chartOnly ? 'in People > Directory' : 'here'} so approvals and the chart are right.</Notice>}
 
       {view === 'list' ? (
         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
