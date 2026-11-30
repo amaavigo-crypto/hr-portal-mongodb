@@ -39,6 +39,7 @@ export interface WidgetTarget {
     | 'talent-acquisition-overview'
     | 'talent-acquisition-requisitions'
     | 'my-hiring'
+    | 'performance'
     | 'administration'
     | 'audit-trail';
   section?: string;

@@ -14,45 +14,13 @@ import { EmailNotification } from '../types';
 import { defaultEmailProvider } from '../services/email';
 import { formatIST, formatISTTime } from '../utils/dateFormat';
 import { apiFetch } from '../services/apiClient';
-import { pipelineService } from '../services/pipelineService';
 
 interface NotificationDrawerProps {
   isOpen: boolean;
   onClose: () => void;
-  /** Opens the screen a hiring update points to. */
-  onOpenUpdate?: (link: string) => void;
 }
 
-/** The signed-in person's own interview updates. */
-const MyUpdates: React.FC<{ onOpen: (link: string) => void }> = ({ onOpen }) => {
-  const [items, setItems] = useState<any[]>([]);
-  useEffect(() => { pipelineService.updates().then((r: any) => setItems(r.items || [])).catch(() => undefined); }, []);
-  if (!items.length) return null;
-  const read = (b: { ids?: string[]; all?: boolean }) => {
-    setItems((all) => all.map((n) => (b.all || b.ids?.includes(n.id) ? { ...n, read: true } : n)));
-    return pipelineService.updatesRead(b).catch(() => undefined);
-  };
-  return (
-    <section aria-label="Your updates" className="max-h-[45%] shrink-0 overflow-y-auto border-b border-slate-200 p-4">
-      <div className="mb-2 flex items-center justify-between">
-        <h3 className="text-xs font-bold uppercase tracking-wide text-slate-500">Your updates</h3>
-        {items.some((n) => !n.read) && <button type="button" onClick={() => void read({ all: true })} className="cursor-pointer text-[11px] font-semibold text-[#4C3EB0] hover:underline">Mark all read</button>}
-      </div>
-      <ul className="space-y-2">
-        {items.map((n) => (
-          <li key={n.id}>
-            <button type="button" onClick={() => { void read({ ids: [n.id] }).then(() => onOpen(n.link)); }} className={`w-full cursor-pointer rounded-xl border p-3 text-left text-xs hover:border-slate-300 ${n.read ? 'border-slate-200 bg-white' : 'border-brand-200 bg-brand-50/60'}`}>
-              <span className="flex items-center justify-between gap-2"><span className="font-bold text-slate-900">{n.title}</span><span className="shrink-0 text-[10px] text-slate-400">{formatIST(n.createdAt)}</span></span>
-              <span className="mt-0.5 block text-slate-600">{n.body}</span>
-            </button>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-};
-
-export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({ isOpen, onClose, onOpenUpdate }) => {
+export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({ isOpen, onClose }) => {
   const [selectedNotif, setSelectedNotif] = useState<EmailNotification | null>(null);
   const [notifications, setNotifications] = useState<EmailNotification[]>([]);
   const [isSendingTest, setIsSendingTest] = useState(false);
@@ -124,7 +92,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({ isOpen, 
               <Mail className="w-4 h-4 text-[#6050D0]" />
             </div>
             <div>
-              <h2 className="text-base font-bold text-white">Notifications</h2>
+              <h2 className="text-base font-bold text-white">Email delivery</h2>
               <p className="text-[11px] text-slate-400">
                 Gmail SMTP service ({notifications.length} logged)
               </p>
@@ -138,8 +106,6 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({ isOpen, 
             <X className="w-5 h-5" />
           </button>
         </div>
-
-        <MyUpdates onOpen={(link) => { onClose(); onOpenUpdate?.(link); }} />
 
         {/* PROVIDER STATUS & QUICK TEST ACTION */}
         <div className="bg-slate-50 border-b border-slate-200 p-4 shrink-0 space-y-3">
