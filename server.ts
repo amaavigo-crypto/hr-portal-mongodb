@@ -23,7 +23,7 @@ import { routeHome } from './api/_lib/homeApi';
 import { routeWellbeing } from './api/_lib/wellbeingApi';
 import { founderMetrics } from './api/_lib/founderApi.js';
 import { UserRole } from './src/types';
-import { routeOnboarding } from './api/_lib/onboarding';
+import { registerOnboardingRoutes } from './api/_lib/onboardingExpress';
 import { routeTenant } from './api/_lib/tenantAdmin';
 import { loadLandingContent } from './api/_lib/landingContentApi';
 import { buildRobotsTxt, buildSitemapXml, isLandingRequest, renderLandingPage, siteOrigin } from './api/_lib/landingSeo';
@@ -289,33 +289,7 @@ async function startServer() {
   });
 
   // Candidate onboarding (replaces the n8n onboarding workflow)
-  const onboardingHandler = async (req: express.Request, res: express.Response) => {
-    try {
-      const proto = (req.headers['x-forwarded-proto'] as string) || req.protocol;
-      const origin = req.headers.host ? `${proto}://${req.headers.host}` : undefined;
-      const isRaw = Buffer.isBuffer(req.body);
-      const { status, json, file } = await routeOnboarding({
-        method: req.method,
-        action: req.params.action,
-        query: req.query as Record<string, any>,
-        body: isRaw ? {} : req.body,
-        headers: req.headers as Record<string, any>,
-        origin,
-        raw: isRaw ? (req.body as Buffer) : undefined,
-      });
-      if (file) {
-        res.setHeader('Content-Type', file.mime);
-        res.setHeader('Content-Disposition', `inline; filename="${file.name.replace(/[^\w.\- ]/g, '_')}"`);
-        return res.status(status).send(file.data);
-      }
-      res.status(status).json(json);
-    } catch (err: any) {
-      console.error('Error in /api/onboarding:', err);
-      res.status(500).json({ success: false, error: err?.message || 'Onboarding request failed' });
-    }
-  };
-  app.put('/api/onboarding/upload', express.raw({ type: () => true, limit: '6mb' }), onboardingHandler);
-  app.all('/api/onboarding/:action', onboardingHandler);
+  registerOnboardingRoutes(app);
 
   // Auth Users
   app.get('/api/auth/users', (req, res) => {
