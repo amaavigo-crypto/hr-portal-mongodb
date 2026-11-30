@@ -71,12 +71,13 @@ export const HomePage: React.FC<Props> = ({ fallbackName, onOpen, isAdmin }) => 
 
         {layout.error && <Notice tone="error">{layout.error} <button type="button" className="underline font-bold" onClick={refresh}>Try again</button></Notice>}
 
-        <TopTiles widgets={dash.data?.widgets || []} refreshKey={tick} onOpen={onOpen} />
+        {/* Company numbers: HR and administrators only. Hidden until the server confirms it. */}
+        {can?.companyOverview && <TopTiles widgets={dash.data?.widgets || []} refreshKey={tick} onOpen={onOpen} />}
 
         {/* One masonry for every card: columns end together, so there are no empty gaps between boxes. */}
         <Masonry id="home-more">
             {[
-              <PipelineChart key="pipeline" refreshKey={tick} onOpen={onOpen} />,
+              can?.companyOverview && <PipelineChart key="pipeline" refreshKey={tick} onOpen={onOpen} />,
               <QuickActionsGrid key="quick-actions" onOpen={onOpen} isAdmin={isAdmin} />,
               <UpcomingCard key="upcoming" refreshKey={tick} onOpen={onOpen} />,
               <MyTasks key="my-tasks" widgets={dash.data?.widgets || []} onOpen={onOpen} />,
