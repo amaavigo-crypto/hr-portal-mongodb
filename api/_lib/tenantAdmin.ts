@@ -34,6 +34,7 @@ import {
   type RoleDef,
   type TenantClaims,
 } from '../../shared/permissions.js';
+import { toNameCase } from '../../shared/nameCase.js';
 
 export interface TenantRequest {
   method: string;
@@ -270,7 +271,7 @@ function assertCanAssign(actor: AuthContext, roles: RoleDef[], roleIds: string[]
 
 async function signup(body: any, origin?: string): Promise<TenantResult> {
   const companyName = str(body.companyName, 120);
-  const adminName = str(body.adminName, 120);
+  const adminName = toNameCase(str(body.adminName, 120));
   const email = str(body.email, 200).toLowerCase();
   const password = String(body.password || '');
 
@@ -506,7 +507,7 @@ async function createUser(headers: Record<string, any>, body: any, origin?: stri
 
 /** `fixed` is only for server code (never taken from a request): a reserved employee code, and an account that cannot sign in yet. */
 async function createUserInternal(actor: AuthContext, companyId: string, body: any, origin?: string, cache?: { company: CompanyDoc; roles: RoleDef[]; depts: Map<string, string> }, fixed?: { empId?: string; blocked?: boolean }) {
-  const name = str(body.name, 120);
+  const name = toNameCase(str(body.name, 120));
   const email = str(body.email, 200).toLowerCase();
   if (name.length < 2) throw new AuthError(400, 'Name is required.');
   if (!EMAIL_RE.test(email)) throw new AuthError(400, `"${email || 'email'}" is not a valid email.`);
@@ -696,7 +697,7 @@ async function updateUser(headers: Record<string, any>, body: any, origin?: stri
 
   const [company, roles] = await Promise.all([loadCompany(companyId), loadRoles(companyId)]);
   const updates: Record<string, any> = { updatedAt: nowIso() };
-  if (body.name !== undefined) updates.name = str(body.name, 120) || current.name;
+  if (body.name !== undefined) updates.name = toNameCase(str(body.name, 120)) || current.name;
   if (body.title !== undefined) updates.title = str(body.title, 120);
 
   if (body.departmentId !== undefined) {

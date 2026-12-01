@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { X } from 'lucide-react';
 import { Field, btnGhost, input } from '../leave/ui';
+import { toNameCase } from '../../../shared/nameCase';
 
 export const slotText = (iso: string) => new Date(iso).toLocaleString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 
@@ -51,7 +52,7 @@ export const OutsiderEditor: React.FC<{ value: Outsider[]; onChange: (v: Outside
         </div>
       ))}
       <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
-        <input className={input} aria-label="Outside interviewer name" placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} />
+        <input className={input} aria-label="Outside interviewer name" placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} onBlur={() => setName(toNameCase(name))} />
         <input className={input} aria-label="Outside interviewer email" type="email" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} />
         <button type="button" className={btnGhost} disabled={!valid} onClick={add}>Add</button>
       </div>

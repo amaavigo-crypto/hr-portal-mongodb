@@ -20,6 +20,7 @@ import { dispatchLiveEmail } from './serverEmail.js';
 import { inApp } from './leaveCore.js';
 import { meetSetup, roomBusy, roomClashes } from './meetLinkApi.js';
 import { MIN_NOTICE_MINUTES, SHARED_ROOM_GAP_MINUTES, bookingDays, cleanSlots, freeSlots, roundKey, type Busy } from '../../shared/booking.js';
+import { toNameCase } from '../../shared/nameCase.js';
 
 type Res = { status: number; json: any };
 const db = () => adminDb();
@@ -51,7 +52,7 @@ async function readOffer(cid: string, b: any, candidateEmail: string, keepSlots:
   const minutes = Number(b.durationMinutes ?? 45);
   if (!Number.isInteger(minutes) || minutes < 10 || minutes > 480) return { error: 'Duration must be between 10 and 480 minutes.' };
   const panelIds = Array.isArray(b.panel) ? b.panel.map((x: any) => str(x, 128)).filter(Boolean) : [];
-  const outsiders = (Array.isArray(b.outsiders) ? b.outsiders : []).map((o: any) => ({ name: str(o?.name, 80), email: str(o?.email, 200).toLowerCase() })).filter((o: any) => o.email || o.name);
+  const outsiders = (Array.isArray(b.outsiders) ? b.outsiders : []).map((o: any) => ({ name: toNameCase(str(o?.name, 80)), email: str(o?.email, 200).toLowerCase() })).filter((o: any) => o.email || o.name);
   const p = await resolveFullPanel(cid, panelIds, outsiders, candidateEmail);
   if (!p.panel) return { error: p.error || 'Choose the interviewers.' };
   const raw = Array.isArray(b.guests) ? b.guests : String(b.guests || '').split(/[,;\s]+/);

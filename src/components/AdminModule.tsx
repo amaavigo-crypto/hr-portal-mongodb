@@ -12,6 +12,7 @@ import { DirectoryTab } from './lifecycle/DirectoryTab';
 import { AuditTrailModule } from './AuditTrailModule';
 
 import { NotificationDrawer } from './NotificationDrawer';
+import { toNameCase } from '../../shared/nameCase';
 
 type Tab = 'users' | 'departments' | 'roles' | 'integrations' | 'orgchart' | 'audit';
 
@@ -453,7 +454,7 @@ const UserModal: React.FC<{
       <form onSubmit={submit} className="space-y-3">
         {error && <Banner kind="error">{error}</Banner>}
         <label className="block text-xs font-bold text-slate-600">Full name
-          <input className={`${input} mt-1`} value={name} onChange={(e) => setName(e.target.value)} required />
+          <input className={`${input} mt-1`} value={name} onChange={(e) => setName(e.target.value)} onBlur={() => setName(toNameCase(name))} required />
         </label>
         <label className="block text-xs font-bold text-slate-600">Work email
           <input className={`${input} mt-1`} type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />

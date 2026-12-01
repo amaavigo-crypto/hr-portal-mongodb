@@ -28,6 +28,7 @@ import { MANAGE_PERMS, getItem, listItems, newId, putItem, requisitionForApplica
 import {
   DEFAULT_CRITERIA, RECOMMENDATION_LABEL, blindView, buildIcs, reminderTimes, summarise, validateScorecard, type Scorecard,
 } from '../../shared/interviewEngine.js';
+import { toNameCase } from '../../shared/nameCase.js';
 
 type Result = { status: number; json: any };
 const db = () => adminDb();
@@ -188,7 +189,7 @@ export async function resolveFullPanel(cid: string, ids: unknown, outsiders: unk
       if (email === candidateEmail.trim().toLowerCase()) return { error: 'The candidate cannot be an interviewer.' };
       if (staffEmails.has(email)) return { error: `${email} works in your company. Choose them in the interviewers list instead.` };
       const uid = outsiderUid(email);
-      if (!panel.some((p) => p.uid === uid)) panel.push({ uid, name: str(o?.name, 80) || email.split('@')[0], email, external: true });
+      if (!panel.some((p) => p.uid === uid)) panel.push({ uid, name: toNameCase(str(o?.name, 80)) || email.split('@')[0], email, external: true });
     }
   }
   if (panel.length > 8) return { error: 'A panel can have up to 8 interviewers.' };

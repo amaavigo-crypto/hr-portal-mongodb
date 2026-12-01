@@ -30,6 +30,7 @@ import {
   tenureText, wouldCycle,
   type ClearanceDept, type ClearanceItem, type ExitReason, type ExitStatus, type LetterTemplate, type TaskAssignee, type TaskKind, type TaskTemplate,
 } from '../../shared/lifecycleEngine.js';
+import { toNameCase } from '../../shared/nameCase.js';
 
 export interface LifecycleRequestIn {
   method: string;
@@ -639,10 +640,10 @@ async function letterPreview(w: Who, body: any): Promise<Result> {
   const auto = await autoValues(w.cid, uid);
   const typed: Record<string, string> = {};
   Object.entries(body?.values && typeof body.values === 'object' ? body.values : {}).forEach(([k, val]) => {
-    if (/^[a-z0-9_]{1,40}$/.test(k) && String(val ?? '').trim()) typed[k] = String(val).slice(0, 300);
+    if (/^[a-z0-9_]{1,40}$/.test(k) && String(val ?? '').trim()) typed[k] = k === 'signatory_name' ? toNameCase(String(val).slice(0, 300)) : String(val).slice(0, 300);
   });
   const values = { ...auto, ...typed };
-  if (!uid && str(body?.recipient, 120)) values.employee_name = values.employee_name || str(body.recipient, 120);
+  if (!uid && str(body?.recipient, 120)) values.employee_name = values.employee_name || toNameCase(str(body.recipient, 120));
   const r = renderTemplate(tpl.body, values);
   const warnings: string[] = [];
   if (uid && ['EXPERIENCE', 'RELIEVING'].includes(tpl.kind)) {
@@ -660,7 +661,7 @@ async function letterIssue(w: Who, body: any): Promise<Result> {
   const { settings } = await loadSettings(w.cid);
   const tpl = settings.letters.find((l) => l.id === str(body?.templateId, 40))!;
   const uid = str(body?.uid, 128);
-  const recipient = (uid ? (await personByUid(w.cid, uid))?.name : '') || str(body?.recipient, 120);
+  const recipient = (uid ? (await personByUid(w.cid, uid))?.name : '') || toNameCase(str(body?.recipient, 120));
   if (!recipient) return fail(400, 'Enter the name of the person this letter is for.');
   // HR may have edited the wording in the preview; otherwise use what the template produces
   const edited = typeof body?.text === 'string' && body.text.trim() ? String(body.text).slice(0, 30000) : '';
@@ -843,6 +844,7 @@ async function profileSave(w: Who, body: any): Promise<Result> {
   const f = body?.fields && typeof body.fields === 'object' ? body.fields : {};
   const next: Record<string, string> = {};
   for (const k of PROFILE_TEXT) if (f[k] !== undefined) next[k] = str(f[k], k === 'mobile' ? 20 : 80);
+  for (const k of ['firstName', 'middleName', 'lastName', 'shortName'] as const) if (next[k] !== undefined) next[k] = toNameCase(next[k]);
   if (f.gender !== undefined) {
     if (!['', 'Male', 'Female', 'Other'].includes(f.gender)) return fail(400, 'Choose Male, Female or Other for gender.');
     next.gender = f.gender;

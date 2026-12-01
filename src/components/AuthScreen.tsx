@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { AlertCircle, Building2, CheckCircle2, Eye, EyeOff, Loader2, Lock, Mail, User as UserIcon } from 'lucide-react';
 import { LoginShowcase } from './LoginShowcase';
 import { registerCompany, requestPasswordReset, signIn } from '../services/authService';
+import { toNameCase } from '../../shared/nameCase';
 
 type Mode = 'signin' | 'signup' | 'forgot';
 
@@ -105,7 +106,7 @@ export const AuthScreen: React.FC = () => {
                   <input className={field} placeholder="Company name" value={companyName} onChange={(e) => setCompanyName(e.target.value)} autoComplete="organization" />
                 </Field>
                 <Field icon={<UserIcon className="h-4 w-4" />}>
-                  <input className={field} placeholder="Your full name" value={adminName} onChange={(e) => setAdminName(e.target.value)} autoComplete="name" />
+                  <input className={field} placeholder="Your full name" value={adminName} onChange={(e) => setAdminName(e.target.value)} onBlur={() => setAdminName(toNameCase(adminName))} autoComplete="name" />
                 </Field>
               </>
             )}

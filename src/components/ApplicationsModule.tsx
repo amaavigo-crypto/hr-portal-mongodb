@@ -4,6 +4,7 @@ import { User } from '../types';
 import { hasPerm } from '../../shared/permissions';
 import { csvToObjects } from '../../shared/csv';
 import { applicationsService, ApplicationItem, ApplicationSettings } from '../services/applicationsService';
+import { toNameCase } from '../../shared/nameCase';
 
 const inputCls = 'w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#6050D0]/40';
 const btnCls = 'inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold border transition-colors disabled:opacity-50';
@@ -178,6 +179,7 @@ export const ApplicationsModule: React.FC<{ currentUser: User }> = ({ currentUse
                 placeholder={k === 'resumeUrl' ? 'Resume link (https://…)' : k[0].toUpperCase() + k.slice(1)}
                 value={form[k]}
                 onChange={(e) => setForm({ ...form, [k]: e.target.value })}
+                onBlur={k === 'name' ? () => setForm((x) => ({ ...x, name: toNameCase(x.name) })) : undefined}
               />
             ))}
           </div>

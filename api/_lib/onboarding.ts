@@ -29,6 +29,7 @@ import { authErrorResponse, requirePermission, requireActiveTenant } from './aut
 import { accessBlocker, documentsVerified, ensureAccount, grantAccess, revokeAccess, saveJoinDate, type AccountPatch } from './onboardingAccount.js';
 import { startChecklistForEmail } from './lifecycleApi.js';
 import { getCompanyName, getSettings, defaultPrefix, cleanPrefix, usesLegacySource } from './recruitmentData.js';
+import { toNameCase } from '../../shared/nameCase.js';
 
 // ------------------------------------------------------------------ constants
 
@@ -708,7 +709,7 @@ async function candidateEmergency(body: any): Promise<Result> {
   const rec = await recByToken(s(body.token));
   if (!rec) return fail(404, 'This upload link is not valid.');
   if (rec.status !== 'DOCS_REQUESTED') return fail(409, 'Documents were already submitted.');
-  const name = s(body.name).slice(0, 100);
+  const name = toNameCase(s(body.name).slice(0, 100));
   const phone = s(body.phone).replace(/[^\d+\-\s()]/g, '').slice(0, 20);
   const relation = s(body.relation).slice(0, 40);
   if (!name) return fail(400, 'Enter the emergency contact\'s name.');

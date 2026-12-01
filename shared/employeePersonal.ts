@@ -2,6 +2,8 @@
  * Personal information fields (Employee > Personal Information). One list drives the server (what may be saved, how it is
  * checked) and the screen (labels, grouping), so they cannot drift apart.
  */
+import { toNameCase } from './nameCase.js';
+
 export type PersonalKind = 'text' | 'phone' | 'email' | 'date' | 'long' | 'bool';
 export interface PersonalField { key: string; label: string; kind: PersonalKind; max?: number; group: string }
 export type PersonalTab = 'general' | 'contact' | 'emergency';
@@ -35,13 +37,17 @@ export const PERSONAL_FIELDS: PersonalField[] = [
   ...person('first', 'emg1'), ...person('second', 'emg2'),
 ];
 
+/** The fields on this page that hold a person's name. */
+export const PERSON_NAME_KEYS = new Set(['contactPerson', 'emg1Name', 'emg2Name']);
+
 const PHONE = /^[0-9+()\-\s]{5,20}$/;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** The clean value, or an error in plain words. Empty text is allowed (it clears the field). */
 export function checkPersonalField(fd: PersonalField, raw: unknown): { value: string | boolean } | { error: string } {
   if (fd.kind === 'bool') return { value: raw === true };
-  const v = String(raw ?? '').trim().slice(0, fd.max || 80);
+  const typed = String(raw ?? '').trim().slice(0, fd.max || 80);
+  const v = PERSON_NAME_KEYS.has(fd.key) ? toNameCase(typed) : typed;
   if (v && fd.kind === 'phone' && !PHONE.test(v)) return { error: `${fd.label}: enter a valid phone number.` };
   if (v && fd.kind === 'email' && !EMAIL.test(v)) return { error: `${fd.label}: enter a valid email address.` };
   return { value: v };

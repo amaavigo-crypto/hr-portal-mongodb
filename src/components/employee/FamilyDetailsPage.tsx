@@ -6,6 +6,7 @@ import {
 } from '../../../shared/employeeFamily';
 import { Drawer, Field, Notice, btnDanger, btnGhost, btnPrimary, input, niceDate, useRunner } from '../leave/ui';
 import { Avatar } from '../home/parts';
+import { toNameCase } from '../../../shared/nameCase';
 
 type Member = FamilyMember & { id: string };
 const blank: FamilyMember = {
@@ -25,7 +26,7 @@ const MemberDrawer: React.FC<{ open: boolean; initial: Member | null; uid?: stri
   useEffect(() => { if (open) { setM(initial ? { ...blank, ...initial } : blank); setNote(null); } }, [open, initial, setNote]);
   const set = <K extends keyof FamilyMember>(k: K, v: FamilyMember[K]) => setM((x) => ({ ...x, [k]: v }));
   const text = (k: keyof FamilyMember, label: string, type = 'text') => (
-    <Field label={label}><input type={type} className={input} value={String(m[k] ?? '')} onChange={(e) => set(k, e.target.value as never)} /></Field>
+    <Field label={label}><input type={type} className={input} value={String(m[k] ?? '')} onChange={(e) => set(k, e.target.value as never)} onBlur={k === 'name' ? () => set(k, toNameCase(m.name) as never) : undefined} /></Field>
   );
   const married = ['Married', 'Divorced', 'Widowed'].includes(m.maritalStatus);
   return (

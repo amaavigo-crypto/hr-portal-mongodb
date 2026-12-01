@@ -5,6 +5,7 @@ import { squarePhoto } from './shrinkImage';
 import { lifecycleService } from '../../services/lifecycleService';
 import { Avatar } from '../home/parts';
 import { Drawer, Field, Notice, btnGhost, btnPrimary, input, niceDate, useRunner } from '../leave/ui';
+import { toNameCase } from '../../../shared/nameCase';
 
 type Mgr = { uid: string; name: string; empId: string } | null;
 interface Profile {
@@ -39,7 +40,8 @@ const EditDrawer: React.FC<{ p: Profile; open: boolean; onClose: () => void; onS
     if (open) setF({ salutation: p.salutation, firstName: p.firstName, middleName: p.middleName, lastName: p.lastName, shortName: p.shortName, nameInLocal: p.nameInLocal, machineCode: p.machineCode, oldCode: p.oldCode, mobile: p.mobile, gender: p.gender, dob: p.dob, joinDate: p.joinDate, confirmationDate: p.confirmationDate, wef: p.wef });
   }, [open, p]);
   const t = (k: string, label: string, type = 'text') => (
-    <Field label={label}><input type={type} className={input} value={f[k] ?? ''} onChange={(e) => setF({ ...f, [k]: e.target.value })} /></Field>
+    <Field label={label}><input type={type} className={input} value={f[k] ?? ''} onChange={(e) => setF({ ...f, [k]: e.target.value })}
+      onBlur={['firstName', 'middleName', 'lastName', 'shortName'].includes(k) ? () => setF((x) => ({ ...x, [k]: toNameCase(x[k] ?? '') })) : undefined} /></Field>
   );
   return (
     <Drawer open={open} onClose={onClose} title="Edit profile" subtitle={p.name}
