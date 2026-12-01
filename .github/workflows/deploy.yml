@@ -51,6 +51,8 @@ jobs:
     timeout-minutes: 20
     environment: staging
     steps:
+      - uses: actions/checkout@v4
+
       - name: Set up SSH
         env:
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
@@ -63,16 +65,16 @@ jobs:
           printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
           chmod 644 ~/.ssh/known_hosts
 
+      # The staging folder is read from the hr-staging PM2 app on the server (see scripts/staging-deploy.sh), so
+      # DEPLOY_PATH is deliberately not used here: it once pointed at the live folder.
       - name: Deploy over SSH
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
-          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
           COMMIT_SHA: ${{ github.sha }}
         run: |
           ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o BatchMode=yes \
-            "$DEPLOY_USER@$DEPLOY_HOST" \
-            "set -e; cd '$DEPLOY_PATH'; PREV_SHA=\$(git rev-parse HEAD); git fetch --quiet origin main; git checkout -q -f -B main '$COMMIT_SHA'; PM2_APP=hr-staging APP_PORT=3001 PREV_SHA=\$PREV_SHA bash scripts/deploy.sh"
+            "$DEPLOY_USER@$DEPLOY_HOST" "bash -s -- '$COMMIT_SHA'" < scripts/staging-deploy.sh
 
       - name: Clean up SSH key
         if: always()
