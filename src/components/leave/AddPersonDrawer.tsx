@@ -5,6 +5,7 @@ import { leaveService } from '../../services/leaveService';
 import type { Department, User } from '../../types';
 import type { RoleDef } from '../../../shared/permissions';
 import { btnGhost, btnPrimary, Drawer, Field, input, Notice, todayIst } from './ui';
+import { toNameCase } from '../../../shared/nameCase';
 
 interface Props {
   open: boolean;
@@ -73,23 +74,23 @@ export const AddPersonDrawer: React.FC<Props> = ({ open, onClose, currentUser, s
 
   const submit = async () => {
     setError(''); setWarn('');
-    if (f.name.trim().length < 2) return setError('Enter the full name.');
+    if (toNameCase(f.name).length < 2) return setError('Enter the full name.');
     if (!f.email.trim()) return setError('Enter the work email.');
     if (!f.roleIds.length) return setError('Choose at least one role.');
     setBusy(true);
     try {
-      const r = await adminApi.createUser({ name: f.name.trim(), email: f.email.trim(), title: f.title.trim(), departmentId: f.departmentId, roleIds: f.roleIds });
+      const r = await adminApi.createUser({ name: toNameCase(f.name), email: f.email.trim(), title: f.title.trim(), departmentId: f.departmentId, roleIds: f.roleIds });
       let leaveSaved = true;
       try {
         await leaveService.saveProfiles([{ uid: r.userId, locationId: f.locationId, policyId: f.policyId, managerUid: f.managerUid, joinDate: f.joinDate, gender: f.gender }]);
       } catch { leaveSaved = false; }
-      const done = `${f.name.trim()} added (${r.empId}).${r.emailed ? ` An invite was emailed to ${f.email.trim()}.` : ''}`;
+      const done = `${toNameCase(f.name)} added (${r.empId}).${r.emailed ? ` An invite was emailed to ${f.email.trim()}.` : ''}`;
       if (!r.emailed) {
         // Never claim an invite went out when it did not: show the link, or the reason, and let them try again.
         setInviteLink(r.inviteLink || '');
         setCreated({ userId: r.userId, inviteError: r.inviteLink ? undefined : r.inviteError || 'The invite could not be created.' });
         setWarn(leaveSaved ? '' : 'Their leave details could not be saved. Set them in the table.');
-        onAdded(`${f.name.trim()} added (${r.empId}). The invite email was NOT sent.`);
+        onAdded(`${toNameCase(f.name)} added (${r.empId}). The invite email was NOT sent.`);
         return;
       }
       onAdded(leaveSaved ? done : `${done} Their leave details could not be saved. Set them in the table.`);
@@ -111,7 +112,7 @@ export const AddPersonDrawer: React.FC<Props> = ({ open, onClose, currentUser, s
       {created ? (
         <div className="space-y-3">
           {error && <Notice tone="error">{error}</Notice>}
-          <Notice tone="warn">{f.name.trim()}'s account was created, but the invite email was not sent{created.inviteError ? ` (${created.inviteError})` : ''}. {inviteLink ? 'Share this link so they can set a password, or try sending again:' : 'Try sending again, or use Administration → People → Resend invite.'}</Notice>
+          <Notice tone="warn">{toNameCase(f.name)}'s account was created, but the invite email was not sent{created.inviteError ? ` (${created.inviteError})` : ''}. {inviteLink ? 'Share this link so they can set a password, or try sending again:' : 'Try sending again, or use Administration → People → Resend invite.'}</Notice>
           {warn && <Notice tone="warn">{warn}</Notice>}
           {inviteLink && (
             <div className="flex gap-2">
@@ -123,7 +124,7 @@ export const AddPersonDrawer: React.FC<Props> = ({ open, onClose, currentUser, s
       ) : (
         <div className="space-y-3">
           {error && <Notice tone="error">{error}</Notice>}
-          <Field label="Full name"><input className={input} value={f.name} onChange={(e) => set({ name: e.target.value })} autoFocus /></Field>
+          <Field label="Full name"><input className={input} value={f.name} onChange={(e) => set({ name: e.target.value })} onBlur={() => set({ name: toNameCase(f.name) })} autoFocus /></Field>
           <Field label="Work email"><input className={input} type="email" value={f.email} onChange={(e) => set({ email: e.target.value })} /></Field>
           <div className="grid grid-cols-2 gap-3">
             <Field label="Job title"><input className={input} value={f.title} onChange={(e) => set({ title: e.target.value })} /></Field>

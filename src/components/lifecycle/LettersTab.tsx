@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { lifecycleService } from '../../services/lifecycleService';
 import { Card, Field, Notice, btnGhost, btnPrimary, input, useRunner } from '../leave/ui';
 import { downloadLetterPdf } from './letterPdf';
+import { toNameCase } from '../../../shared/nameCase';
 
 const when = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 
@@ -38,7 +39,7 @@ export const LettersTab: React.FC<{ people: { uid: string; name: string }[]; tem
         <div className="grid sm:grid-cols-3 gap-3">
           <Field label="Letter"><select className={input} value={tplId} onChange={(e) => setTplId(e.target.value)}>{templates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></Field>
           <Field label="For (employee)" hint="Leave empty for a candidate who has no account yet"><select className={input} value={uid} onChange={(e) => setUid(e.target.value)}><option value="">A candidate / someone else</option>{people.map((p) => <option key={p.uid} value={p.uid}>{p.name}</option>)}</select></Field>
-          {!uid && <Field label="Name on the letter"><input className={input} value={recipient} onChange={(e) => setRecipient(e.target.value)} /></Field>}
+          {!uid && <Field label="Name on the letter"><input className={input} value={recipient} onChange={(e) => setRecipient(e.target.value)} onBlur={() => setRecipient(toNameCase(recipient))} /></Field>}
         </div>
         <div className="mt-3"><button className={btnGhost} disabled={busy || !tplId} onClick={() => run(() => preview())}>Fill and preview</button></div>
       </Card>
@@ -48,7 +49,7 @@ export const LettersTab: React.FC<{ people: { uid: string; name: string }[]; tem
           {pv.warnings.map((w: string) => <div key={w} className="mb-2"><Notice>{w}</Notice></div>)}
           {(manual.length > 0 || unknown.length > 0) && (
             <div className="grid sm:grid-cols-3 gap-3 mb-3">
-              {manual.map((c: any) => <Field key={c.key} label={c.label}><input className={input} value={typed[c.key] ?? ''} onChange={(e) => setTyped({ ...typed, [c.key]: e.target.value })} /></Field>)}
+              {manual.map((c: any) => <Field key={c.key} label={c.label}><input className={input} value={typed[c.key] ?? ''} onChange={(e) => setTyped({ ...typed, [c.key]: e.target.value })} onBlur={c.key === 'signatory_name' ? () => setTyped((x: any) => ({ ...x, [c.key]: toNameCase(x[c.key] ?? '') })) : undefined} /></Field>)}
               {unknown.map((k: string) => <Field key={k} label={k.replace(/_/g, ' ')}><input className={input} value={typed[k] ?? ''} onChange={(e) => setTyped({ ...typed, [k]: e.target.value })} /></Field>)}
               <div className="flex items-end"><button className={btnGhost} onClick={() => { setEdited(false); run(() => preview()); }}>Update preview</button></div>
             </div>

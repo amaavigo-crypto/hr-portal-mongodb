@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pencil } from 'lucide-react';
 import { lifecycleService } from '../../services/lifecycleService';
-import { PERSONAL_FIELDS, PERSONAL_GROUPS, type PersonalField, type PersonalTab } from '../../../shared/employeePersonal';
+import { PERSON_NAME_KEYS, PERSONAL_FIELDS, PERSONAL_GROUPS, type PersonalField, type PersonalTab } from '../../../shared/employeePersonal';
 import { Notice, btnGhost, btnPrimary, input, niceDate, useRunner } from '../leave/ui';
+import { toNameCase } from '../../../shared/nameCase';
 
 type Values = Record<string, string | boolean>;
 const TABS: { key: PersonalTab; label: string; blurb: string }[] = [
@@ -38,7 +39,7 @@ const Row: React.FC<{ fd: PersonalField; value: string | boolean; editing: boole
       <span>{fd.label}</span>
       {long
         ? <textarea rows={2} maxLength={fd.max} className={input} value={String(value || '')} onChange={(e) => onChange(e.target.value)} />
-        : <input type={fd.kind === 'date' ? 'date' : fd.kind === 'email' ? 'email' : fd.kind === 'phone' ? 'tel' : 'text'} maxLength={fd.max} className={input} value={String(value || '')} onChange={(e) => onChange(e.target.value)} />}
+        : <input type={fd.kind === 'date' ? 'date' : fd.kind === 'email' ? 'email' : fd.kind === 'phone' ? 'tel' : 'text'} maxLength={fd.max} className={input} value={String(value || '')} onChange={(e) => onChange(e.target.value)} onBlur={PERSON_NAME_KEYS.has(fd.key) ? () => onChange(toNameCase(String(value || ''))) : undefined} />}
     </label>
   );
 };

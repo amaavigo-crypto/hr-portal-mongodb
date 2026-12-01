@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, CheckCircle2, Search } from 'lucide-react';
 import { MAX_RESUME_BYTES } from '../../shared/careers';
+import { toNameCase } from '../../shared/nameCase';
 
 interface Job { id: string; title: string; department: string; location: string; employmentType: string; workMode: string; experience: string; description: string }
 interface Page { companyName: string; logo: string; headline: string; intro: string; jobs: Job[]; consent: string; formToken: string }
@@ -47,7 +48,7 @@ const ApplyForm: React.FC<{ page: Page; job: Job; slug: string; source: string }
   return (
     <form onSubmit={submit} className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
       <h2 className="text-lg font-bold text-slate-900">Apply for this role</h2>
-      <label className="block text-sm font-semibold text-slate-800">Full name<input required maxLength={120} autoComplete="name" value={f.name} onChange={set('name')} className={input} /></label>
+      <label className="block text-sm font-semibold text-slate-800">Full name<input required maxLength={120} autoComplete="name" value={f.name} onChange={set('name')} onBlur={() => setF((x) => ({ ...x, name: toNameCase(x.name) }))} className={input} /></label>
       <div className="grid gap-4 sm:grid-cols-2">
         <label className="block text-sm font-semibold text-slate-800">Email<input required type="email" maxLength={200} autoComplete="email" value={f.email} onChange={set('email')} className={input} /></label>
         <label className="block text-sm font-semibold text-slate-800">Phone<input required type="tel" maxLength={30} autoComplete="tel" value={f.phone} onChange={set('phone')} className={input} /></label>

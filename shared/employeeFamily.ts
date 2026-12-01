@@ -1,4 +1,6 @@
 /** Family member records (Employee > Family Details). Shared by the server (checking) and the screen (choices). */
+import { toNameCase } from './nameCase.js';
+
 export const FAMILY_TITLES = ['Mr', 'Mrs', 'Ms', 'Master', 'Baby', 'Dr'] as const;
 export const FAMILY_GENDERS = ['Male', 'Female', 'Other'] as const;
 export const FAMILY_RELATIONS = ['Spouse', 'Father', 'Mother', 'Son', 'Daughter', 'Brother', 'Sister', 'Father-in-law', 'Mother-in-law', 'Grandfather', 'Grandmother', 'Other'] as const;
@@ -19,7 +21,7 @@ const isDay = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date
 
 /** The clean member, or a plain-words error. `today` is YYYY-MM-DD in the company's time zone. */
 export function cleanFamilyMember(raw: any, today: string): { value: FamilyMember } | { error: string } {
-  const name = text(raw?.name, 80);
+  const name = toNameCase(text(raw?.name, 80));
   if (!name) return { error: 'Enter the name.' };
   const relation = oneOf(FAMILY_RELATIONS, raw?.relation);
   if (!relation) return { error: 'Choose how this person is related to you.' };

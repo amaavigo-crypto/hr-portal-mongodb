@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { onboardingService } from '../services/onboardingService';
+import { toNameCase } from '../../shared/nameCase';
 
 type Info = Awaited<ReturnType<typeof onboardingService.publicInfo>>;
 
@@ -135,7 +136,7 @@ export const CandidateUploadPage: React.FC = () => {
       <div className="border border-slate-200 rounded-xl p-4 space-y-2">
         <div className="text-sm font-semibold text-slate-800">Emergency contact {info.emergency && <span className="text-emerald-600 font-normal">✓ saved</span>}</div>
         <div className="grid gap-2 sm:grid-cols-3">
-          <input className={inputCls} placeholder="Name" value={em.name || info.emergency?.name || ''} onChange={(e) => setEm({ ...em, name: e.target.value })} />
+          <input className={inputCls} placeholder="Name" value={em.name || info.emergency?.name || ''} onChange={(e) => setEm({ ...em, name: e.target.value })} onBlur={() => setEm({ ...em, name: toNameCase(em.name) })} />
           <input className={inputCls} placeholder="Relationship" value={em.relation || info.emergency?.relation || ''} onChange={(e) => setEm({ ...em, relation: e.target.value })} />
           <input className={inputCls} placeholder="Phone" value={em.phone || info.emergency?.phone || ''} onChange={(e) => setEm({ ...em, phone: e.target.value })} />
         </div>

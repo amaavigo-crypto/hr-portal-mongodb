@@ -11,6 +11,7 @@
  */
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { adminDb } from './firebaseAdmin.js';
+import { toNameCase } from '../../shared/nameCase.js';
 
 // ------------------------------------------------------------------ which companies use the old source
 
@@ -203,7 +204,7 @@ export function normalizeApplicationInput(input: unknown): { value?: NormalizedA
   const designation = titleCase(pick(src, 'designation')) || 'General Application';
   return {
     value: {
-      name: titleCase(name).slice(0, 120),
+      name: toNameCase(name).slice(0, 120),
       email: email.slice(0, 200),
       mobile: pick(src, 'mobile').replace(/[^\d+()\-\s.]/g, '').slice(0, 30),
       city: pick(src, 'city'),

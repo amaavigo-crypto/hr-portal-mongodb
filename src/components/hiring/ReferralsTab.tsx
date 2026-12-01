@@ -4,6 +4,7 @@ import { pipelineService } from '../../services/pipelineService';
 import { Card, EmptyState, Notice, useRunner } from '../leave/ui';
 import { Loading, useLoad } from '../common/loadUi';
 import { Avatar } from '../home/parts';
+import { toNameCase } from '../../../shared/nameCase';
 
 const stageClass = (s: string) =>
   s === 'Selected' ? 'bg-emerald-50 text-emerald-700'
@@ -53,7 +54,7 @@ export const ReferralsTab: React.FC<{ onOpenInterviews?: () => void }> = ({ onOp
         {open.length > 0 && (
           <div className="space-y-4">
             {note && <Notice tone={note.tone}>{note.text}</Notice>}
-            <Label text="Candidate name" required><div className={box}><User className="h-4 w-4 text-slate-500" /><input className={bare} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="Their full name" /></div></Label>
+            <Label text="Candidate name" required><div className={box}><User className="h-4 w-4 text-slate-500" /><input className={bare} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} onBlur={() => setF({ ...f, name: toNameCase(f.name) })} placeholder="Their full name" /></div></Label>
             <div className="grid gap-4 md:grid-cols-2">
               <Label text="Email" required><div className={box}><Mail className="h-4 w-4 text-slate-500" /><input className={bare} type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} placeholder="name@example.com" /></div></Label>
               <Label text="Phone"><div className={box}><Phone className="h-4 w-4 text-slate-500" /><input className={bare} value={f.mobile} onChange={(e) => setF({ ...f, mobile: e.target.value })} placeholder="+91 98765 43210" /></div></Label>
