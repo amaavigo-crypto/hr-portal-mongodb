@@ -104,6 +104,8 @@ export interface User {
   perms?: string[];
   /** True when the user holds the Company Admin role (full access, from the sign-in token). */
   isCompanyAdmin?: boolean;
+  /** Modules the company's plan includes; null or missing means all of them. */
+  planFeatures?: string[] | null;
   /** True for group administrators (they can switch between their account's organisations). */
   isGroupAdmin?: boolean;
   /** The organisation this person's own employee record belongs to. */
@@ -127,6 +129,8 @@ export interface User {
 export type CompanyStatus = 'PENDING' | 'ACTIVE' | 'SUSPENDED';
 
 export interface Company {
+  /** The billing account the organisation belongs to. */
+  accountId?: string;
   id: string;
   name: string;
   slug: string;

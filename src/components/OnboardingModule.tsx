@@ -30,7 +30,7 @@ const TABS: { key: 'onboarding' | 'documents' | 'accounts'; label: string }[] = 
 
 const exportCsv = (rows: OnboardingListItem[]) => {
   const q = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const lines = [['Employee ID', 'Name', 'Email', 'Designation', 'Onboarding date', 'Stage'].join(',')].concat(
+  const lines = [['Employee ID', 'Name', 'Email', 'Designation', 'Onboarding Date', 'Stage'].join(',')].concat(
     rows.map((r) => [r.employeeId, r.name, r.email, r.designation, r.onboardingDate, STATUS_LABELS[r.status] || r.status].map(q).join(','))
   );
   const url = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' }));

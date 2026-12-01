@@ -10,6 +10,7 @@
  *   payrollClaimFiles/{claimId}           the bill, kept apart from the claim so lists stay small
  *   payrollSettlements/{companyId__uid}   one full and final settlement per person: DRAFT > APPROVED > PAID
  */
+import { base64Bytes, ensureStorageRoom } from './usage.js';
 import {
   addDays, cycleOf, daysBetween, isIsoDate, istToday, typeStartMonth,
 } from '../../shared/leaveEngine.js';
@@ -350,6 +351,7 @@ async function saveDraft(who: Who, body: any): Promise<Result> {
     writes.push({ id, data: { companyId: who.cid, uid: who.ctx.uid, claimId: ref.id, kind: f.kind, name: f.name, type: f.type, data: f.data } });
     if (f.kind === 'BILL' && !doc.billHash) doc.billHash = hashOf(f.data);
   }
+  await ensureStorageRoom(who.cid, writes.reduce((n, w) => n + base64Bytes(w.data.data), 0));
   for (const w of writes) await db().collection('payrollClaimFiles').doc(fileDocId(ref.id, w.id)).set(w.data);
   const bill = files.find((f) => f.kind === 'BILL');
   const next: ClaimDoc = {
@@ -423,6 +425,7 @@ async function submitClaim(who: Who, body: any): Promise<Result> {
       const id = 'f0';
       files = [{ id, kind: 'BILL', name: f.name, type: f.type, takenAt: f.takenAt }];
       billHash = hashOf(f.data);
+      await ensureStorageRoom(who.cid, base64Bytes(f.data));
       await db().collection('payrollClaimFiles').doc(fileDocId(ref.id, id)).set({ companyId: who.cid, uid: who.ctx.uid, claimId: ref.id, kind: 'BILL', name: f.name, type: f.type, data: f.data });
     }
   }

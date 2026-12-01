@@ -61,6 +61,7 @@ import {
 } from '../utils/authorization';
 import { hasAnyPerm } from '../../shared/permissions';
 import { AskHrPanel, openAskHr } from './assistant/AskHrPanel';
+import { hasPlanFeature, planAllows } from '../utils/planAccess';
 
 export type HRAgentModule =
   | 'home'
@@ -127,7 +128,12 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
   const authorizedCount = (hasTalentAccess ? 1 : 0) + (hasDocGovAccess ? 1 : 0);
 
   // Company administration (people, departments, roles) is available to anyone holding an admin permission
-  const hasAdminAccess = hasAnyPerm(currentUser.perms, ['users.manage', 'departments.manage', 'roles.manage']);
+  // HR (leave.manage) opens it too, to choose which branches are leave locations.
+  const hasAdminAccess = !!currentUser.isCompanyAdmin || hasAnyPerm(currentUser.perms, ['users.manage', 'departments.manage', 'roles.manage', 'leave.manage']);
+
+  // Modules the company's plan leaves out are not shown.
+  const features = currentUser.planFeatures;
+  const inPlan = (module: string) => planAllows(features, module);
 
   // Everyone has a Home; the rest of these links follow what the person is allowed to do.
   const canAcknowledge = hasAnyPerm(currentUser.perms, ['doc.acknowledge']);
@@ -148,6 +154,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
 
   // Auto-redirect if currently selected module is not permitted
   useEffect(() => {
+    if (!planAllows(features, activeModule)) { onSelectModule('home'); return; }
     if (activeModule === 'home' || activeModule === 'policies') return;
     if (activeModule === 'administration' || activeModule === 'leave-management' || activeModule === 'payroll' || activeModule === 'people' || activeModule === 'employee' || activeModule === 'my-hiring' || activeModule === 'hrbp' || activeModule === 'performance' || activeModule === 'tasks' || activeModule === 'hiring-automation' || activeModule === 'wellbeing' || activeModule === 'audit-trail') return;
     if (activeModule === 'document-version-control' && !hasDocGovAccess && hasTalentAccess) {
@@ -165,7 +172,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
     ) {
       onSelectModule('document-version-control');
     }
-  }, [activeModule, hasTalentAccess, hasDocGovAccess, onSelectModule]);
+  }, [activeModule, hasTalentAccess, hasDocGovAccess, onSelectModule, features]);
 
   const hiringAccess = {
     talent: hasTalentAccess,
@@ -188,7 +195,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
     { id: 'people', label: 'People', show: true },
     { id: 'employee', label: 'Employee', show: true },
     { id: 'administration', label: 'Administration', show: hasAdminAccess },
-  ] as { id: HRAgentModule; label: string; show: boolean }[]).filter((p) => p.show);
+  ] as { id: HRAgentModule; label: string; show: boolean }[]).filter((p) => p.show && inPlan(p.id));
   const pageTitle = pages.find((p) => p.id === activeModule)?.label || 'HR Platform';
 
   // Top bar breadcrumb: "Section › Page". The page is whatever is open in that module's sidebar menu.
@@ -425,7 +432,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
                   { id: 'home' as const, label: 'Home', hint: 'What needs you today', icon: Home, show: true, badge: 0 },
                   { id: 'talent-hiring' as const, label: 'Hiring', hint: 'Jobs, candidates, onboarding and automation', icon: Briefcase, show: true, badge: 0 },
                   { id: 'policies' as const, label: 'My policies', hint: 'Read and acknowledge', icon: FileCheck2, show: canAcknowledge, badge: pendingPolicyCount },
-                ]).filter((n) => n.show).map((n) => {
+                ]).filter((n) => n.show && inPlan(n.id)).map((n) => {
                   const active = n.id === 'talent-hiring' ? isHiringModule(activeModule) : activeModule === n.id;
                   const Icon = n.icon;
                   return (
@@ -454,7 +461,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
                 {/* ---------------------------------------------------- */}
                 {/* 2. DOCUMENT VERSION CONTROL (Authorized check)       */}
                 {/* ---------------------------------------------------- */}
-                {hasDocGovAccess && (
+                {hasDocGovAccess && inPlan('document-version-control') && (
                   <button
                     id="nav-module-document-version-control"
                     type="button"
@@ -502,6 +509,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
                 {/* ---------------------------------------------------- */}
                 {/* LEAVE & ATTENDANCE (every role)                      */}
                 {/* ---------------------------------------------------- */}
+                {inPlan('leave-management') && (<>
                 <div className="relative">
                 <button
                   id="nav-module-leave-management"
@@ -554,10 +562,12 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
                 {activeModule === 'leave-management' && isLeaveExpanded && (
                   <LeaveSubNav variant="sidebar" counts={badges.leave} onNavigate={() => setIsMobileSidebarOpen(false)} />
                 )}
+                </>)}
 
                 {/* ---------------------------------------------------- */}
                 {/* PAYROLL (everyone sees payslips; payroll.* sees more) */}
                 {/* ---------------------------------------------------- */}
+                {inPlan('payroll') && (<>
                 <div className="relative">
                 <button
                   id="nav-module-payroll"
@@ -609,6 +619,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
                 {activeModule === 'payroll' && isPayrollExpanded && (
                   <ModuleSubNav nav={payrollNav} counts={badges.payroll} label="Payroll sections" variant="sidebar" idPrefix="nav-submodule-payroll" onNavigate={() => setIsMobileSidebarOpen(false)} />
                 )}
+                </>)}
 
                 {/* ---------------------------------------------------- */}
                 {/* MY HIRING (everyone: refer a candidate, interviews you are on) and HRBP (HR business partners) */}
@@ -618,7 +629,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
                   { key: 'performance' as const, title: 'Performance', sub: 'Targets, reviews, check-ins & growth', Icon: Check, show: true },
                   { key: 'tasks' as const, title: 'Tasks', sub: 'My tasks, boards & dashboards', Icon: ListChecks, show: true },
                   { key: 'wellbeing' as const, title: 'Wellbeing', sub: 'Short games for a break', Icon: Gamepad2, show: true },
-                ]).filter((m) => m.show).map((m) => (
+                ]).filter((m) => m.show && inPlan(m.key)).map((m) => (
                   <React.Fragment key={m.key}>
                   <div className="relative">
                   <button
@@ -721,6 +732,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
                 {/* ---------------------------------------------------- */}
                 {/* PEOPLE (directory, joining tasks, exits, letters) */}
                 {/* ---------------------------------------------------- */}
+                {inPlan('people') && (<>
                 <div className="relative">
                 <button
                   id="nav-module-people"
@@ -772,6 +784,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
                 {activeModule === 'people' && isPeopleExpanded && (
                   <ModuleSubNav nav={peopleNav} counts={badges.people} label="People sections" variant="sidebar" idPrefix="nav-submodule-people" onNavigate={() => setIsMobileSidebarOpen(false)} />
                 )}
+                </>)}
 
                 {/* ---------------------------------------------------- */}
                 {/* EMPLOYEE (transactions and reports) */}
@@ -924,7 +937,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
                     </li>
                   ))}
                   <li className={pageMatches.length ? 'border-t border-slate-100' : ''}>
-                    <button type="button" onClick={() => { openAskHr(pageQuery.trim()); setPageQuery(''); }} className="w-full text-left px-3 py-2 text-sm text-slate-700 hover:bg-brand-50 hover:text-[#6050D0] cursor-pointer truncate">Ask HR: {pageQuery.trim()}</button>
+                    <button type="button" hidden={!hasPlanFeature(features, 'assistant')} onClick={() => { openAskHr(pageQuery.trim()); setPageQuery(''); }} className="w-full text-left px-3 py-2 text-sm text-slate-700 hover:bg-brand-50 hover:text-[#6050D0] cursor-pointer truncate">Ask HR: {pageQuery.trim()}</button>
                   </li>
                 </ul>
               )}
@@ -972,7 +985,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
           </main>
         </div>
       </div>
-      <AskHrPanel userId={currentUser.authUid || currentUser.id} perms={currentUser.perms} isAdmin={!!currentUser.isCompanyAdmin} />
+      {hasPlanFeature(features, 'assistant') && <AskHrPanel userId={currentUser.authUid || currentUser.id} perms={currentUser.perms} isAdmin={!!currentUser.isCompanyAdmin} />}
 
     </div>
   );

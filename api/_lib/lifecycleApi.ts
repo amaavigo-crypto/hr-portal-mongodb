@@ -9,7 +9,8 @@
  *   lifecycleExits/{cid__uid}      one exit case per person: resignation, approvals, notice, clearance
  *   lifecycleLetters/{id}          letters issued (the text is stored as issued)
  */
-import { authErrorResponse, requireActiveTenant, type AuthContext } from './authContext.js';
+import { base64Bytes, ensureStorageRoom } from './usage.js';
+import { authErrorResponse, requireActiveTenant, type AuthContext, featureGate } from './authContext.js';
 import { hasPerm } from '../../shared/permissions.js';
 import {
   audit, db, loadPeople, loadProfiles, notify, nowIso, personByUid, profileId, profileOf, str, companyLabel, type Person, type Profile,
@@ -1033,6 +1034,7 @@ async function identityFileAdd(w: Who, body: any): Promise<Result> {
   if (have.size >= MAX_IDENTITY_FILES) return fail(400, `You can keep up to ${MAX_IDENTITY_FILES} photos for each document. Remove one first.`);
   const ref = db().collection('employeeIdentityFiles').doc();
   const dataUrl = body.dataUrl as string;
+  await ensureStorageRoom(w.cid, base64Bytes(dataUrl));
   await db().collection('employeeIdentityData').doc(ref.id).set({ companyId: w.cid, uid, dataUrl });
   await ref.set({ companyId: w.cid, uid, type, kb: Math.round((dataUrl.length * 3) / 4 / 1024), createdAt: nowIso(), createdBy: w.uid });
   return ok({ id: ref.id });
@@ -1047,6 +1049,7 @@ async function identityFileReplace(w: Who, body: any): Promise<Result> {
   const problem = checkAttachment(body?.dataUrl);
   if (problem) return fail(400, problem);
   const dataUrl = body.dataUrl as string;
+  await ensureStorageRoom(w.cid, base64Bytes(dataUrl));
   await db().collection('employeeIdentityData').doc(id).set({ companyId: w.cid, uid, dataUrl });
   await db().collection('employeeIdentityFiles').doc(id).update({ kb: Math.round((dataUrl.length * 3) / 4 / 1024), updatedAt: nowIso(), updatedBy: w.uid });
   return ok({ id });
@@ -1240,6 +1243,7 @@ async function qualDocSet(w: Who, body: any): Promise<Result> {
   const problem = checkAttachment(body?.dataUrl);
   if (problem) return fail(400, problem);
   const dataUrl = body.dataUrl as string;
+  await ensureStorageRoom(w.cid, base64Bytes(dataUrl));
   await db().collection('employeeQualificationData').doc(id).set({ companyId: w.cid, uid, dataUrl });
   await db().collection('employeeQualifications').doc(id).set(clean({ ...d, hasDocument: true, docKb: Math.round((dataUrl.length * 3) / 4 / 1024), updatedAt: nowIso(), updatedBy: w.uid }));
   return ok({});
@@ -1303,6 +1307,7 @@ async function sepFileSet(w: Who, body: any): Promise<Result> {
   const problem = checkAttachment(body?.dataUrl);
   if (problem) return fail(400, problem);
   const dataUrl = body.dataUrl as string;
+  await ensureStorageRoom(w.cid, base64Bytes(dataUrl));
   await db().collection('lifecycleExitFiles').doc(exitId(w.cid, uid)).set({
     companyId: w.cid, uid, dataUrl, mime: dataUrl.slice(5, dataUrl.indexOf(';')), fileName: str(body?.fileName, 120) || 'document',
     kb: Math.round((dataUrl.length * 3) / 4 / 1024), createdAt: nowIso(), createdBy: w.uid,
@@ -1357,6 +1362,11 @@ async function saveSettings(w: Who, body: any): Promise<Result> {
 export async function routeLifecycle(r: LifecycleRequestIn): Promise<Result> {
   try {
     const body = r.body && typeof r.body === 'object' ? r.body : {};
+    // Employee records (profile, directory, identity, qualifications) are in every plan; onboarding, exits and letters are a module.
+    if (/^(onboarding|task-|exit|separation|letter|letters|my-letters|submit-bank)/.test(r.action)) {
+      const gated = await featureGate(r.headers, 'people');
+      if (gated) return gated;
+    }
     let w: Who;
     try {
       w = await whoIs(r.headers);

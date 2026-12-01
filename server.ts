@@ -25,8 +25,11 @@ import { UserRole } from './src/types';
 import { routeOnboarding } from './api/_lib/onboarding';
 import { routeTenant } from './api/_lib/tenantAdmin';
 import { loadLandingContent } from './api/_lib/landingContentApi';
+import { loadLandingPlans } from './api/_lib/publicPlans';
 import { buildRobotsTxt, buildSitemapXml, isLandingRequest, renderLandingPage, siteOrigin } from './api/_lib/landingSeo';
 import { authErrorResponse, requireActiveTenant } from './api/_lib/authContext';
+import { ensureStorageRoom } from './api/_lib/usage';
+import { adminDb } from './api/_lib/firebaseAdmin';
 import { signStorageToken, verifyStorageToken } from './api/_lib/storageToken';
 import { generateCorporatePdfBlob } from './src/utils/pdfGenerator';
 import { generateCorporateDocxBlob } from './src/utils/documentStamper';
@@ -621,8 +624,23 @@ async function startServer() {
       const fileId = `${safeDocId}_${Date.now()}_${Math.random().toString(36).substring(2, 7)}${ext}`;
       const targetPath = path.join(UPLOADS_DIR, fileId);
 
+      // The company's plan may limit storage; note the size so it counts towards it.
+      const uploader = (req as any).auth;
+      try {
+        await ensureStorageRoom(uploader?.companyId, buffer.length);
+      } catch (e) {
+        const known = authErrorResponse(e);
+        if (known) return res.status(known.status).json(known.json);
+        throw e;
+      }
+
       // Write media binary to persistent disk storage
       fs.writeFileSync(targetPath, buffer);
+      if (uploader?.companyId) {
+        await adminDb().collection('storageUploads').doc(fileId.replace(/[^a-zA-Z0-9_-]/g, '_')).set({
+          companyId: uploader.companyId, fileId, sizeBytes: buffer.length, uploadedAt: new Date().toISOString(),
+        }).catch((e: any) => console.warn('[storage] could not note the upload size:', e?.message || e));
+      }
 
       // Write metadata file
       const meta = {
@@ -1013,12 +1031,14 @@ async function startServer() {
       res.type('text/plain').send(buildRobotsTxt(siteOrigin(req.headers as any, req.protocol)));
     });
     app.get('/sitemap.xml', async (req, res) => {
-      res.type('application/xml').send(buildSitemapXml(siteOrigin(req.headers as any, req.protocol), await loadLandingContent()));
+      res.type('application/xml').send(buildSitemapXml(siteOrigin(req.headers as any, req.protocol), await loadLandingContent(), (await loadLandingPlans()).length > 0));
     });
-    app.get(['/', '/modules', '/modules/:key', '/smart-features', '/security', '/how-it-works'], async (req, res, next) => {
+    app.get(['/', '/modules', '/modules/:key', '/smart-features', '/security', '/how-it-works', '/pricing'], async (req, res, next) => {
       try {
         if (!isLandingRequest(req.path, req.query as any)) return next();
-        const html = await renderLandingPage(shell(), req.path, await loadLandingContent(), siteOrigin(req.headers as any, req.protocol));
+        const plans = await loadLandingPlans();
+        if (req.path.startsWith('/pricing') && !plans.length) return next();
+        const html = await renderLandingPage(shell(), req.path, await loadLandingContent(), siteOrigin(req.headers as any, req.protocol), plans);
         res.set('Cache-Control', 'no-cache').type('html').send(html);
       } catch (err) {
         console.warn('[landing] could not pre-render, serving the plain page:', (err as any)?.message || err);

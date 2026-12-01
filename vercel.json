@@ -26,6 +26,10 @@
       "destination": "/api/landing?__k=page&__p=/how-it-works"
     },
     {
+      "source": "/pricing",
+      "destination": "/api/landing?__k=page&__p=/pricing"
+    },
+    {
       "source": "/sitemap.xml",
       "destination": "/api/landing?__k=sitemap"
     },

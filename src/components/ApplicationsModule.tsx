@@ -219,7 +219,7 @@ export const ApplicationsModule: React.FC<{ currentUser: User }> = ({ currentUse
               />
             </label>
           </div>
-          <p className="text-xs text-slate-500">CSV columns: name, email, mobile, designation (required), city, experience, resumeUrl. Up to 500 rows at a time.</p>
+          <p className="text-xs text-slate-500">CSV columns: Name, Email, Mobile, Designation (required), City, Experience, Resume URL. Up to 500 rows at a time.</p>
         </section>
       )}
 

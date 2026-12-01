@@ -5,9 +5,10 @@
  * A manager approves the requests of the people who report to them. leave.manage is HR (setup, balances,
  * every request); leave.report can read the company-wide reports.
  */
+import { base64Bytes, ensureStorageRoom } from './usage.js';
 import { answerPolicyQuestion, coverageGaps, parseLeaveText } from '../../shared/leaveAssist.js';
 import { polishWording } from './leaveAi.js';
-import { authErrorResponse, requireActiveTenant, type AuthContext } from './authContext.js';
+import { authErrorResponse, requireActiveTenant, type AuthContext, featureGate } from './authContext.js';
 import { hasPerm } from '../../shared/permissions.js';
 import { diffSettings } from '../../shared/leavePolicyDiff.js';
 import { postCorrections } from './leavePayroll.js';
@@ -188,7 +189,7 @@ const versionRef = (cid: string, n: number) => db().collection('leavePolicyVersi
  * archived next to a plain-language list of what changed, so every request and approval can be traced to the
  * rules in force at the time.
  */
-async function saveSettings(cid: string, settings: LeaveSettings, by: string, byUid = '', opts: { effectiveFrom?: string; approvedBy?: string; governanceRef?: string } = {}) {
+export async function saveSettings(cid: string, settings: LeaveSettings, by: string, byUid = '', opts: { effectiveFrom?: string; approvedBy?: string; governanceRef?: string } = {}) {
   const prev = await loadSettings(cid);
   const changes = prev.configured ? diffSettings(prev.settings, settings) : [{ area: 'General' as const, text: 'Initial leave setup.' }];
   const at = nowIso();
@@ -438,6 +439,7 @@ async function createRequest(who: Who, c: Ctx, person: Person, body: any, opts: 
     };
     if (opts.onBehalf) req.stepIndex = 1;
     let clash = false;
+    if (docId) await ensureStorageRoom(who.cid, base64Bytes(input.docData));
     await db().runTransaction(async (tx: any) => {
       const cur = ((await tx.get(lockRef(who.cid, person.uid))).data() as { seq?: number } | undefined)?.seq || 0;
       if (cur !== seq) { clash = true; return; }
@@ -1482,6 +1484,7 @@ async function docSet(who: Who, body: any): Promise<Result> {
   const dataUrl = body.dataUrl as string;
   const now = nowIso();
   const name = str(body?.name, 120) || 'Document';
+  await ensureStorageRoom(who.cid, base64Bytes(dataUrl));
   await db().collection('leaveDocData').doc(docId).set({ companyId: who.cid, uid: r.uid, dataUrl });
   await db().collection('leaveDocs').doc(docId).set({ companyId: who.cid, uid: r.uid, requestId: id, name, kb: Math.round((dataUrl.length * 3) / 4 / 1024), createdAt: now });
   await ref.update({ privateDocId: docId, privateDocName: name, updatedAt: now, events: [...r.events, { at: now, by: r.name, message: 'Added a supporting document.' }] });
@@ -1881,12 +1884,21 @@ export async function routeLeave(r: LeaveRequestIn): Promise<Result> {
       const supplied = str(r.query.key, 200) || str(r.headers['authorization'], 300).replace(/^Bearer\s+/i, '') || str(r.headers['x-cron-key'], 200);
       if (!secret) return fail(503, 'CRON_SECRET is not configured.');
       if (supplied !== secret) return fail(401, 'Invalid cron key.');
-      return await runLeaveCron();
+      // Subscription reminders ride along with this daily job too, so they go out even before their own job is scheduled
+      // (each reminder is only ever sent once).
+      const billing = await import('./billingApi.js').then((m) => m.runBillingDaily()).catch((e: any) => ({ json: { error: e?.message || 'failed' } }));
+      const result = await runLeaveCron();
+      return { ...result, json: { ...result.json, billing: billing.json } };
     }
 
     if (r.action === 'attendance-ingest') {
       if (r.method !== 'POST') return fail(405, 'Method not allowed.');
       return await (await import('./attendanceIngestApi.js')).ingestWithKey(r.headers, body);
+    }
+
+    if (!['me', 'badges', 'notifications', 'notifications-read'].includes(r.action)) {
+      const gated = await featureGate(r.headers, 'leave');
+      if (gated) return gated;
     }
 
     let who: Who;

@@ -16,7 +16,7 @@ export const InputsTab: React.FC = () => {
   }, [month]);
 
   const exportCsv = () => data && downloadCsv(`payroll-inputs-${month}.csv`, [
-    ['Employee ID', 'Name', 'Email', 'Days in month', 'Days basis', 'Paid days', 'Loss of pay days', 'Unpaid leave days', 'Absent days', 'Half-day cut', 'Paid leave days', 'Leave adjustments', 'Earlier-month corrections', 'Leave waiting approval', 'Leave days to encash', 'Payroll status'],
+    ['Employee ID', 'Name', 'Email', 'Days in Month', 'Days Basis', 'Paid Days', 'Loss of Pay Days', 'Unpaid Leave Days', 'Absent Days', 'Half-Day Cut', 'Paid Leave Days', 'Leave Adjustments', 'Earlier-Month Corrections', 'Leave Waiting Approval', 'Leave Days to Encash', 'Payroll Status'],
     ...data.rows.map((r: any) => [r.empId, r.name, r.email, r.monthDays, r.payDays, r.paidDays, r.lopDays, r.lop.unpaidLeave, r.lop.absent, r.lop.halfDay, r.paidLeaveDays, r.leave?.adjustments ?? 0, r.lop.corrections, r.leave?.pending ?? 0, r.encashDays, data.runStatus]),
   ]);
 

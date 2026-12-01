@@ -8,6 +8,7 @@
  * returns the plain shell, so the site always loads (just without the pre-rendered text).
  */
 import { loadLandingContent } from './landingContentApi.js';
+import { loadLandingPlans } from './publicPlans.js';
 import { buildRobotsTxt, buildSitemapXml, isLandingRequest, renderLandingPage, siteOrigin } from './landingSeo.js';
 import { normalizePath } from '../../shared/landingContent.js';
 
@@ -36,7 +37,7 @@ export async function handleLanding(req: any, res: any): Promise<void> {
   if (kind === 'sitemap') {
     res.setHeader('Content-Type', 'application/xml; charset=utf-8');
     res.setHeader('Cache-Control', 'public, s-maxage=300');
-    res.status(200).send(buildSitemapXml(origin, await loadLandingContent()));
+    res.status(200).send(buildSitemapXml(origin, await loadLandingContent(), (await loadLandingPlans()).length > 0));
     return;
   }
 
@@ -47,7 +48,9 @@ export async function handleLanding(req: any, res: any): Promise<void> {
   let html = shell;
   if (isLandingRequest(path, pageQuery)) {
     try {
-      html = await renderLandingPage(shell, path, await loadLandingContent(), origin);
+      const plans = await loadLandingPlans();
+      // With no published plan there is no pricing page: the plain shell is sent and the browser goes to the home page.
+      if (path !== '/pricing' || plans.length) html = await renderLandingPage(shell, path, await loadLandingContent(), origin, plans);
     } catch (err: any) {
       console.warn('[landing] could not pre-render, serving the plain page:', err?.message || err);
     }

@@ -20,12 +20,13 @@
  * treated as belonging to the home company (HOME_COMPANY_ID), see scripts/backfill-onboarding-company.ts.
  * Candidate documents are stored in Firestore (chunked) instead of Firebase Storage.
  */
+import { ensureStorageRoom } from './usage.js';
 import { randomBytes } from 'node:crypto';
 import { FieldValue } from './fieldValue.js';
 import { adminDb } from './firebaseAdmin.js';
 import { dispatchLiveEmail } from './serverEmail.js';
 import { getApplicationRecord } from './serverSheets.js';
-import { authErrorResponse, requirePermission } from './authContext.js';
+import { authErrorResponse, requirePermission, featureGate } from './authContext.js';
 import { startChecklistForEmail } from './lifecycleApi.js';
 import { getCompanyName, getSettings, defaultPrefix, cleanPrefix, usesLegacySource } from './recruitmentData.js';
 import { toNameCase } from '../../shared/nameCase.js';
@@ -615,6 +616,13 @@ export async function handleCandidateUpload(
   const type = sniffMime(data);
   if (!type || !ALLOWED_MIME.includes(type)) return fail(415, 'Only PDF, JPG or PNG files are allowed.');
 
+  try {
+    await ensureStorageRoom(s(rec.companyId), data.length);
+  } catch (err) {
+    if (!authErrorResponse(err)) throw err;
+    return fail(403, 'This file could not be saved because the company has no storage space left. Please tell your HR contact.');
+  }
+
   // Store the file as base64 chunks in Firestore (1 MiB doc limit), replacing any earlier upload.
   const fileId = `${rec.id}_${docKey}_${Date.now()}`;
   const b64 = data.toString('base64');
@@ -769,6 +777,9 @@ export async function routeOnboarding(r: OnboardingRequest): Promise<Result> {
       if (supplied !== secret) return fail(401, 'Invalid cron key.');
       return await runOnboardingCron();
     }
+
+    const gated = await featureGate(r.headers, 'hiring');
+    if (gated) return gated;
 
     // ---- HR only: verified Firebase identity + permission; everything is limited to the caller's company.
     let cid = '';

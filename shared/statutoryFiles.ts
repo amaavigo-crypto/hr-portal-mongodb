@@ -103,7 +103,7 @@ export function lwfSummary(lines: StatLine[]): { header: string[]; rows: (string
   }
   const rows = [...byState.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([state, v]) => [state, v.n, r2(v.ee), r2(v.er), r2(v.ee + v.er)] as (string | number)[]);
   return {
-    header: ['State', 'Employees', 'Employee share', 'Employer share', 'Total'],
+    header: ['State', 'Employees', 'Employee Share', 'Employer Share', 'Total'],
     rows, employee: r2([...byState.values()].reduce((n, v) => n + v.ee, 0)), employer: r2([...byState.values()].reduce((n, v) => n + v.er, 0)),
   };
 }
@@ -199,11 +199,11 @@ export function tdsQuarter(input: {
 /** The data pack as CSV text: deductee rows, then challan rows. */
 export function tdsQuarterCsv(p: ReturnType<typeof tdsQuarter>): string {
   const q = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
-  const head = [`Deductor,${q(p.legalName)}`, `TAN,${p.tan}`, `PAN,${p.pan}`, `Financial year,${p.fy}`, `Quarter,Q${p.quarter}`, ''];
-  const ded = ['Deductees', ['Employee ID', 'Name', 'PAN', ...p.months.map((m) => `TDS ${m}`), 'Total TDS', 'Gross paid'].join(','),
+  const head = [`Deductor,${q(p.legalName)}`, `TAN,${p.tan}`, `PAN,${p.pan}`, `Financial Year,${p.fy}`, `Quarter,Q${p.quarter}`, ''];
+  const ded = ['Deductees', ['Employee ID', 'Name', 'PAN', ...p.months.map((m) => `TDS ${m}`), 'Total TDS', 'Gross Paid'].join(','),
     ...p.deductees.map((d) => [d.empId, q(d.name), d.pan, ...d.months, d.total, d.gross].join(',')), ''];
-  const ch = ['Challans', 'Wage month,Amount,Deposit date,Challan serial,BSR code,Reference',
+  const ch = ['Challans', 'Wage Month,Amount,Deposit Date,Challan Serial,BSR Code,Reference',
     ...p.challans.map((c) => [c.month, c.amount, c.paidOn || '', c.challanSerial || '', c.bsrCode || '', q(c.reference || '')].join(',')), '',
-    `Total deducted,${p.totals.deducted}`, `Total deposited,${p.totals.deposited}`, `Difference,${p.totals.difference}`];
+    `Total Deducted,${p.totals.deducted}`, `Total Deposited,${p.totals.deposited}`, `Difference,${p.totals.difference}`];
   return [...head, ...ded, ...ch].join('\n') + '\n';
 }

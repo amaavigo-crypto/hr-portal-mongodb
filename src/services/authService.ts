@@ -4,6 +4,8 @@
  * Who a user is and what they may do comes from the claims on their ID token, which only the server can
  * write (see api/_lib/tenantAdmin.ts). This file reads them; it never decides them.
  */
+import type { CompanyProfile } from '../../shared/companyProfile';
+import type { PublicPlan } from '../../shared/billing';
 import {
   onAuthStateChanged,
   sendPasswordResetEmail,
@@ -26,7 +28,9 @@ export type SessionState =
   | { kind: 'error'; message: string }
   | { kind: 'platformAdmin'; email: string }
   | { kind: 'pending' | 'suspended'; company: Company; email: string }
-  | { kind: 'ready'; user: User; company: Company };
+  | { kind: 'ready'; user: User; company: Company }
+  /** The subscription has ended. Only the company administrator can still see invoices and renewal details. */
+  | { kind: 'ended'; company: Company; email: string; isCompanyAdmin: boolean; ended: { at: string; planName: string } };
 
 const CLEARED_PREFIXES = ['ama_', 'amaavigo_'];
 
@@ -82,11 +86,19 @@ export async function requestPasswordReset(email: string): Promise<void> {
   }
 }
 
-export interface CompanySignupInput {
+export interface CompanySignupInput extends Pick<CompanyProfile, 'mobile' | 'headOffice' | 'branches' | 'gstin'> {
   companyName: string;
   adminName: string;
   email: string;
   password: string;
+  /** Sent when plans are published. */
+  planId?: string;
+  cycle?: string;
+  seats?: number;
+}
+
+export async function loadPublicPlans(): Promise<PublicPlan[]> {
+  return (await apiJson<{ plans: PublicPlan[] }>('/api/tenant/billing-public-plans')).plans || [];
 }
 
 /** Registers a company (it starts as PENDING until a platform admin approves it) and signs the admin in. */
@@ -113,6 +125,16 @@ async function loadSession(fb: FirebaseUser): Promise<SessionState> {
   if (company.status === 'PENDING') return { kind: 'pending', company, email };
   if (company.status !== 'ACTIVE') return { kind: 'suspended', company, email };
 
+  // The server decides whether the subscription has ended and which modules the plan includes. If it cannot be asked,
+  // carry on: every request is still checked there.
+  const plan = await apiJson<{ ended: { at: string; planName: string } | null; features: string[] | null }>('/api/tenant/me')
+    .catch(() => ({ ended: null, features: null }));
+  if (plan.ended) {
+    setTenant(company.id, company.name);
+    return { kind: 'ended', company, email, isCompanyAdmin: claims.adm === true, ended: plan.ended };
+  }
+  const planFeatures = plan.features;
+
   setTenant(company.id, company.name);
 
   // A group administrator who has switched to another organisation has no employee record there: build the session from the token.
@@ -122,7 +144,7 @@ async function loadSession(fb: FirebaseUser): Promise<SessionState> {
       id: fb.uid, authUid: fb.uid, name: fb.displayName || email, email, role: UserRole.CREATOR,
       perms: [], isCompanyAdmin: true, isGroupAdmin: true, homeCompanyId: String(claims.hid), authorizedModules: 'ALL',
       companyId: company.id, companyName: company.name, departmentId: '', departmentName: '', title: 'Group administrator',
-      active: true, createdAt: '', updatedAt: '',
+      active: true, createdAt: '', updatedAt: '', planFeatures,
     };
     return { kind: 'ready', user, company };
   }
@@ -134,6 +156,7 @@ async function loadSession(fb: FirebaseUser): Promise<SessionState> {
   const user: User = {
     ...parsed,
     authUid: fb.uid,
+    planFeatures,
     companyId: company.id,
     companyName: company.name,
     perms: Array.isArray(claims.perms) ? claims.perms : [],
@@ -155,6 +178,7 @@ function sessionFingerprint(state: SessionState): string {
     state.company.status,
     [...(state.company.modules || [])].sort(),
     [...(state.user.perms || [])].sort(),
+    state.user.planFeatures || null,
     state.user.isCompanyAdmin === true,
     state.user.active,
   ]);

@@ -153,7 +153,7 @@ export const ImportBox: React.FC<{ reload: () => void }> = ({ reload }) => {
     f.text().then((csv) => run(async () => { const r = await pmService.post('ev-import', { csv }); setProblems(r.problems || []); setMsg(r.message || ''); reload(); }));
   };
   return (
-    <Card title="Import work from a file" subtitle="Optional. A CSV with columns: email, date (YYYY-MM-DD), kpi (the KPI wording), title, link. Imported work waits for the manager to verify it.">
+    <Card title="Import work from a file" subtitle="Optional. A CSV with columns: Email, Date (YYYY-MM-DD), KPI (the KPI wording), Title, Link. Imported work waits for the manager to verify it.">
       {msg && <Notice tone="ok">{msg}</Notice>}
       <ResultNote note={note} />
       <label className={`${btnGhost} cursor-pointer`}><Upload className="w-4 h-4" />Choose CSV file<input type="file" accept=".csv,text/csv" className="hidden" disabled={busy} onChange={(e) => { onFile(e.target.files?.[0]); e.target.value = ''; }} /></label>

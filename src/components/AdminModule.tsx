@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  AlertCircle, Building2, CalendarDays, CheckCircle2, Copy, History, Loader2, Mail, Network, Pencil, Plus, ShieldCheck, Trash2, Upload, UserPlus, Users, X,
-} from 'lucide-react';
+import { AlertCircle, Building2, CalendarDays, CheckCircle2, Copy, History, Loader2, Mail, Network, Pencil, Plus, ShieldCheck, Trash2, Upload, UserPlus, Users, X, Info, MapPin } from 'lucide-react';
+import { CompanyDetails } from './company/CompanyDetails';
+import { ProductInfo } from './billing/ProductInfo';
 import type { Company, Department, User } from '../types';
 import { adminApi, parseCsv, subscribeToDepartments, subscribeToRoles } from '../services/adminService';
 import { pipelineService } from '../services/pipelineService';
@@ -15,7 +15,7 @@ import { OrganisationsTab } from './OrganisationsTab';
 import { NotificationDrawer } from './NotificationDrawer';
 import { toNameCase } from '../../shared/nameCase';
 
-type Tab = 'users' | 'departments' | 'roles' | 'integrations' | 'orgchart' | 'audit' | 'organisations';
+type Tab = 'users' | 'departments' | 'roles' | 'integrations' | 'orgchart' | 'company' | 'audit' | 'product' | 'organisations';
 
 /** Set by App.tsx when Google sends the browser back to /?google=... after the connect screen. */
 const readGoogleFlash = (): { result: string; reason: string } | null => {
@@ -81,6 +81,10 @@ export const AdminModule: React.FC<Props> = ({ currentUser, company }) => {
 
   // The chart is read-only company structure, so it comes with any other admin tab; it does not open Administration by itself.
   const canOrgChart = canUsers || canDepts || canRoles || canIntegrations;
+  // Company details: the company admin edits them; HR chooses which branches are leave locations.
+  const canCompany = !!currentUser.isCompanyAdmin || (canOrgChart && hasPerm(perms, 'leave.manage'));
+  // Plan and billing information is for the company administrator only (the server checks too).
+  const canProduct = !!currentUser.isCompanyAdmin;
   // The server only gives the audit trail to company administrators.
   const canAudit = !!currentUser.isCompanyAdmin;
 
@@ -91,10 +95,12 @@ export const AdminModule: React.FC<Props> = ({ currentUser, company }) => {
       canRoles && { key: 'roles' as Tab, label: 'Roles & permissions', icon: <ShieldCheck className="h-3.5 w-3.5" /> },
       canIntegrations && { key: 'integrations' as Tab, label: 'Integrations', icon: <CalendarDays className="h-3.5 w-3.5" /> },
       canOrgChart && { key: 'orgchart' as Tab, label: 'Org chart', icon: <Network className="h-3.5 w-3.5" /> },
+      canCompany && { key: 'company' as Tab, label: 'Company details', icon: <MapPin className="h-3.5 w-3.5" /> },
       canAudit && { key: 'audit' as Tab, label: 'Audit trail', icon: <History className="h-3.5 w-3.5" /> },
+      canProduct && { key: 'product' as Tab, label: 'Product info', icon: <Info className="h-3.5 w-3.5" /> },
       canOrgs && { key: 'organisations' as Tab, label: 'Organisations', icon: <Building2 className="h-3.5 w-3.5" /> },
     ].filter(Boolean) as { key: Tab; label: string; icon: React.ReactNode }[],
-    [canUsers, canDepts, canRoles, canIntegrations, canOrgChart, canAudit, canOrgs]
+    [canUsers, canDepts, canRoles, canIntegrations, canOrgChart, canCompany, canAudit, canProduct, canOrgs]
   );
   const [tab, setTab] = useState<Tab>(() => (readGoogleFlash() && canIntegrations ? 'integrations' : tabs[0]?.key || 'users'));
 
@@ -148,7 +154,9 @@ export const AdminModule: React.FC<Props> = ({ currentUser, company }) => {
       {tab === 'roles' && canRoles && <RolesTab roles={roles} users={users} company={company} currentUser={currentUser} />}
       {tab === 'integrations' && canIntegrations && <IntegrationsTab />}
       {tab === 'orgchart' && canOrgChart && <DirectoryTab chartOnly canManage={currentUser.isCompanyAdmin || hasPerm(perms, 'lifecycle.manage')} />}
+      {tab === 'company' && canCompany && <CompanyDetails />}
       {tab === 'audit' && canAudit && <AuditTrailModule />}
+      {tab === 'product' && canProduct && <ProductInfo />}
       {tab === 'organisations' && canOrgs && <OrganisationsTab />}
     </div>
     </ToastProvider>
@@ -469,7 +477,7 @@ const UserModal: React.FC<{
   );
 };
 
-const CSV_TEMPLATE = 'name,email,department,roles,title\nAsha Rao,asha@company.com,Finance,Employee,Accountant\nRahul Mehta,rahul@company.com,Engineering,Department Head;Employee,Engineering Lead\n';
+const CSV_TEMPLATE = 'Name,Email,Department,Roles,Title\nAsha Rao,asha@company.com,Finance,Employee,Accountant\nRahul Mehta,rahul@company.com,Engineering,Department Head;Employee,Engineering Lead\n';
 
 const ImportModal: React.FC<{ onClose: () => void; onDone: (msg: string) => void }> = ({ onClose, onDone }) => {
   const [text, setText] = useState('');

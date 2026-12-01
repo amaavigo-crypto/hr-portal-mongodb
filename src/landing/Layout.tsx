@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ArrowRight, ArrowUp, ArrowUpRight, ChevronDown, ChevronRight, Menu, Sparkles, X } from 'lucide-react';
 import { AmaavigoLogo } from '../components/AmaavigoLogo';
 import { useModules } from './data';
-import { Rich, useT } from './content';
+import { Rich, usePlans, useT } from './content';
 import { Link, Reveal, useScroll } from './hooks';
 import { normalizePath } from './routes';
 
@@ -45,6 +45,7 @@ export const CtaBand: React.FC = () => {
 
 export const Header: React.FC<{ path: string }> = ({ path }) => {
   const t = useT();
+  const hasPlans = !!usePlans()?.length;
   const MODULES = useModules();
   const { y, progress } = useScroll();
   const [menu, setMenu] = useState(false);
@@ -108,6 +109,7 @@ export const Header: React.FC<{ path: string }> = ({ path }) => {
             <Link to="/smart-features" className={`lp-link ${active('/smart-features') ? 'is-active' : ''}`}>{t('site.nav.smart')}</Link>
             <Link to="/security" className={`lp-link ${active('/security') ? 'is-active' : ''}`}>{t('site.nav.security')}</Link>
             <Link to="/how-it-works" className={`lp-link ${active('/how-it-works') ? 'is-active' : ''}`}>{t('site.nav.how')}</Link>
+            {hasPlans && <Link to="/pricing" className={`lp-link ${active('/pricing') ? 'is-active' : ''}`}>{t('site.nav.pricing')}</Link>}
             <button type="button" className="lp-btn lp-btn-ghost lp-mobile-signin" onClick={goToLogin}>{t('site.nav.signin')} <ArrowUpRight size={15} /></button>
           </div>
 
@@ -132,6 +134,7 @@ export const Header: React.FC<{ path: string }> = ({ path }) => {
 
 export const Footer: React.FC = () => {
   const t = useT();
+  const hasPlans = !!usePlans()?.length;
   const MODULES = useModules();
   const { y } = useScroll();
   return (
@@ -149,6 +152,7 @@ export const Footer: React.FC = () => {
             <Link to="/smart-features">{t('site.nav.smart')}</Link>
             <Link to="/security">{t('site.nav.security')}</Link>
             <Link to="/how-it-works">{t('site.nav.how')}</Link>
+            {hasPlans && <Link to="/pricing">{t('site.nav.pricing')}</Link>}
           </div>
           <div className="lp-footer-col">
             <b>{t('site.footer.modules')}</b>

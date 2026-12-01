@@ -79,6 +79,7 @@ f('site', 'Menu', 'site.nav.modules', 'Menu: Modules', 'Modules');
 f('site', 'Menu', 'site.nav.smart', 'Menu: Smart features', 'Smart features');
 f('site', 'Menu', 'site.nav.security', 'Menu: Security', 'Security');
 f('site', 'Menu', 'site.nav.how', 'Menu: How it works', 'How it works');
+f('site', 'Menu', 'site.nav.pricing', 'Menu: pricing (shown once a plan is published)', 'Pricing');
 f('site', 'Menu', 'site.nav.signin', 'Sign in button', 'Sign in');
 f('site', 'Menu', 'site.nav.getstarted', 'Get started button', 'Get started');
 f('site', 'Menu', 'site.mega.promo.title', 'Modules menu box: heading', 'See how they connect');
@@ -668,6 +669,14 @@ FLAGS.forEach(([t, s], i) => {
 f('shared', 'Flags picture (Home and Smart features)', 'viz.flags.review', 'Button before review', 'Review', false);
 f('shared', 'Flags picture (Home and Smart features)', 'viz.flags.reviewed', 'Button after review', 'Reviewed', false);
 
+f('pricing', 'Top banner', 'pricing.hero.kicker', 'Small label', 'PRICING');
+f('pricing', 'Top banner', 'pricing.hero.title', 'Main heading', 'Simple pricing, *per user.*');
+f('pricing', 'Top banner', 'pricing.hero.text', 'Intro paragraph', 'Pick the plan that fits your team. You choose how many users you need and how often you pay.');
+f('pricing', 'Plans', 'pricing.per', 'After each price', 'per user per month + GST');
+f('pricing', 'Plans', 'pricing.popular', 'Tag on the highlighted plan', 'Most popular');
+f('pricing', 'Plans', 'pricing.button', 'Button on each plan', 'Get started');
+f('pricing', 'Plans', 'pricing.note', 'Note under the plans', 'Prices are in Indian rupees and do not include GST, which is added on the invoice.');
+
 // --------------------------------------------------------------------------------------------------------
 // Pages (the list the admin screen shows) and search-engine text
 // --------------------------------------------------------------------------------------------------------
@@ -683,6 +692,7 @@ export const PAGES: LandingPageDef[] = [
   { id: 'smart', label: 'Smart features', path: '/smart-features' },
   { id: 'security', label: 'Security', path: '/security' },
   { id: 'how', label: 'How it works', path: '/how-it-works' },
+  { id: 'pricing', label: 'Pricing', path: '/pricing', note: 'Appears on the site only once a plan is published under Plans & billing, where the plans and prices are set.' },
   { id: 'faq', label: 'Questions and answers', note: 'Shown on Home and How it works.' },
   { id: 'shared', label: 'Shared pictures', note: 'Pictures that appear on Home and Smart features.' },
 ];
@@ -779,6 +789,14 @@ export const SEO_DEFAULTS: Record<string, SeoFields> = {
     ogImage: '',
     noindex: false,
   },
+  pricing: {
+    title: 'Pricing | Amaavigo HR software',
+    description: 'See Amaavigo plans and per-user pricing for HR, leave, payroll, hiring and more. Prices are in Indian rupees, with GST added on the invoice.',
+    ogTitle: 'Amaavigo pricing',
+    ogDescription: 'Simple per-user plans. Choose the users you need and how often you pay.',
+    ogImage: '',
+    noindex: false,
+  },
   'how-it-works': {
     title: 'How Amaavigo works | Get started with HR software',
     description: 'Sign up, add people and roles, switch on the modules you need and let reminders, approvals and checks run in the background.',
@@ -805,13 +823,14 @@ export function seoKeyForPath(path: string): string | null {
   if (p === '/smart-features') return 'smart';
   if (p === '/security') return 'security';
   if (p === '/how-it-works') return 'how-it-works';
+  if (p === '/pricing') return 'pricing';
   const m = /^\/modules\/([a-z-]+)$/.exec(p);
   if (m && (MODULE_KEYS as readonly string[]).includes(m[1])) return `mod-${m[1]}`;
   return null;
 }
 
 /** Every public landing path, for the sitemap. */
-export const LANDING_PATHS: string[] = ['/', '/modules', ...MODULE_KEYS.map((k) => `/modules/${k}`), '/smart-features', '/security', '/how-it-works'];
+export const LANDING_PATHS: string[] = ['/', '/modules', ...MODULE_KEYS.map((k) => `/modules/${k}`), '/smart-features', '/security', '/how-it-works', '/pricing'];
 
 export function resolveSeo(seoKey: string, overrides: LandingOverrides): SeoFields {
   const base = SEO_DEFAULTS[seoKey] || SEO_DEFAULTS.home;

@@ -32,7 +32,7 @@ const NOT_PA = { authorization: `Bearer ${tokenOf('someone')}` };
 const accounts = () => fdb.all('accounts');
 
 // ---- a new signup gets its own account, linked from the company
-const s = await routeTenant({ method: 'POST', action: 'signup', headers: {}, body: { companyName: 'Fresh Ltd', adminName: 'Fay Founder', email: 'fay@fresh.com', password: 'longenough1' }, origin: 'https://app.example' });
+const s = await routeTenant({ method: 'POST', action: 'signup', headers: {}, body: { mobile: { country: 'IN', number: '9876543210' }, headOffice: { address: '1 Main Road', city: 'Mumbai', state: 'Maharashtra', country: 'IN', pincode: '400001' }, companyName: 'Fresh Ltd', adminName: 'Fay Founder', email: 'fay@fresh.com', password: 'longenough1' }, origin: 'https://app.example' });
 assert.equal(s.status, 200, JSON.stringify(s.json));
 const fresh = fdb.all('companies').find((c: any) => c.id === s.json.companyId)!;
 assert.equal(fresh.accountId, accountIdFor(fresh.id));
@@ -44,7 +44,7 @@ assert.equal(acct.orgLimit, 1);
 
 // a refused signup (email already used) leaves no account behind
 const before = accounts().length;
-const dupe = await routeTenant({ method: 'POST', action: 'signup', headers: {}, body: { companyName: 'Other Ltd', adminName: 'Fay Again', email: 'fay@fresh.com', password: 'longenough1' }, origin: 'https://app.example' });
+const dupe = await routeTenant({ method: 'POST', action: 'signup', headers: {}, body: { mobile: { country: 'IN', number: '9876543210' }, headOffice: { address: '1 Main Road', city: 'Mumbai', state: 'Maharashtra', country: 'IN', pincode: '400001' }, companyName: 'Other Ltd', adminName: 'Fay Again', email: 'fay@fresh.com', password: 'longenough1' }, origin: 'https://app.example' });
 assert.equal(dupe.status, 409);
 assert.equal(accounts().length, before);
 

@@ -6,6 +6,7 @@ import { homeService } from '../../services/homeService';
 import { Notice, btnGhost, niceDate } from '../leave/ui';
 import { WidgetCard } from './HomeDashboard';
 import { useLoad } from './useLoad';
+import { planAllows } from '../../utils/planAccess';
 import { ManageHome } from './ManageHome';
 import { ProfileCard } from './cards/ProfileCard';
 import { MoodCard } from './cards/MoodCard';
@@ -21,14 +22,17 @@ import { MyTasks } from './HomeOverview';
 import { Masonry } from './Masonry';
 import { Greeting, LeaveBalanceCard, PipelineChart, QuickActionsGrid, TeamAttendanceCard, TopTiles, UpcomingCard } from './HomeBlocks';
 
-interface Props { fallbackName?: string; onOpen: (target: WidgetTarget) => void; isAdmin?: boolean }
+interface Props { fallbackName?: string; onOpen: (target: WidgetTarget) => void; isAdmin?: boolean; features?: string[] | null }
 
 // These dashboard widgets have their own full card on Home now.
 const REPLACED: WidgetId[] = ['attendance', 'acknowledgements', 'latest-payslip'];
 // Leave balance is a personal, low-urgency item and sits beside the profile.
 const LEFT_WIDGETS: WidgetId[] = ['leave-balance'];
 
-export const HomePage: React.FC<Props> = ({ fallbackName, onOpen, isAdmin }) => {
+export const HomePage: React.FC<Props> = ({ fallbackName, onOpen, isAdmin, features }) => {
+  // Cards that belong to a module outside the company's plan are left off.
+  const inPlan = (module: string) => planAllows(features, module);
+  const leaveOn = inPlan('leave-management');
   const [tick, setTick] = useState(0);
   const [manage, setManage] = useState(false);
   const layout = useLoad(() => homeService.layout(), [tick]);
@@ -48,7 +52,8 @@ export const HomePage: React.FC<Props> = ({ fallbackName, onOpen, isAdmin }) => 
   const hidden = new Set(L?.hiddenCards || []);
   const show = (id: string) => !hidden.has(id);
   const can = L?.can;
-  const widgets = (dash.data?.widgets || []).filter((w) => !REPLACED.includes(w.id));
+  const planWidgets = (dash.data?.widgets || []).filter((w) => !w.target || inPlan(w.target.module));
+  const widgets = planWidgets.filter((w) => !REPLACED.includes(w.id));
   const left = widgets.filter((w) => LEFT_WIDGETS.includes(w.id));
   const name = dash.data?.name || fallbackName || '';
   const first = name.split(' ')[0];
@@ -72,7 +77,7 @@ export const HomePage: React.FC<Props> = ({ fallbackName, onOpen, isAdmin }) => 
         {layout.error && <Notice tone="error">{layout.error} <button type="button" className="underline font-bold" onClick={refresh}>Try again</button></Notice>}
 
         {/* Company numbers: HR and administrators only. Hidden until the server confirms it. */}
-        {can?.companyOverview && <TopTiles widgets={dash.data?.widgets || []} refreshKey={tick} onOpen={onOpen} />}
+        {can?.companyOverview && <TopTiles widgets={planWidgets} refreshKey={tick} onOpen={onOpen} />}
 
         {/*
           The five everyday cards come first. Wide screens: three columns. Narrower screens: the columns dissolve
@@ -84,37 +89,37 @@ export const HomePage: React.FC<Props> = ({ fallbackName, onOpen, isAdmin }) => 
             {L && show('mood') && <div className="order-4"><MoodCard showSummary={!!can?.moodSummary} /></div>}
           </div>
           <div className="contents xl:flex xl:flex-col xl:gap-4 xl:min-w-0">
-            {L && show('attendance') && <div className="order-2"><AttendanceCard refreshKey={tick} onChanged={refresh} /></div>}
+            {L && leaveOn && show('attendance') && <div className="order-2"><AttendanceCard refreshKey={tick} onChanged={refresh} /></div>}
           </div>
           <div className="contents xl:flex xl:flex-col xl:gap-4 xl:min-w-0">
             {L && show('calendar') && <div className="order-3"><CalendarCard refreshKey={tick} /></div>}
-            <div className="order-5"><MyTasks widgets={dash.data?.widgets || []} onOpen={onOpen} /></div>
+            <div className="order-5"><MyTasks widgets={planWidgets} onOpen={onOpen} /></div>
           </div>
         </div>
 
         {/* Everything else. One masonry: columns end together, so there are no empty gaps between boxes. */}
         <Masonry id="home-more">
             {[
-              can?.companyOverview && <PipelineChart key="pipeline" refreshKey={tick} onOpen={onOpen} />,
-              <QuickActionsGrid key="quick-actions" onOpen={onOpen} isAdmin={isAdmin} />,
+              can?.companyOverview && inPlan('talent-hiring') && <PipelineChart key="pipeline" refreshKey={tick} onOpen={onOpen} />,
+              <QuickActionsGrid key="quick-actions" onOpen={onOpen} isAdmin={isAdmin} inPlan={inPlan} />,
               <UpcomingCard key="upcoming" refreshKey={tick} onOpen={onOpen} />,
-              <LeaveBalanceCard key="leave-balance" refreshKey={tick} onOpen={onOpen} />,
-              <TeamAttendanceCard key="team-attendance" refreshKey={tick} onOpen={onOpen} />,
+              leaveOn && <LeaveBalanceCard key="leave-balance" refreshKey={tick} onOpen={onOpen} />,
+              leaveOn && <TeamAttendanceCard key="team-attendance" refreshKey={tick} onOpen={onOpen} />,
               ...(L ? [
               show('celebrations') && <CelebrationsCard key="celebrations" refreshKey={tick} />,
               show('ceo-speak') && <AnnouncementsCard key="ceo-speak" kind="CEO_SPEAK" canManage={!!can?.announce} onManage={() => setManage(true)} refreshKey={tick} />,
               show('announcements') && <AnnouncementsCard key="announcements" kind="ANNOUNCEMENT" canManage={!!can?.announce} onManage={() => setManage(true)} refreshKey={tick} />,
               show('login-summary') && can?.loginSummary && <LoginSummaryCard key="login-summary" refreshKey={tick} />,
-              show('acknowledgements') && can?.acknowledge && <AcksCard key="acknowledgements" onOpen={onOpen} refreshKey={tick} />,
+              show('acknowledgements') && can?.acknowledge && inPlan('policies') && <AcksCard key="acknowledgements" onOpen={onOpen} refreshKey={tick} />,
               show('quick-links') && <QuickLinksCard key="quick-links" links={L?.quickLinks || []} onOpen={onOpen} />,
-              show('quick-reports') && <QuickReportsCard key="quick-reports" reports={L?.quickReports || []} onOpen={onOpen} />,
+              show('quick-reports') && <QuickReportsCard key="quick-reports" reports={(L?.quickReports || []).filter((r: any) => !r.target?.module || inPlan(r.target.module))} onOpen={onOpen} />,
               ...left.map((w) => <WidgetCard key={w.id} w={w} onOpen={onOpen} />),
               ] : []),
             ]}
         </Masonry>
 
         {/* Company-wide availability is a useful scan across the full page width. */}
-        {L && show('on-leave') && <OnLeaveCard refreshKey={tick} />}
+        {L && leaveOn && show('on-leave') && <OnLeaveCard refreshKey={tick} />}
 
         {can && <ManageHome open={manage} onClose={() => setManage(false)} can={can} onChanged={refresh} />}
       </div>

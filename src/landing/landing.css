@@ -740,3 +740,20 @@
 .lp-themeswitch button { display: inline-flex; align-items: center; gap: 6px; border: 0; background: transparent; color: #4b5563; padding: 7px 11px; border-radius: 99px; cursor: pointer; }
 .lp-themeswitch button i { width: 10px; height: 10px; border-radius: 50%; display: block; }
 .lp-themeswitch button[aria-pressed="true"] { background: #f1f2f5; color: #111827; }
+
+/* Pricing page */
+.lp-plans { display: grid; gap: 22px; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); max-width: 1112px; margin: 0 auto; align-items: start; }
+.lp-plan { position: relative; display: flex; flex-direction: column; gap: 14px; padding: 28px 24px; border: 1px solid var(--line); border-radius: 18px; background: #fff; color: #536171; }
+.lp-plan.is-popular { border-color: var(--a); box-shadow: 0 20px 44px rgba(15, 23, 42, .1); }
+.lp-plan-tag { position: absolute; top: -12px; left: 24px; padding: 4px 12px; border-radius: 999px; background: var(--a); color: #fff; font-size: 11px; font-weight: 700; }
+.lp-plan h2 { margin: 0; color: #2b3845; font-size: 20px; }
+.lp-plan-about { font-size: 13px; line-height: 1.7; }
+.lp-plan-price b { color: #2b3845; font-size: 30px; letter-spacing: -.03em; }
+.lp-plan-price span { font-size: 12px; }
+.lp-plan ul { margin: 0; padding: 0; list-style: none; }
+.lp-plan-terms { font-size: 12px; line-height: 1.9; }
+.lp-plan-list { display: grid; gap: 9px; padding-top: 14px !important; border-top: 1px solid var(--line); font-size: 13px; }
+.lp-plan-list li { display: flex; gap: 8px; align-items: flex-start; }
+.lp-plan-list svg { flex: none; margin-top: 2px; color: var(--a); }
+.lp-plan .lp-btn { justify-content: center; }
+.lp-plan-note { margin: 28px auto 0; max-width: 640px; text-align: center; color: #75818e; font-size: 12px; }

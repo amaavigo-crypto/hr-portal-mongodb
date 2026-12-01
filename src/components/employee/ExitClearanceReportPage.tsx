@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { titleHeadings } from '../../../shared/headings';
 import { Download, Printer, RotateCcw } from 'lucide-react';
 import { lifecycleService } from '../../services/lifecycleService';
 import { downloadCsv } from '../../services/leaveService';
@@ -55,7 +56,7 @@ export const ExitClearanceReportPage: React.FC = () => {
   const groups = useMemo(() => groupClearance(rows), [rows]);
   const totals = clearanceTotals(rows);
   const subtitle = shown ? `Leaving ${shown.leavingFrom ? fmtLong(shown.leavingFrom) : 'any time'} - ${shown.leavingTill ? fmtLong(shown.leavingTill) : 'any time'}` : '';
-  const csv = () => { const t = clearanceTable(rows); downloadCsv(`exit-clearance-${today}.csv`, [t.headers, ...t.rows]); };
+  const csv = () => { const t = clearanceTable(rows); downloadCsv(`exit-clearance-${today}.csv`, [titleHeadings(t.headers), ...t.rows]); };
   const print = () => {
     const w = window.open('', '_blank');
     if (!w) { setError('Allow pop-ups to print, or use Download CSV.'); return; }

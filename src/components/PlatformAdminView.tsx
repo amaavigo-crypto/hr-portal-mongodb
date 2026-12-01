@@ -5,6 +5,10 @@ import { platformApi } from '../services/adminService';
 import { MODULES } from '../../shared/permissions';
 import { LandingContentAdmin } from './LandingContentAdmin';
 import { AccountsPanel } from './AccountsPanel';
+import { PlansBillingPanel } from './platform/PlansBillingPanel';
+import { ApproveCompanyDialog } from './platform/ApproveCompanyDialog';
+import { CompanyDetails } from './company/CompanyDetails';
+import { billingApi, type BillingOverview } from '../services/billingService';
 
 interface Props {
   email: string;
@@ -22,7 +26,11 @@ export const PlatformAdminView: React.FC<Props> = ({ email, onLogout }) => {
   const [companies, setCompanies] = useState<Company[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [tab, setTab] = useState<'companies' | 'accounts' | 'landing'>('companies');
+  const [tab, setTab] = useState<'companies' | 'billing' | 'accounts' | 'landing'>('companies');
+  const [billing, setBilling] = useState<BillingOverview | null>(null);
+  // The company being approved with a plan, and the one whose registration details are open.
+  const [approving, setApproving] = useState<Company | null>(null);
+  const [detailsOf, setDetailsOf] = useState('');
   const [busyId, setBusyId] = useState('');
   // Module choices per company that are being edited but not saved yet
   const [draft, setDraft] = useState<Record<string, string[]>>({});
@@ -70,7 +78,9 @@ export const PlatformAdminView: React.FC<Props> = ({ email, onLogout }) => {
     setLoading(true);
     setError('');
     try {
-      setCompanies(await platformApi.listCompanies());
+      const [list, overview] = await Promise.all([platformApi.listCompanies(), billingApi.overview().catch(() => null)]);
+      setCompanies(list);
+      setBilling(overview);
     } catch (e: any) {
       setError(e?.message || 'Could not load companies.');
     } finally {
@@ -78,9 +88,13 @@ export const PlatformAdminView: React.FC<Props> = ({ email, onLogout }) => {
     }
   }, []);
 
+  // Reload when coming back to the list, so changes made under Plans & billing show here.
   useEffect(() => {
-    load();
-  }, [load]);
+    if (tab === 'companies') load();
+  }, [load, tab]);
+
+  const hasPlans = !!billing?.plans.some((p) => !p.archived);
+  const accountOf = (c: Company) => billing?.accounts.find((a) => a.accountId === (c.accountId || `acc_${c.id}`) || a.companyId === c.id);
 
   const modulesFor = (c: Company) => draft[c.id] ?? (c.modules.length ? c.modules : MODULES.map((m) => m.key));
   const toggle = (c: Company, key: string) => {
@@ -126,7 +140,7 @@ export const PlatformAdminView: React.FC<Props> = ({ email, onLogout }) => {
 
       <main className={`mx-auto space-y-4 p-4 sm:p-6 ${tab === 'landing' ? 'max-w-7xl' : 'max-w-5xl'}`}>
         <div className="flex gap-1 border-b border-slate-200">
-          {([['companies', 'Companies'], ['accounts', 'Accounts'], ['landing', 'Landing page']] as const).map(([id, label]) => (
+          {([['companies', 'Companies'], ['billing', 'Plans & billing'], ['accounts', 'Accounts'], ['landing', 'Landing page']] as const).map(([id, label]) => (
             <button
               key={id}
               onClick={() => setTab(id)}
@@ -136,7 +150,7 @@ export const PlatformAdminView: React.FC<Props> = ({ email, onLogout }) => {
             </button>
           ))}
         </div>
-        {tab === 'landing' ? <LandingContentAdmin /> : tab === 'accounts' ? <AccountsPanel /> : <>
+        {tab === 'landing' ? <LandingContentAdmin /> : tab === 'accounts' ? <AccountsPanel /> : tab === 'billing' ? <PlansBillingPanel /> : <>
         <div>
           <h1 className="text-2xl font-black tracking-tight text-slate-900">Companies</h1>
           <p className="text-sm text-slate-500">
@@ -158,6 +172,8 @@ export const PlatformAdminView: React.FC<Props> = ({ email, onLogout }) => {
               const mods = modulesFor(c);
               const busy = busyId === c.id;
               const changed = draft[c.id] !== undefined;
+              const subscription = accountOf(c)?.subscription || null;
+              const wanted = accountOf(c)?.requestedAtSignup;
               return (
                 <div key={c.id} className="rounded-2xl border border-slate-200 bg-white p-4">
                   <div className="flex flex-wrap items-start justify-between gap-3">
@@ -171,8 +187,8 @@ export const PlatformAdminView: React.FC<Props> = ({ email, onLogout }) => {
                     <div className="flex flex-wrap gap-2">
                       {c.status === 'PENDING' && (
                         <button
-                          disabled={busy || !mods.length}
-                          onClick={() => run(c, () => platformApi.approve(c.id, mods))}
+                          disabled={busy || (!mods.length && !hasPlans)}
+                          onClick={() => (hasPlans && !subscription ? setApproving(c) : run(c, () => platformApi.approve(c.id, mods)))}
                           className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
                         >
                           {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />} Approve
@@ -216,14 +232,25 @@ export const PlatformAdminView: React.FC<Props> = ({ email, onLogout }) => {
                       </button>
                     </div>
                   </div>
-                  <div className="mt-3 flex flex-wrap gap-3 border-t border-slate-100 pt-3">
+                  <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <button onClick={() => setDetailsOf(detailsOf === c.id ? '' : c.id)} aria-expanded={detailsOf === c.id} className="text-xs font-bold text-[#6050D0] hover:underline">
+                      {detailsOf === c.id ? 'Hide company details' : 'Company details'}
+                    </button>
+                    {wanted && !subscription && <span className="text-xs text-slate-500">Asked for the {wanted.planName} plan, {wanted.seats} users</span>}
+                  </div>
+                  {detailsOf === c.id && <div className="mt-3 rounded-2xl bg-slate-50 p-3"><CompanyDetails companyId={c.id} onSaved={load} /></div>}
+                  {subscription ? (
+                    <p className="mt-3 border-t border-slate-100 pt-3 text-xs text-slate-600">
+                      On the <b>{subscription.terms.name}</b> plan{subscription.custom ? ' (custom)' : ''}, {subscription.seats} users. Modules and limits are managed under Plans &amp; billing.
+                    </p>
+                  ) : <div className="mt-3 flex flex-wrap gap-3 border-t border-slate-100 pt-3">
                     {MODULES.map((m) => (
                       <label key={m.key} className="flex items-center gap-2 text-xs font-semibold text-slate-700">
                         <input type="checkbox" checked={mods.includes(m.key)} onChange={() => toggle(c, m.key)} disabled={c.status === 'SUSPENDED'} />
                         {m.label}
                       </label>
                     ))}
-                  </div>
+                  </div>}
                 </div>
               );
             })}
@@ -232,6 +259,11 @@ export const PlatformAdminView: React.FC<Props> = ({ email, onLogout }) => {
         )}
         </>}
       </main>
+
+      {approving && billing && (
+        <ApproveCompanyDialog company={approving} account={accountOf(approving)} plans={billing.plans} modules={modulesFor(approving)}
+          onClose={() => setApproving(null)} onDone={() => { setApproving(null); load(); }} />
+      )}
 
       {toDelete && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4" role="dialog" aria-modal="true">

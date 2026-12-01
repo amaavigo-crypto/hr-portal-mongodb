@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { titleHeadings } from '../../../shared/headings';
 import { CalendarDays, CalendarX, Check, Clock, Download, FileText, Printer, BarChart3, CalendarCheck } from 'lucide-react';
 import { Avatar } from '../home/parts';
 import { leaveService, downloadCsv } from '../../services/leaveService';
@@ -98,7 +99,7 @@ export const AttendanceReportsPage: React.FC<{ me: any }> = ({ me }) => {
     if (isEmp) return { headers: ['Employee ID', 'Employee', 'Department', 'Present', 'Absent', 'Late', 'Working Hours', 'Attendance %'], rows: empRows.map(({ p, t }) => [p.empId, p.name, p.department, t.present, t.absent, t.late, clock(t.worked), `${t.pct}%`]) };
     return generic;
   };
-  const csv = () => { const t = exportRows(); if (t && asked) downloadCsv(`${def.id}-${asked.from}_${asked.to}.csv`, [t.headers, ...t.rows]); };
+  const csv = () => { const t = exportRows(); if (t && asked) downloadCsv(`${def.id}-${asked.from}_${asked.to}.csv`, [titleHeadings(t.headers), ...t.rows]); };
   const print = () => {
     const t = exportRows();
     if (!t) return;

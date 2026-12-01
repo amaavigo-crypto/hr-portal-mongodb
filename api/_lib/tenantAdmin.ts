@@ -9,6 +9,12 @@
  * The browser can read its own company's data directly from Firestore (rules enforce the claims),
  * but it can never write users, roles, departments or companies - only this file can.
  */
+import { routeBilling, assignPlan, publishedPlans } from './billingApi.js';
+import { routeCompanyProfile, newBranchId, type StoredProfile } from './companyProfileApi.js';
+import { companyAccess, clearAccessCache } from './access.js';
+import { ensureSeatAvailable } from './usage.js';
+import { checkProfile } from '../../shared/companyProfile.js';
+import { cutoffAt, effectiveFeatures, isExpired, offersCycle } from '../../shared/billing.js';
 import { randomBytes } from 'node:crypto';
 import type { DocumentReference, Firestore, Query } from 'firebase-admin/firestore';
 import { FieldValue } from './fieldValue.js';
@@ -291,6 +297,24 @@ async function signup(body: any, origin?: string): Promise<TenantResult> {
   if (!EMAIL_RE.test(email)) return fail(400, 'A valid work email is required.');
   if (password.length < 8) return fail(400, 'Password must be at least 8 characters.');
 
+  const { profile, problems } = checkProfile(body, newBranchId);
+  if (Object.keys(problems).length) return { status: 400, json: { success: false, error: Object.values(problems)[0], problems } };
+
+  // Once plans are published, a new company says which one it wants. The platform admin confirms (or changes) it on approval.
+  const offered = await publishedPlans();
+  let requested: StoredProfile['requested'] = null;
+  if (offered.length) {
+    const plan = offered.find((p) => p.id === str(body.planId, 80));
+    if (!plan) return fail(400, 'Choose a plan.');
+    const cycle = str(body.cycle, 20);
+    if (!offersCycle(plan, cycle)) return fail(400, 'Choose a billing cycle.');
+    const seats = Math.floor(Number(body.seats));
+    if (!Number.isFinite(seats) || seats < 1 || seats > (plan.limits.users || 100000)) {
+      return fail(400, plan.limits.users ? `Choose between 1 and ${plan.limits.users} users.` : 'Enter how many users you need.');
+    }
+    requested = { planId: plan.id, planName: plan.name, cycle, seats };
+  }
+
   const auth = adminAuth();
   try {
     await auth.getUserByEmail(email);
@@ -320,6 +344,8 @@ async function signup(body: any, origin?: string): Promise<TenantResult> {
   try {
     await db().collection('accounts').doc(company.accountId!).set(newAccountDoc(company, ts));
     await db().collection('companies').doc(companyId).set(company);
+    const stored: StoredProfile = { ...profile, companyId, requested, updatedAt: ts };
+    await db().collection('companyProfiles').doc(companyId).set(JSON.parse(JSON.stringify(stored)));
     const roles = await seedDefaultRoles(companyId);
     const deptId = newId('dep');
     await db().collection('departments').doc(deptId).set({
@@ -372,7 +398,13 @@ async function setCompanyStatus(headers: Record<string, any>, body: any, status:
   const company = await loadCompany(companyId);
   const update: Partial<CompanyDoc> = { status, updatedAt: nowIso() };
 
-  if (status === 'ACTIVE') {
+  // Approving with a plan: the plan decides the modules, limits and end date.
+  const withPlan = status === 'ACTIVE' && body.subscription && typeof body.subscription === 'object';
+  if (withPlan) {
+    await assignPlan(companyId, body.subscription, { syncCompanyUsers });
+    update.approvedAt = nowIso();
+    update.approvedBy = actor.email;
+  } else if (status === 'ACTIVE' && !(await companyAccess(companyId)).subscription) {
     const requested: string[] = Array.isArray(body.modules) ? body.modules.map(String) : company.modules.length ? company.modules : ALL_MODULE_KEYS;
     update.modules = requested.filter((m) => (ALL_MODULE_KEYS as string[]).includes(m));
     if (!update.modules.length) return fail(400, 'Enable at least one module for this company.');
@@ -508,6 +540,8 @@ async function updateCompanyModules(headers: Record<string, any>, body: any): Pr
   const modules = (Array.isArray(body.modules) ? body.modules.map(String) : []).filter((m: string) => (ALL_MODULE_KEYS as string[]).includes(m));
   if (!modules.length) return fail(400, 'Enable at least one module.');
   await loadCompany(companyId);
+  clearAccessCache();
+  if ((await companyAccess(companyId)).subscription) return fail(400, 'This company is on a plan, which decides its modules. Change them under Plans & billing.');
   await db().collection('companies').doc(companyId).update({ modules, updatedAt: nowIso(), ...(body.plan ? { plan: str(body.plan, 40) } : {}) });
   const updated = await syncCompanyUsers(companyId);
   return ok({ companyId, modules, usersUpdated: updated });
@@ -656,6 +690,7 @@ async function createUserInternal(actor: AuthContext, companyId: string, body: a
     if (e?.code !== 'auth/user-not-found') throw e;
   }
 
+  await ensureSeatAvailable(companyId);
   const tempPassword = randomBytes(18).toString('base64url');
   const user = await adminAuth().createUser({ email, password: tempPassword, displayName: name });
   const ts = nowIso();
@@ -845,6 +880,7 @@ async function updateUser(headers: Record<string, any>, body: any, origin?: stri
   }
   const nextActive = body.active === undefined ? current.active !== false : body.active === true;
   updates.active = nextActive;
+  if (nextActive && current.active === false) await ensureSeatAvailable(companyId);
 
   const wasAdmin = current.active !== false && current.roleIds.some((r) => adminRoleIds.includes(r));
   const willBeAdmin = nextActive && nextRoleIds.some((r) => adminRoleIds.includes(r));
@@ -1084,7 +1120,14 @@ async function me(headers: Record<string, any>): Promise<TenantResult> {
   if (ctx.isPlatformAdmin) return ok({ platformAdmin: true, email: ctx.email });
   if (!ctx.companyId) return fail(403, 'Your account is not linked to a company.');
   const company = await loadCompany(ctx.companyId);
-  return ok({ company: { id: company.id, name: company.name, status: company.status, modules: company.modules } });
+  // Whether the subscription has ended, and which modules the plan includes (null = all of them).
+  const { subscription } = await companyAccess(company.id);
+  return ok({
+    company: { id: company.id, name: company.name, status: company.status, modules: company.modules },
+    isCompanyAdmin: ctx.isCompanyAdmin,
+    features: subscription ? effectiveFeatures(subscription) : null,
+    ended: subscription && isExpired(subscription) ? { at: cutoffAt(subscription).toISOString(), planName: subscription.terms.name } : null,
+  });
 }
 
 // ------------------------------------------------------------------ router
@@ -1149,6 +1192,10 @@ export async function routeTenant(r: TenantRequest): Promise<TenantResult> {
     if (r.method === 'POST' && action === 'audit-trail') return await auditTrailRoute(headers, b);
 
     if (r.method === 'POST' && action === 'signup') return await signup(b, origin);
+    if (action.startsWith('billing-')) return await routeBilling({ method: r.method, action, headers, body: b }, { syncCompanyUsers });
+    if (action.startsWith('company-profile-') || action === 'company-branch-leave') {
+      return await routeCompanyProfile({ method: r.method, action, headers, body: b });
+    }
     if (r.method === 'GET' && action === 'me') return await me(headers);
     if (r.method === 'GET' && action === 'companies') return await listCompanies(headers);
     if (r.method === 'GET' && action === 'accounts') return await listAccounts(headers);

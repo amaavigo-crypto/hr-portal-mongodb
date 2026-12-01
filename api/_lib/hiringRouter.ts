@@ -27,7 +27,7 @@
  * New hiring features (budgets, posting tracker, screening, interviews ...) are added here as further actions, so they never
  * need another serverless function. Shared by server.ts (local) and api/recruitment/[action].ts (Vercel).
  */
-import { authErrorResponse, requirePermission } from './authContext.js';
+import { authErrorResponse, requirePermission, featureGate } from './authContext.js';
 import { routeApplications } from './applicationsApi.js';
 import { routeRecruitment } from './recruitmentApi.js';
 import { publishForCompany } from './careersPublisher.js';
@@ -68,6 +68,10 @@ const APP_PREFIX = 'app-';
 
 export async function routeHiring(r: HiringRequest): Promise<HiringResult> {
   const action = String(r.action || '');
+
+  // The daily job and the pages candidates open carry no signed-in company user, so the check passes them by.
+  const gated = action === 'hiring-daily' ? null : await featureGate(r.headers, 'hiring');
+  if (gated) return gated;
 
   // Candidate applications: app-list, app-add, app-import ...
   if (action.startsWith(APP_PREFIX)) {

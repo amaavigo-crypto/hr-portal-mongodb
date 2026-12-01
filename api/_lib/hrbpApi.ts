@@ -23,7 +23,7 @@
  */
 import { createHash } from 'node:crypto';
 import { adminDb } from './firebaseAdmin.js';
-import { authErrorResponse, requireActiveTenant, type AuthContext } from './authContext.js';
+import { authErrorResponse, requireActiveTenant, type AuthContext, featureGate } from './authContext.js';
 import { loadPeople, loadProfiles, notify, profileId, type Person } from './leaveCore.js';
 import { syncDepartmentManagers } from './deptManager.js';
 import { wouldCycle } from '../../shared/lifecycleEngine.js';
@@ -728,6 +728,8 @@ for (const [prefix, spec] of Object.entries(SPECS)) {
 }
 
 export async function routeHrbp(r: HrbpRequest): Promise<Result> {
+  const gated = await featureGate(r.headers, 'hrbp');
+  if (gated) return gated;
   // Probation, OKRs, promotions and the quarterly review round live in talentCycleApi.ts.
   const cycle = await routeCycle(r);
   if (cycle) return cycle;

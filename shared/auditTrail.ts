@@ -168,7 +168,7 @@ function csvCell(v: string): string {
 }
 
 export function auditCsv(rows: AuditRow[]): string {
-  const head = ['Time (IST)', 'Module', 'Action', 'Done by', 'Record', 'Details', 'IP address', 'Browser'];
+  const head = ['Time (IST)', 'Module', 'Action', 'Done By', 'Record', 'Details', 'IP Address', 'Browser'];
   const ist = (iso: string) => {
     const d = new Date(iso);
     return Number.isNaN(d.getTime()) ? iso : d.toLocaleString('en-GB', { timeZone: 'Asia/Kolkata', hour12: false });

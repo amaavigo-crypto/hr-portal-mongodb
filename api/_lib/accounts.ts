@@ -74,7 +74,19 @@ export async function backfillAccounts(db: Firestore): Promise<{ checked: number
 export async function releaseAccountIfEmpty(db: Firestore, accountId: string | undefined): Promise<boolean> {
   if (!accountId) return false;
   const left = await db.collection('companies').where('accountId', '==', accountId).limit(1).get();
-  if (!left.empty) return false;
+  if (!left.empty) {
+    // Invoices must still have somebody to go to.
+    const sub = await db.collection('subscriptions').doc(accountId).get();
+    if (sub.exists) {
+      const primary = String((sub.data() as any).primaryCompanyId || '');
+      if (!(await db.collection('companies').doc(primary).get()).exists) {
+        await db.collection('subscriptions').doc(accountId).update({ primaryCompanyId: left.docs[0].id });
+      }
+    }
+    return false;
+  }
   await db.collection('accounts').doc(accountId).delete().catch(() => {});
+  // The subscription goes with the account. Invoices are tax records and are kept.
+  await db.collection('subscriptions').doc(accountId).delete().catch(() => {});
   return true;
 }

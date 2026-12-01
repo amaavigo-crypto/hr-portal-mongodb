@@ -236,7 +236,7 @@ export const HrSetup: React.FC<{ onChanged: () => void }> = ({ onChanged }) => {
                       }} />
                     </label>
                   </div>
-                  <p className="text-[11px] text-slate-400 mb-2">CSV columns: date (YYYY-MM-DD), name, optional (yes/no). Festival dates change every year, so add them each year.</p>
+                  <p className="text-[11px] text-slate-400 mb-2">CSV columns: Date (YYYY-MM-DD), Name, Optional (yes/no). Festival dates change every year, so add them each year.</p>
                   <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 border border-slate-100 rounded-lg">
                     {location.holidays.length === 0 && <div className="p-3 text-xs text-slate-500">No holidays yet.</div>}
                     {location.holidays.map((h: any) => (

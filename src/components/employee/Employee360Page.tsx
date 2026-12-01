@@ -10,7 +10,7 @@ interface Person { uid: string; name: string; empId: string; department: string;
 
 const csvCell = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
 function downloadCsv(rows: Person[]) {
-  const head = ['Employee code', 'Name', 'Department', 'Title', 'Reporting manager', 'Joining date', 'Status'];
+  const head = ['Employee Code', 'Name', 'Department', 'Title', 'Reporting Manager', 'Joining Date', 'Status'];
   const lines = [head.map(csvCell).join(','), ...rows.map((p) => [p.empId, p.name, p.department, p.title, p.managerName, p.joinDate, p.active ? 'Active' : 'Inactive'].map(csvCell).join(','))];
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob(['﻿' + lines.join('\n')], { type: 'text/csv' }));

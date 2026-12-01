@@ -72,7 +72,8 @@ export const adminApi = {
 
 export const platformApi = {
   listCompanies: async (): Promise<Company[]> => (await apiJson<{ companies: Company[] }>('/api/tenant/companies')).companies,
-  approve: (companyId: string, modules: string[], plan?: string) => apiJson('/api/tenant/approve-company', { companyId, modules, plan }),
+  approve: (companyId: string, modules: string[], plan?: string, subscription?: Record<string, unknown>) =>
+    apiJson('/api/tenant/approve-company', { companyId, modules, plan, subscription }),
   suspend: (companyId: string) => apiJson('/api/tenant/suspend-company', { companyId }),
   updateModules: (companyId: string, modules: string[], plan?: string) =>
     apiJson('/api/tenant/update-company-modules', { companyId, modules, plan }),

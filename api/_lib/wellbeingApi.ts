@@ -14,7 +14,7 @@
  * Server-only collections (closed to browsers by firestore.rules): wbConsent, wbSessions, wbDaily, wbRoleProfiles, wbSettings, wbAudit.
  */
 import { randomBytes } from 'node:crypto';
-import { authErrorResponse, requireActiveTenant, type AuthContext } from './authContext.js';
+import { authErrorResponse, requireActiveTenant, type AuthContext, featureGate } from './authContext.js';
 import { hasAnyPerm } from '../../shared/permissions.js';
 import { istToday } from '../../shared/leaveEngine.js';
 import {
@@ -381,6 +381,8 @@ async function settingsSave(w: Who, body: any): Promise<Result> {
 
 export async function routeWellbeing(r: WellbeingRequest): Promise<Result> {
   try {
+    const gated = await featureGate(r.headers, 'wellbeing');
+    if (gated) return gated;
     const w = await whoIs(r.headers);
     const get = r.method === 'GET';
     const post = r.method === 'POST';

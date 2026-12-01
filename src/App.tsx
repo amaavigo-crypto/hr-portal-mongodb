@@ -24,6 +24,7 @@ import type { WidgetTarget } from '../shared/dashboard';
 import { hasAnyPerm } from '../shared/permissions';
 import { AuthScreen } from './components/AuthScreen';
 import { PendingApprovalView } from './components/PendingApprovalView';
+import { ServiceEndedView } from './components/billing/ServiceEndedView';
 import { onSession, reloadSession, signOutUser, type SessionState } from './services/authService';
 import { CreatorDashboard } from './components/CreatorDashboard';
 import { ReviewerDashboard } from './components/ReviewerDashboard';
@@ -47,6 +48,7 @@ import { HiringOnboarding } from './components/hiring/shell/HiringOnboarding';
 import { FLOW_MANAGE_PERMS, isHiringModule, type HiringAccess } from './components/hiring/shell/hiringNav';
 import { lazyPage } from './utils/lazyPage';
 import { hasModulePermission, normalizeAuthorizedModules } from './utils/authorization';
+import { planAllows } from './utils/planAccess';
 import { DocumentSuggestion } from './types';
 import { LandingPage } from './components/LandingPage';
 import { isMarketingPath } from './landing/routes';
@@ -149,6 +151,8 @@ export default function App() {
       }
       return;
     }
+
+    if (!planAllows(currentUser?.planFeatures, module)) return;
 
     setHrAgentModule(module);
     try {
@@ -585,6 +589,19 @@ export default function App() {
             if (next.kind === 'ready') applySessionUser(next.user);
           }}
         />
+      ) : session.kind === 'ended' ? (
+        <ServiceEndedView
+          company={session.company}
+          email={session.email}
+          isCompanyAdmin={session.isCompanyAdmin}
+          ended={session.ended}
+          onLogout={handleLogout}
+          onCheckAgain={async () => {
+            const next = await reloadSession();
+            setSession(next);
+            if (next.kind === 'ready') applySessionUser(next.user);
+          }}
+        />
       ) : session.kind === 'error' ? (
         <div className="h-screen flex flex-col items-center justify-center gap-4 bg-[#F8FAFC] px-6 text-center">
           <p className="max-w-md text-sm font-bold text-slate-700">{session.message}</p>
@@ -613,7 +630,7 @@ export default function App() {
         >
           {hrAgentModule === 'home' && (
             <div className="flex-1 min-w-0 overflow-y-auto">
-              <HomePage fallbackName={currentUser.name} onOpen={openDashboardTarget} isAdmin={!!currentUser.isCompanyAdmin} />
+              <HomePage fallbackName={currentUser.name} onOpen={openDashboardTarget} isAdmin={!!currentUser.isCompanyAdmin} features={currentUser.planFeatures} />
             </div>
           )}
 
@@ -625,7 +642,7 @@ export default function App() {
             </div>
           )}
 
-          {hrAgentModule === 'policies' && (
+          {hrAgentModule === 'policies' && planAllows(currentUser?.planFeatures, hrAgentModule) && (
             <div className="flex-1 min-w-0 overflow-y-auto">
               <div className="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
                 <div className="mb-5 inline-flex rounded-xl border border-slate-200 bg-white p-1 text-xs font-bold">
@@ -646,19 +663,19 @@ export default function App() {
             </div>
           )}
 
-          {hrAgentModule === 'leave-management' && currentUser && (
+          {hrAgentModule === 'leave-management' && planAllows(currentUser?.planFeatures, hrAgentModule) && currentUser && (
             <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
               <LeaveModule currentUser={currentUser} />
             </div>
           )}
 
-          {hrAgentModule === 'payroll' && currentUser && (
+          {hrAgentModule === 'payroll' && planAllows(currentUser?.planFeatures, hrAgentModule) && currentUser && (
             <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
               <PayrollModule currentUser={currentUser} />
             </div>
           )}
 
-          {hrAgentModule === 'people' && currentUser && (
+          {hrAgentModule === 'people' && planAllows(currentUser?.planFeatures, hrAgentModule) && currentUser && (
             <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
               <PeopleModule currentUser={currentUser} />
             </div>
@@ -675,7 +692,7 @@ export default function App() {
           )}
 
           {/* Selected Module: Document Version Control (Default) */}
-          {hrAgentModule === 'document-version-control' && (() => {
+          {hrAgentModule === 'document-version-control' && planAllows(currentUser?.planFeatures, hrAgentModule) && (() => {
             const canSwitchDocView = !!currentUser.isCompanyAdmin && currentUser.role === UserRole.CREATOR;
             const approverScreen = currentUser.role !== UserRole.CREATOR || (canSwitchDocView && docView === 'approver');
             const chooseDocView = (v: 'creator' | 'approver') => {
@@ -823,7 +840,7 @@ export default function App() {
           })()}
 
           {/* Hiring: one section for jobs, candidates, onboarding and automation */}
-          {isHiringModule(hrAgentModule) && currentUser && (() => {
+          {isHiringModule(hrAgentModule) && planAllows(currentUser?.planFeatures, hrAgentModule) && currentUser && (() => {
             const access: HiringAccess = {
               talent: hasModulePermission(currentUser, 'talent-acquisition'),
               canRequest: hasAnyPerm(currentUser.perms, ['req.create']),
@@ -858,25 +875,25 @@ export default function App() {
             );
           })()}
 
-          {hrAgentModule === 'performance' && currentUser && (
+          {hrAgentModule === 'performance' && planAllows(currentUser?.planFeatures, hrAgentModule) && currentUser && (
             <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
               <PerformanceModule currentUser={currentUser} users={allUsers} />
             </div>
           )}
 
-          {hrAgentModule === 'tasks' && currentUser && (
+          {hrAgentModule === 'tasks' && planAllows(currentUser?.planFeatures, hrAgentModule) && currentUser && (
             <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
               <TasksModule currentUser={currentUser} users={allUsers} />
             </div>
           )}
 
-          {hrAgentModule === 'wellbeing' && currentUser && (
+          {hrAgentModule === 'wellbeing' && planAllows(currentUser?.planFeatures, hrAgentModule) && currentUser && (
             <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
               <WellbeingModule currentUser={currentUser} />
             </div>
           )}
 
-          {hrAgentModule === 'hrbp' && currentUser && (
+          {hrAgentModule === 'hrbp' && planAllows(currentUser?.planFeatures, hrAgentModule) && currentUser && (
             <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
               <HrbpModule currentUser={currentUser} users={allUsers} />
             </div>
