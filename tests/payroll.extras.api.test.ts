@@ -193,13 +193,15 @@ assert.equal((await call(EMP, 'GET', 'tax-declaration', {}, { uid: 'u_other' }))
 const none = await ok(EMP, 'GET', 'tax-declaration');
 assert.equal(none.status, 'NONE');
 assert.equal(none.declaration.regime, 'NEW');
-await ok(EMP, 'POST', 'save-tax-declaration', { declaration: { regime: 'OLD', sec80C: 100000, prevIncome: 300000 } });
+// The projection depends on today's month (months left until March), so this figure is chosen to work in all twelve:
+// high enough that the old regime still owes tax in March, low enough that the new regime stays nil in April.
+await ok(EMP, 'POST', 'save-tax-declaration', { declaration: { regime: 'OLD', sec80C: 100000, prevIncome: 525000 } });
 assert.equal((await ok(EMP, 'GET', 'tax-declaration')).declaration.sec80C, 100000);
 assert.equal((await call(EMP, 'POST', 'save-tax-declaration', { uid: 'u_other', declaration: { regime: 'OLD' } })).status, 403, 'cannot declare for a colleague');
 assert.equal((await ok(PV, 'GET', 'tax-declarations')).rows.find((r: any) => r.uid === 'u_emp').status, 'SUBMITTED');
 await ok(PM, 'POST', 'verify-declaration', { uid: 'u_emp' });
 assert.equal((await call(EMP, 'POST', 'save-tax-declaration', { declaration: { regime: 'NEW' } })).status, 409, 'verified declarations are locked for the employee');
-await ok(PM, 'POST', 'save-tax-declaration', { uid: 'u_emp', declaration: { regime: 'OLD', sec80C: 100000, prevIncome: 300000 } });
+await ok(PM, 'POST', 'save-tax-declaration', { uid: 'u_emp', declaration: { regime: 'OLD', sec80C: 100000, prevIncome: 525000 } });
 
 const prev = await ok(EMP, 'GET', 'tax-preview');
 assert.equal(prev.available, true);
