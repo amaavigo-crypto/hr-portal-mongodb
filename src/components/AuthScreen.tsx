@@ -58,15 +58,21 @@ export const AuthScreen: React.FC = () => {
 
   return (
     <div className="flex min-h-screen w-full flex-col bg-[#F8FAFC] lg:h-screen lg:flex-row lg:overflow-hidden">
-      <div className="relative flex w-full flex-col items-center overflow-y-auto px-4 py-8 sm:px-8 lg:h-full lg:w-[58%] xl:w-[60%]">
-        <div className="pointer-events-none absolute left-1/2 top-1/4 h-96 w-96 -translate-x-1/2 rounded-full bg-[#6050D0]/5 blur-3xl" />
+      <div className={`relative flex w-full flex-1 flex-col items-center overflow-y-auto px-4 sm:px-8 lg:h-full lg:flex-none lg:w-[58%] xl:w-[60%] ${mode === 'signup' ? 'py-2' : 'py-8'}`}>
+        {/* The background glow is clipped to the screen, so it never adds a scrollbar of its own. */}
+        <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
+          <div className="absolute left-1/2 top-1/4 h-96 w-96 -translate-x-1/2 rounded-full bg-[#6050D0]/5 blur-3xl" />
+        </div>
 
-        <div className="relative z-10 my-auto w-full max-w-[460px]">
-          <div className="mb-5 text-center">
-            <h1 className="text-2xl font-black tracking-tight text-slate-900">HR AI Agent</h1>
-            <p className="mx-auto mt-1 max-w-sm text-xs text-slate-500">
-              Workforce automation, talent acquisition &amp; policy governance for your company.
-            </p>
+        {/* Registration is wider, with a shorter header, so each step fits on the screen. */}
+        <div className={`relative z-10 my-auto w-full ${mode === 'signup' ? 'max-w-[620px]' : 'max-w-[460px]'}`}>
+          <div className={`text-center ${mode === 'signup' ? 'mb-2' : 'mb-5'}`}>
+            <h1 className={`font-black tracking-tight text-slate-900 ${mode === 'signup' ? 'text-lg' : 'text-2xl'}`}>HR AI Agent</h1>
+            {mode !== 'signup' && (
+              <p className="mx-auto mt-1 max-w-sm text-xs text-slate-500">
+                Workforce automation, talent acquisition &amp; policy governance for your company.
+              </p>
+            )}
           </div>
 
           {mode === 'signup' ? <RegisterCompany onBackToSignIn={() => switchMode('signin')} /> : (

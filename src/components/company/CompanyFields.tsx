@@ -91,17 +91,19 @@ export const PhoneField: React.FC<{ label: string; required?: boolean; value: Ph
   );
 };
 
-export const AddressFields: React.FC<{ value: Address; onChange: (a: Address) => void; problems: Problems; prefix: string; disabled?: boolean }> = ({ value, onChange, problems, prefix, disabled }) => {
+/** `bare` leaves out the wrapper, so the fields can share a two-column grid with other fields. */
+export const AddressFields: React.FC<{ value: Address; onChange: (a: Address) => void; problems: Problems; prefix: string; disabled?: boolean; bare?: boolean }> = ({ value, onChange, problems, prefix, disabled, bare }) => {
   const options = useMemo(countryOptions, []);
   const e = (k: string) => problems[`${prefix}.${k}`];
   const set = (patch: Partial<Address>) => onChange({ ...value, ...patch });
   const india = value.country === 'IN';
-  return (
+  const fields = (
     <>
-      <Labelled label="Address" required error={e('address')}>
-        {(id) => <input id={id} className={box(!!e('address'))} disabled={disabled} autoComplete="street-address" placeholder="Building, street, area" value={value.address} onChange={(x) => set({ address: x.target.value })} />}
-      </Labelled>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <div className={bare ? 'min-w-0' : 'sm:col-span-2'}>
+        <Labelled label="Address" required error={e('address')}>
+          {(id) => <input id={id} className={box(!!e('address'))} disabled={disabled} autoComplete="street-address" placeholder="Building, street, area" value={value.address} onChange={(x) => set({ address: x.target.value })} />}
+        </Labelled>
+      </div>
         <Labelled label="City" required error={e('city')}>
           {(id) => <input id={id} className={box(!!e('city'))} disabled={disabled} autoComplete="address-level2" value={value.city} onChange={(x) => set({ city: x.target.value })} />}
         </Labelled>
@@ -117,9 +119,9 @@ export const AddressFields: React.FC<{ value: Address; onChange: (a: Address) =>
         <Labelled label="Pincode" required error={e('pincode')}>
           {(id) => <input id={id} className={box(!!e('pincode'))} disabled={disabled} inputMode={india ? 'numeric' : 'text'} autoComplete="postal-code" value={value.pincode} onChange={(x) => set({ pincode: x.target.value.slice(0, 12) })} />}
         </Labelled>
-      </div>
     </>
   );
+  return bare ? fields : <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">{fields}</div>;
 };
 
 let counter = 0;
@@ -133,7 +135,7 @@ export const BranchCard: React.FC<{
 }> = ({ index, value, onChange, onRemove, problems, disabled, footer }) => {
   const e = (k: string) => problems[`branches.${index}.${k}`];
   return (
-    <fieldset className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50/60 p-3">
+    <fieldset className="space-y-2 rounded-2xl border border-slate-200 bg-slate-50/60 p-3">
       <div className="flex items-center justify-between">
         <legend className="float-left text-sm font-black text-slate-900">Branch {index + 1}</legend>
         {!disabled && (
@@ -143,14 +145,16 @@ export const BranchCard: React.FC<{
           </button>
         )}
       </div>
+      <div className="grid grid-cols-1 gap-x-3 gap-y-2 sm:grid-cols-2">
       <Labelled label="Branch name" required error={e('name')}>
         {(id) => <input id={id} data-branch-name className={box(!!e('name'))} disabled={disabled} placeholder="For example, Navi Mumbai" value={value.name} onChange={(x) => onChange({ ...value, name: x.target.value })} />}
       </Labelled>
-      <AddressFields value={value} prefix={`branches.${index}`} problems={problems} disabled={disabled} onChange={(a) => onChange({ ...value, ...a })} />
+      <AddressFields bare value={value} prefix={`branches.${index}`} problems={problems} disabled={disabled} onChange={(a) => onChange({ ...value, ...a })} />
       <PhoneField label="Branch contact number" disabled={disabled} error={e('phone')} value={value.phone || { country: value.country, number: '' }} onChange={(phone) => onChange({ ...value, phone })} />
       <Labelled label="Branch email" error={e('email')}>
         {(id) => <input id={id} type="email" className={box(!!e('email'))} disabled={disabled} value={value.email || ''} onChange={(x) => onChange({ ...value, email: x.target.value })} />}
       </Labelled>
+      </div>
       {footer}
     </fieldset>
   );

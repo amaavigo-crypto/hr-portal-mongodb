@@ -16,12 +16,12 @@ export interface PlanChoice { planId: string; cycle: CycleKey | ''; seats: strin
 /** The cycle to keep when the plan changes. */
 export const cycleForPlan = (p: PublicPlan, wanted: string): CycleKey => (p.cycles.find((c) => c.key === wanted) || p.cycles[0]).key;
 
-export const PlanPicker: React.FC<{ plans: PublicPlan[]; value: PlanChoice; onChange: (v: PlanChoice) => void; problems?: Record<string, string>; lockCycle?: boolean }> = ({ plans, value, onChange, problems = {}, lockCycle }) => {
+export const PlanPicker: React.FC<{ plans: PublicPlan[]; value: PlanChoice; onChange: (v: PlanChoice) => void; problems?: Record<string, string>; lockCycle?: boolean; sideBySide?: boolean }> = ({ plans, value, onChange, problems = {}, lockCycle, sideBySide }) => {
   const chosen = plans.find((p) => p.id === value.planId);
   const seats = Math.floor(Number(value.seats)) || 0;
   return (
     <div className="space-y-3">
-      <div role="radiogroup" aria-label="Plans" className="space-y-2">
+      <div role="radiogroup" aria-label="Plans" className={sideBySide ? 'grid grid-cols-1 items-start gap-2 sm:grid-cols-2' : 'space-y-2'}>
         {plans.map((p) => {
           const on = p.id === value.planId;
           return (

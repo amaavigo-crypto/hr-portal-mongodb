@@ -45,6 +45,8 @@ export const RegisterCompany: React.FC<{ onBackToSignIn: () => void }> = ({ onBa
   const [plans, setPlans] = useState<PublicPlan[]>([]);
   const [choice, setChoice] = useState<PlanChoice>({ planId: '', cycle: '', seats: '' });
   const [step, setStep] = useState<StepKey>('account');
+  // One branch is shown at a time, so the step stays short.
+  const [openBranch, setOpenBranch] = useState('');
   const [problems, setProblems] = useState<Problems>({});
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -81,6 +83,8 @@ export const RegisterCompany: React.FC<{ onBackToSignIn: () => void }> = ({ onBa
   const show = (next: StepKey, found: Problems = {}) => {
     setStep(next);
     setProblems(found);
+    const badBranch = Object.keys(found).map((k) => /^branches\.(\d+)\./.exec(k)?.[1]).find(Boolean);
+    if (badBranch && branches[Number(badBranch)]) setOpenBranch(branches[Number(badBranch)].id);
     setError('');
     requestAnimationFrame(() => {
       const bad = top.current?.querySelector('[role="alert"]');
@@ -118,15 +122,17 @@ export const RegisterCompany: React.FC<{ onBackToSignIn: () => void }> = ({ onBa
   const iconBox = (bad?: string) => `${box(!!bad)} pl-10`;
 
   return (
-    <form ref={top} onSubmit={submit} noValidate className="space-y-3 rounded-2xl border border-slate-200/90 bg-white p-5 shadow-lg shadow-slate-200/50">
+    <form ref={top} onSubmit={submit} noValidate className="space-y-2.5 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-lg shadow-slate-200/50 [&_fieldset]:p-2.5 [&_input]:py-2 [&_[aria-haspopup=listbox]]:py-2">
       <div>
-        <p className="text-[11px] font-bold text-[#6050D0]" aria-live="polite">Step {index + 1} of {steps.length}</p>
+        <div className="flex items-center justify-between gap-2 text-[11px]">
+          <p className="font-bold text-[#6050D0]" aria-live="polite">Step {index + 1} of {steps.length}</p>
+          <p className="text-slate-400"><span className="text-rose-600">*</span> Required</p>
+        </div>
         <div className="my-1.5 flex gap-1" aria-hidden>
           {steps.map((s, i) => <span key={s} className={`h-1 flex-1 rounded-full ${i <= index ? 'bg-[#6050D0]' : 'bg-slate-200'}`} />)}
         </div>
         <h2 className="text-base font-black text-slate-900">{TITLES[step][0]}</h2>
-        <p className="text-xs text-slate-500">{TITLES[step][1]}</p>
-        <p className="mt-1 text-[11px] text-slate-400"><span className="text-rose-600">*</span> Required</p>
+        {!(step === 'branches' && branches.length > 0) && <p className="text-xs text-slate-500">{TITLES[step][1]}</p>}
       </div>
 
       {error && (
@@ -136,7 +142,7 @@ export const RegisterCompany: React.FC<{ onBackToSignIn: () => void }> = ({ onBa
       )}
 
       {step === 'account' && (
-        <>
+        <div className="grid grid-cols-1 gap-x-3 gap-y-2.5 sm:grid-cols-2">
           <Labelled label="Company name" required error={problems.companyName}>
             {(id) => <WithIcon icon={<Building2 className="h-4 w-4" />}><input id={id} className={iconBox(problems.companyName)} value={companyName} onChange={(e) => setCompanyName(e.target.value)} autoComplete="organization" /></WithIcon>}
           </Labelled>
@@ -156,8 +162,10 @@ export const RegisterCompany: React.FC<{ onBackToSignIn: () => void }> = ({ onBa
               </WithIcon>
             )}
           </Labelled>
-          <PhoneField label="Mobile number" required value={mobile} onChange={setMobile} error={problems.mobile} />
-        </>
+          <div className="sm:col-span-2">
+            <PhoneField label="Mobile number" required value={mobile} onChange={setMobile} error={problems.mobile} />
+          </div>
+        </div>
       )}
 
       {step === 'office' && (
@@ -171,26 +179,41 @@ export const RegisterCompany: React.FC<{ onBackToSignIn: () => void }> = ({ onBa
 
       {step === 'branches' && (
         <>
-          {branches.map((b, i) => (
+          {!branches.length && <p className="rounded-xl border border-dashed border-slate-300 p-4 text-center text-sm text-slate-500">No branches added. That is fine if you only have a head office.</p>}
+          {/* Branches sit side by side as tabs, so adding more does not make the step taller. */}
+          <div className="flex flex-wrap gap-2">
+            {branches.map((b, i) => (
+              <button key={b.id} type="button" aria-pressed={b.id === openBranch} onClick={() => setOpenBranch(b.id)}
+                className={`max-w-[12rem] truncate rounded-lg border px-3 py-1.5 text-xs font-bold ${b.id === openBranch ? 'border-[#6050D0] bg-[#6050D0] text-white' : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'}`}>
+                Branch {i + 1}{b.name ? ` · ${b.name}` : ''}
+              </button>
+            ))}
+            <button type="button" disabled={branches.length >= MAX_BRANCHES}
+              onClick={() => { const added = blankBranch(headOffice.country); setBranches((all) => [...all, added]); setOpenBranch(added.id); }}
+              className={`flex items-center justify-center gap-2 border-dashed border-[#6050D0]/50 font-bold text-[#6050D0] hover:bg-[#6050D0]/5 disabled:opacity-50 ${branches.length ? 'rounded-lg border px-3 py-1.5 text-xs' : 'w-full rounded-xl border-2 py-2.5 text-sm'}`}>
+              <Plus className="h-4 w-4" /> Add branch
+            </button>
+          </div>
+          {branches.map((b, i) => b.id === openBranch && (
             <div key={b.id} onBlur={(e) => {
               // Tidy the branch name's capitals when the person leaves the name box.
               if ((e.target as HTMLInputElement).dataset.branchName !== undefined) setBranches((all) => all.map((x) => (x.id === b.id ? { ...x, name: branchNameCase(x.name) } : x)));
             }}>
               <BranchCard index={i} value={b} problems={problems}
                 onChange={(next) => setBranches((all) => all.map((x) => (x.id === b.id ? next : x)))}
-                onRemove={() => { setBranches((all) => all.filter((x) => x.id !== b.id)); setProblems({}); }} />
+                onRemove={() => {
+                  const rest = branches.filter((x) => x.id !== b.id);
+                  setBranches(rest);
+                  setOpenBranch(rest[Math.min(i, rest.length - 1)]?.id || '');
+                  setProblems({});
+                }} />
             </div>
           ))}
-          {!branches.length && <p className="rounded-xl border border-dashed border-slate-300 p-4 text-center text-sm text-slate-500">No branches added. That is fine if you only have a head office.</p>}
           {problems.branches && <p role="alert" className="text-xs font-medium text-rose-600">{problems.branches}</p>}
-          <button type="button" disabled={branches.length >= MAX_BRANCHES} onClick={() => setBranches((all) => [...all, blankBranch(headOffice.country)])}
-            className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-[#6050D0]/50 py-2.5 text-sm font-bold text-[#6050D0] hover:bg-[#6050D0]/5 disabled:opacity-50">
-            <Plus className="h-4 w-4" /> Add branch
-          </button>
         </>
       )}
 
-      {step === 'plan' && <PlanPicker plans={plans} value={choice} onChange={setChoice} problems={problems} />}
+      {step === 'plan' && <PlanPicker sideBySide plans={plans} value={choice} onChange={setChoice} problems={problems} />}
 
       {last && (
         <button type="submit" disabled={busy} className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#6050D0] py-2.5 text-sm font-bold text-white transition hover:bg-[#5243BE] disabled:opacity-60">
