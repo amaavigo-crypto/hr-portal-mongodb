@@ -22,7 +22,7 @@ import { useModules, type IconType } from './data';
 import { useT } from './content';
 import type { ModuleKey } from './routes';
 
-const HUES = ['#fa7014', '#2f9e77', '#d4a017', '#3b82c4', '#d4577c', '#1f9aa3', '#64748b'];
+const HUES = ['#6d4cf0', '#2f9e77', '#d4a017', '#3b82c4', '#d4577c', '#1f9aa3', '#64748b'];
 
 export const Avatar: React.FC<{ name: string; size?: number; i?: number }> = ({ name, size = 28, i = 0 }) => {
   const initials = name
