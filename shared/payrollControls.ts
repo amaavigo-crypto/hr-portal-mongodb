@@ -223,6 +223,7 @@ export function applyBankRows(instr: Instruction[], rows: BankRow[], now: string
     const key = r.empId.trim().toLowerCase();
     if (!byEmp.has(key)) { if (unknown.length < 50) unknown.push(r.empId); continue; }
     if (!r.status) continue; // pending or unreadable: leave as it is
+    if (r.status === 'PAID' && !r.ref.trim()) { if (skipped.length < 50) skipped.push(`${r.empId}: bank reference required`); continue; }
     const t = next.find((i) => i.uid === byEmp.get(key)!.uid)!;
     if (!['SUBMITTED', 'FAILED', 'RETURNED', 'PAID'].includes(t.status)) { if (skipped.length < 50) skipped.push(`${t.name}: not submitted yet`); continue; }
     if (t.status === r.status && (!r.ref || r.ref === t.ref)) continue;
