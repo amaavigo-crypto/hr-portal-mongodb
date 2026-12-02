@@ -148,6 +148,13 @@ const sub = await ok(REL, 'POST', 'payment-submit', { month: M1, ref: 'BATCH-1' 
 assert.equal(sub.payment.summary.by.SUBMITTED.count, 1);
 const exp = await ok(PV, 'GET', 'payment-export', {}, { month: M1 });
 assert.equal(exp.rows.length, 1);
+assert.equal(exp.rows[0][3], '123456789012', 'export uses bank details recorded at retry');
+assert.ok(!JSON.stringify(sub.payment).includes('123456789012'), 'payment view never exposes the full account snapshot');
+await ok(PM, 'POST', 'save-structure', { uid: 'u_emp', amounts: (await ok(PM, 'GET', 'structure', {}, { uid: 'u_emp' })).structure.amounts, annualCtc: 600000, state: 'Maharashtra', pan: 'ABCDE1234F', bankName: 'ICICI', bankAccount: '999999999012', ifsc: 'ICIC0000001' });
+const frozenExport = await ok(PV, 'GET', 'payment-export', {}, { month: M1 });
+assert.equal(frozenExport.rows[0][3], '123456789012', 'salary account edits cannot redirect an already prepared batch');
+const missingRef = await ok(REL, 'POST', 'payment-import', { month: M1, csv: `Employee ID,Status,Reference\n${made.payment.instructions.find((i: any) => i.uid === 'u_emp').empId},PAID,\n` });
+assert.equal(missingRef.updated, 0, 'bank import cannot mark paid without a reference');
 
 // the bank answers: one fails, so it cannot be closed
 const emp1 = made.payment.instructions.find((i: any) => i.uid === 'u_emp');
