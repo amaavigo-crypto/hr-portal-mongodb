@@ -9,7 +9,7 @@
   --color-indigo-500: #4C3EB0; --color-indigo-600: #3d434d; --color-indigo-700: #2f343c; --color-indigo-800: #23272e; --color-indigo-900: #16181d;
 }
 
-/* One orange for main actions, current selections and links. */
+/* One purple for main actions, current selections and links. */
 .hx [class~="bg-[#4f46e5]"], .hx [class~="bg-[#6d4cf0]"], .hx [class~="bg-[#6050D0]"], .hx [class~="bg-[#6050D0]"] { background-color: #4C3EB0; }
 .hx [class~="hover:bg-[#4338ca]"]:hover, .hx [class~="hover:bg-[#5b3ad6]"]:hover, .hx [class~="hover:bg-[#5243BE]"]:hover { background-color: #3F3393; }
 .hx [class~="text-[#4f46e5]"], .hx [class~="text-[#6d4cf0]"], .hx [class~="text-[#6050D0]"], .hx [class~="text-[#6050D0]"] { color: #3F3393; }

@@ -733,7 +733,7 @@ export const ReviewerDashboard: React.FC<ReviewerDashboardProps> = ({
                                   const pendingVer = docVers.find((v) => v.status === VersionStatus.IN_REVIEW);
                                   if (pendingVer) onOpenReviewModal(pendingVer);
                                 }}
-                                className="inline-flex items-center space-x-1 text-xs font-semibold text-white bg-[#6050D0] hover:bg-[#e0620f] px-3 py-1.5 rounded-lg transition-colors shadow-xs cursor-pointer"
+                                className="inline-flex items-center space-x-1 text-xs font-semibold text-white bg-[#6050D0] hover:bg-[#5243BE] px-3 py-1.5 rounded-lg transition-colors shadow-xs cursor-pointer"
                               >
                                 <ShieldCheck className="w-3.5 h-3.5" />
                                 <span>Review v{docVers.find((v) => v.status === VersionStatus.IN_REVIEW)?.versionNumber || ''}</span>

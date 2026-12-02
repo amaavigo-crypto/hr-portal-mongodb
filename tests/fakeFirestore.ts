@@ -26,7 +26,14 @@ class DocRef {
   async update(data: Doc) {
     rejectUndefined(data);
     if (!this.store.has(this.id)) throw new Error('NOT_FOUND');
-    this.store.set(this.id, { ...this.store.get(this.id)!, ...structuredClone(data) });
+    // As in the real adapter, a key such as 'docs.bank' changes that one entry inside the map.
+    const next: any = structuredClone(this.store.get(this.id)!);
+    for (const [key, value] of Object.entries(structuredClone(data))) {
+      const path = key.split('.');
+      const last = path.pop()!;
+      path.reduce((o: any, k) => (o[k] = o[k] && typeof o[k] === 'object' ? o[k] : {}), next)[last] = value;
+    }
+    this.store.set(this.id, next);
   }
   async delete() { this.store.delete(this.id); }
 }
@@ -75,7 +82,8 @@ class InMemoryFirestore {
       const writes: (() => Promise<void>)[] = [];
       const reads: [DocRef, string][] = [];
       const tx = {
-        get: async (r: DocRef) => { const snap = await r.get(); reads.push([r, r.raw()]); await Promise.resolve(); return snap; },
+        // The version is noted in the same tick the record is read, so a save landing in between is seen as a conflict.
+        get: async (r: DocRef) => { reads.push([r, r.raw()]); const snap = await r.get(); await Promise.resolve(); return snap; },
         set: (r: DocRef, d: Doc, o?: any) => { writes.push(() => r.set(d, o)); },
         update: (r: DocRef, d: Doc) => { writes.push(() => r.update(d)); },
       };

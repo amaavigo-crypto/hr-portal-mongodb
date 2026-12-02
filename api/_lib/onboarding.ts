@@ -26,7 +26,8 @@ import { FieldValue } from './fieldValue.js';
 import { adminDb } from './firebaseAdmin.js';
 import { dispatchLiveEmail } from './serverEmail.js';
 import { getApplicationRecord } from './serverSheets.js';
-import { authErrorResponse, requirePermission, featureGate } from './authContext.js';
+import { authErrorResponse, requirePermission, requireActiveTenant, featureGate } from './authContext.js';
+import { accessBlocker, documentsVerified, ensureAccount, grantAccess, revokeAccess, saveJoinDate, type AccountPatch } from './onboardingAccount.js';
 import { startChecklistForEmail } from './lifecycleApi.js';
 import { getCompanyName, getSettings, defaultPrefix, cleanPrefix, usesLegacySource } from './recruitmentData.js';
 import { toNameCase } from '../../shared/nameCase.js';
@@ -339,6 +340,12 @@ function listView(rec: any) {
   };
 }
 
+/** For other modules: switches off the account this onboarding created (for example when the offer is withdrawn). */
+export async function revokeOnboardingAccount(cid: string, onboardingId: string, by: string): Promise<void> {
+  const rec: any = await getRec(cid, onboardingId);
+  if (rec) await saveAccount(rec.id, await revokeAccess(cid, rec), by);
+}
+
 /** Loads an onboarding record, but only if it belongs to the given company. */
 async function getRec(cid: string, id: string) {
   if (!id) return null;
@@ -351,6 +358,50 @@ async function saveRec(id: string, patch: Record<string, any>, ev?: any) {
   const upd: Record<string, any> = { ...patch, updatedAt: new Date().toISOString() };
   if (ev) upd.events = FieldValue.arrayUnion(ev);
   await col('onboardings').doc(id).set(upd, { merge: true });
+}
+
+// ------------------------------------------------------------------ the joiner's account
+
+/** Saves what happened to the account, with a history line HR can read. */
+async function saveAccount(id: string, patch: AccountPatch, by = 'System') {
+  if (!Object.keys(patch).length) return;
+  const what = patch.inviteSentAt ? 'Account switched on and the sign-in invitation emailed.'
+    : patch.accountState === 'ACTIVE' && patch.accountOrigin !== 'LINKED' ? 'Account switched on.'
+    : patch.accountState === 'DISABLED' && patch.accountOrigin !== 'LINKED' ? 'Account switched off.'
+    : patch.accountOrigin === 'LINKED' ? 'Linked to the existing account with this email.'
+    : patch.accountOrigin === 'CREATED' ? 'Account created. Sign-in stays blocked until the documents are verified.'
+    : '';
+  const line = [what, patch.accountNote].filter(Boolean).join(' ');
+  await saveRec(id, patch, line ? event(line, by) : undefined);
+}
+
+/** HR's button: for onboardings that have no account yet, and to send the invitation again once verified. */
+async function accountAction(cid: string, body: any, origin?: string): Promise<Result> {
+  const rec: any = await getRec(cid, s(body.onboardingId));
+  if (!rec) return fail(404, 'Onboarding not found.');
+  if (['PRIOR_EMPLOYEE_REVIEW', 'HR_STOPPED', 'REJECTED'].includes(rec.status)) return fail(409, 'An account cannot be set up at this stage of onboarding.');
+  const blocker = await accessBlocker(cid, rec);
+  if (blocker) return fail(409, blocker);
+  const patch = documentsVerified(rec.status) ? await grantAccess(cid, rec, origin) : await ensureAccount(cid, rec);
+  await saveAccount(rec.id, patch, s(body.hrName) || 'HR');
+  const now = { ...rec, ...patch };
+  if (!now.employeeUid) return fail(409, now.accountNote || 'The account could not be created.');
+  return ok({ accountState: now.accountState, accountNote: now.accountNote || '', invited: !!patch.inviteSentAt });
+}
+
+/** One employee's onboarding files, shown on their profile. Read straight from the onboarding record, so there is only one copy. */
+async function employeeDocs(cid: string, uid: string): Promise<Result> {
+  const mine = (await companyDocs('onboardings', cid)).map((d) => ({ id: d.id, ...(d.data() as any) })).filter((r: any) => r.employeeUid === uid);
+  mine.sort((a: any, b: any) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  return ok({
+    items: mine.map((r: any) => ({
+      onboardingId: r.id, employeeId: r.employeeId, status: r.status,
+      documents: ONBOARDING_DOCUMENTS.map((d) => ({
+        key: d.key, label: d.label, required: d.required,
+        uploaded: r.docs?.[d.key] ? { fileName: r.docs[d.key].fileName, uploadedAt: r.docs[d.key].uploadedAt } : null,
+      })),
+    })),
+  });
 }
 
 // ------------------------------------------------------------------ HR actions
@@ -417,6 +468,7 @@ export async function startOnboarding(cid: string, body: any, origin?: string): 
     return ok({ onboardingId: id, employeeId, status: 'PRIOR_EMPLOYEE_REVIEW', priorMatches: matches });
   }
 
+  await saveAccount(id, await ensureAccount(cid, rec));
   const sent = await sendDocsRequest(rec, origin);
   await saveRec(id, {}, event(sent ? 'Document request emailed to the candidate.' : 'Document request email could not be sent (check SMTP settings).'));
   return ok({ onboardingId: id, employeeId, status: 'DOCS_REQUESTED', emailSent: sent });
@@ -433,6 +485,7 @@ async function decidePrior(cid: string, body: any, origin?: string): Promise<Res
   }
   if (s(body.decision) !== 'PROCEED') return fail(400, 'decision must be PROCEED or STOP.');
   await saveRec(rec.id, { status: 'DOCS_REQUESTED' }, event('HR approved moving forward despite a previous record.', by));
+  await saveAccount(rec.id, await ensureAccount(cid, rec), by);
   const sent = await sendDocsRequest(rec, origin);
   await saveRec(rec.id, {}, event(sent ? 'Document request emailed to the candidate.' : 'Document request email could not be sent.'));
   return ok({ status: 'DOCS_REQUESTED', emailSent: sent });
@@ -447,7 +500,7 @@ async function resendDocs(cid: string, body: any, origin?: string): Promise<Resu
   return ok({ emailSent: sent });
 }
 
-async function reviewDocs(cid: string, body: any): Promise<Result> {
+async function reviewDocs(cid: string, body: any, origin?: string): Promise<Result> {
   const rec: any = await getRec(cid, s(body.onboardingId));
   if (!rec) return fail(404, 'Onboarding not found.');
   if (rec.status !== 'DOCS_SUBMITTED') return fail(409, 'Documents have not been submitted yet.');
@@ -459,6 +512,7 @@ async function reviewDocs(cid: string, body: any): Promise<Result> {
     await col('candidateStatuses')
       .doc(statusDocId(cid, rec.applicationId))
       .set({ companyId: cid, status: 'REJECTED', updatedBy: by, updatedAt: new Date().toISOString() }, { merge: true });
+    await saveAccount(rec.id, await revokeAccess(cid, rec), by);
     return ok({ status: 'REJECTED' });
   }
   if (s(body.decision) !== 'VERIFY') return fail(400, 'decision must be VERIFY or REJECT.');
@@ -468,6 +522,7 @@ async function reviewDocs(cid: string, body: any): Promise<Result> {
     { status: 'ACCOUNTS_PENDING', verifiedAt: new Date().toISOString(), verifiedBy: by },
     event('Documents verified. Accounts checklist opened.', by)
   );
+  await saveAccount(rec.id, await grantAccess(cid, rec, origin), by);
   await mailHr(
     rec,
     `Action required: complete the accounts list for ${rec.name} (${rec.employeeId})`,
@@ -513,6 +568,7 @@ async function updateDate(cid: string, body: any): Promise<Result> {
   const d = s(body.onboardingDate);
   if (!isIsoDate(d)) return fail(400, 'A valid onboarding date is required.');
   await saveRec(rec.id, { onboardingDate: d }, event(`Onboarding date changed to ${d}.`, s(body.hrName) || 'HR'));
+  if (rec.employeeUid && rec.accountOrigin === 'CREATED') await saveJoinDate(cid, rec.employeeUid, d);
   return ok({});
 }
 
@@ -524,6 +580,11 @@ async function setCandidateStatus(cid: string, body: any): Promise<Result> {
   await col('candidateStatuses')
     .doc(statusDocId(cid, applicationId))
     .set({ companyId: cid, status, updatedBy: s(body.hrName) || 'HR', updatedAt: new Date().toISOString() }, { merge: true });
+  if (status === 'REJECTED') {
+    for (const d of await companyDocs('onboardings', cid)) {
+      if (d.get('applicationId') === applicationId) await saveAccount(d.id, await revokeAccess(cid, { id: d.id, ...(d.data() as any) }), s(body.hrName) || 'HR');
+    }
+  }
   return ok({ status });
 }
 
@@ -780,6 +841,26 @@ export async function routeOnboarding(r: OnboardingRequest): Promise<Result> {
 
     const gated = await featureGate(r.headers, 'hiring');
     if (gated) return gated;
+    // ---- onboarding files on an employee profile: the person themselves, or HR who manage onboarding
+    if ((action === 'employee-docs' || action === 'employee-doc-file') && r.method === 'GET') {
+      let who;
+      let target = '';
+      try {
+        who = await requireActiveTenant(r.headers);
+        target = s(r.query.uid) || who.uid;
+        if (target !== who.uid) await requirePermission(r.headers, 'onboarding.manage');
+      } catch (authErr) {
+        const known = authErrorResponse(authErr);
+        if (known) return { status: known.status, json: known.json } as Result;
+        throw authErr;
+      }
+      const company = s(who.companyId);
+      if (!company) return fail(403, 'Your account is not linked to a company.');
+      if (action === 'employee-docs') return await employeeDocs(company, target);
+      const rec: any = await getRec(company, s(r.query.id));
+      if (!rec || rec.employeeUid !== target) return fail(404, 'File not found.');
+      return await readFile(company, rec.id, s(r.query.key));
+    }
 
     // ---- HR only: verified Firebase identity + permission; everything is limited to the caller's company.
     let cid = '';
@@ -809,7 +890,8 @@ export async function routeOnboarding(r: OnboardingRequest): Promise<Result> {
       case 'start': return await startOnboarding(cid, body, r.origin);
       case 'decide-prior': return await decidePrior(cid, body, r.origin);
       case 'resend-docs': return await resendDocs(cid, body, r.origin);
-      case 'review-docs': return await reviewDocs(cid, body);
+      case 'review-docs': return await reviewDocs(cid, body, r.origin);
+      case 'account': return await accountAction(cid, body, r.origin);
       case 'save-accounts': return await saveAccounts(cid, body);
       case 'update-date': return await updateDate(cid, body);
       case 'set-status': return await setCandidateStatus(cid, body);

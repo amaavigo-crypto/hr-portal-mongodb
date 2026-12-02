@@ -51,10 +51,12 @@ assert.equal(shellHits, 1, 'the shell is fetched once and then cached');
 const pay = await call('/modules/payroll', { __k: 'page', __p: '/modules/payroll' });
 assert.ok(pay.body.includes('<h1>Payroll that closes without the scramble.</h1>'));
 
-// offer / screening links get the plain shell and are never cached
-const offer = await call('/?offer=abc', { __k: 'page', __p: '/', offer: 'abc' });
-assert.equal(offer.body, SHELL);
-assert.equal(offer.headers['cache-control'], 'no-cache');
+// Workflow links get the plain app shell and are never cached.
+for (const key of ['offer', 'book', 'feedback', 'interview']) {
+  const workflow = await call(`/?${key}=abc`, { __k: 'page', __p: '/', [key]: 'abc' });
+  assert.equal(workflow.body, SHELL, key);
+  assert.equal(workflow.headers['cache-control'], 'no-cache', key);
+}
 
 // sitemap and robots
 const sm = await call('/sitemap.xml', { __k: 'sitemap' });

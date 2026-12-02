@@ -9,7 +9,7 @@ export const HIRING_KINDS = [
   'posting', 'jdTemplate', 'referral', 'resume', 'scoreSettings', 'rating', 'position', 'assessment', 'screening',
   'interview', 'offer', 'offerTpl', 'kitTemplate', 'flow', 'flowFamily', 'flowRun', 'flowTask', 'skillTest', 'scrlink',
   'google', 'data', 'mapping', 'policy',
-  'followupSettings', 'followupLog', 'quickRule', 'quickRun', 'careersPage', 'careersQuota',
+  'followupSettings', 'followupLog', 'quickRule', 'quickRun', 'careersPage', 'careersQuota', 'booking', 'slotPlan', 'ivHold', 'meetDefault',
 ] as const;
 
 export const HRBP_KINDS = [

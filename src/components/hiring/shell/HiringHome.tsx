@@ -116,7 +116,7 @@ const HomeBody: React.FC<{ currentUser: User; access: HiringAccess; onNavigate: 
           {stuck > 0 && (
             <section className="rounded-[10px] bg-[#fdeceb] p-4">
               <h2 className="text-sm font-semibold text-[#16181d]">{stuck} applicant{stuck === 1 ? ' is' : 's are'} stuck</h2>
-              <p className="mt-1 text-[13px] text-[#7a271a]">The hiring flow needs HR to move them on.</p>
+              <p className="mt-1 text-[13px] text-[#382F75]">The hiring flow needs HR to move them on.</p>
               <button type="button" onClick={() => { flowNav.setSection('runs'); onNavigate('hiring-automation'); }} className="mt-3 h-8 cursor-pointer rounded-md border border-[#f3c1bc] bg-white px-3.5 text-[13px] font-semibold text-[#b42318]">Review</button>
             </section>
           )}

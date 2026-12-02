@@ -46,7 +46,7 @@ const modelFor = (key: string, schema: mongoose.Schema): Model<any> => {
   return m;
 };
 
-export interface SchemaProblem { path: string; message: string }
+export interface SchemaProblem { path: string; message: string; kind?: string }
 
 /** Drops FieldValue sentinels (increment, arrayUnion, delete ...): they are operations, not values. */
 function plain(v: any): any {
@@ -71,7 +71,7 @@ async function check(key: string, schema: mongoose.Schema, data: Record<string, 
     return [];
   } catch (err: any) {
     if (!err?.errors) throw err;
-    return Object.values(err.errors).map((e: any) => ({ path: String(e.path), message: String(e.message) }));
+    return Object.values(err.errors).map((e: any) => ({ path: String(e.path), message: String(e.message), kind: String(e.kind || e.name || 'invalid') }));
   }
 }
 
@@ -119,7 +119,8 @@ export async function checkWrite(collection: string, id: string, data: Record<st
     const k = `${collection}:${p.path}`;
     if (reported.has(k)) continue;
     reported.add(k);
-    console.warn(`[schema] ${collection}/${id} ${p.path}: ${p.message}`);
+    // Only the field and the kind of problem: the full message repeats the value, which may be personal or pay data.
+    console.warn(`[schema] ${collection}/${id} ${p.path}: ${p.kind || 'invalid'}`);
   }
 }
 

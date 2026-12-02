@@ -1682,14 +1682,15 @@ async function auditLog(who: Who, q: any): Promise<Result> {
 
 async function notificationsList(who: Who): Promise<Result> {
   const snap = await db().collection('leaveNotifications').where('companyId', '==', who.cid).where('uid', '==', who.ctx.uid).get();
-  const all = snap.docs.map((d) => d.data() as LeaveNotification).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  // Hiring updates share this store but are shown from the bell at the top, not on the Leave screens.
+  const all = snap.docs.map((d) => d.data() as LeaveNotification).filter((n) => !String(n.link || '').startsWith('hiring')).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   return ok({ items: all.slice(0, 30), unread: all.filter((n) => !n.read).length });
 }
 
 async function notificationsRead(who: Who, body: any): Promise<Result> {
   const ids: string[] = Array.isArray(body?.ids) ? body.ids.slice(0, 50).map((x: any) => str(x, 200)) : [];
   const snap = await db().collection('leaveNotifications').where('companyId', '==', who.cid).where('uid', '==', who.ctx.uid).get();
-  const mine = snap.docs.filter((d) => !(d.data() as LeaveNotification).read && (body?.all === true || ids.includes(d.id)));
+  const mine = snap.docs.filter((d) => !(d.data() as LeaveNotification).read && !String((d.data() as LeaveNotification).link || '').startsWith('hiring') && (body?.all === true || ids.includes(d.id)));
   await Promise.all(mine.map((d) => db().collection('leaveNotifications').doc(d.id).update({ read: true })));
   return ok({ marked: mine.length });
 }

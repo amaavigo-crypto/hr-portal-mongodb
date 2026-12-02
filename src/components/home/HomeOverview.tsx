@@ -12,17 +12,17 @@ export const WelcomeBanner: React.FC<{ first: string }> = ({ first }) => (
       <p className="mt-2 text-sm text-slate-600">Manage your people, hiring, attendance and performance &mdash; all in one place.</p>
     </div>
     <svg className="hidden md:block absolute right-0 bottom-0 h-full w-[420px]" viewBox="0 0 420 150" preserveAspectRatio="xMaxYMax meet" aria-hidden>
-      <path d="M0 150 C 60 90 140 120 210 100 C 290 78 340 110 420 70 L420 150 Z" fill="#FDD9BF" opacity=".7" />
+      <path d="M0 150 C 60 90 140 120 210 100 C 290 78 340 110 420 70 L420 150 Z" fill="#D7D2F7" opacity=".7" />
       <g fill="#6050D0">
         <rect x="250" y="58" width="62" height="92" rx="3" opacity=".9" />
         <rect x="318" y="30" width="58" height="120" rx="3" />
         <rect x="214" y="96" width="40" height="54" rx="3" opacity=".65" />
       </g>
-      <g fill="#FFE8D6">
+      <g fill="#EAE7FB">
         {[0, 1, 2, 3, 4].map((r) => [0, 1, 2].map((c) => <rect key={`a${r}${c}`} x={328 + c * 17} y={40 + r * 20} width="9" height="11" rx="1.5" />))}
         {[0, 1, 2, 3].map((r) => [0, 1, 2].map((c) => <rect key={`b${r}${c}`} x={258 + c * 17} y={68 + r * 20} width="9" height="11" rx="1.5" />))}
       </g>
-      <g fill="#F9A66C">
+      <g fill="#9B8FE6">
         <ellipse cx="392" cy="112" rx="9" ry="22" transform="rotate(-25 392 112)" />
         <ellipse cx="404" cy="100" rx="8" ry="20" transform="rotate(15 404 100)" />
         <ellipse cx="380" cy="126" rx="7" ry="16" transform="rotate(-50 380 126)" />

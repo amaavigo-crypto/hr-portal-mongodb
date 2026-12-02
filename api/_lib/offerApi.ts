@@ -26,7 +26,7 @@ import { startProbation } from './talentCycleApi.js';
 import { loadPeople } from './leaveCore.js';
 import { requisitionMaxCtcLpa } from '../../shared/hiringBudget.js';
 import {
-  COST_CATEGORIES, DEFAULT_PACK_TEMPLATES, addDay, buildPack, checkRecommendedCtc, dueReminders, isDay, isFinalOffer, offerTransition,
+  COST_CATEGORIES, DEFAULT_PACK_TEMPLATES, addDay, buildPack, checkRecommendedCtc, dueReminders, includedDocs, isDay, isFinalOffer, offerTransition, pickPack, unfilledFields,
   type OfferAction, type OfferStatus, type PackDoc,
 } from '../../shared/offerEngine.js';
 
@@ -219,10 +219,9 @@ async function startOnboardingFor(cid: string, o: Item, hrName: string, hrEmail:
 /** Sends an approved offer to the candidate. Used by HR's Send button and by the automatic flow right after approval. */
 async function doSend(cid: string, cur: Item, who: string, note: string, origin?: string):
   Promise<{ offer: Item; emailSent: boolean; link: string } | { error: string; status: number }> {
-  const missing = cur.packMissing as string[] | undefined;
-  const packText = Object.values(cur.pack || {}).join('\n');
-  const unresolved = [...new Set([...packText.matchAll(/\{\{([a-z0-9_]+)\}\}/gi)].map((m) => m[1]))];
-  if (!cur.pack || unresolved.length) return { status: 400, error: `Fill these fields in the documents first: ${(unresolved.length ? unresolved : missing || []).join(', ') || 'the pack is empty'}.` };
+  if (!Object.keys(pickPack(cur.pack, cur.packInclude)).length) return { status: 400, error: 'There are no documents to send. Tick at least one in the offer pack.' };
+  const unresolved = unfilledFields(cur.pack, cur.packInclude);
+  if (unresolved.length) return { status: 400, error: `Fill these fields in the documents first: ${unresolved.join(', ')}.` };
   const token = randomBytes(24).toString('hex');
   const validTill = addDay(todayIst(), cur.validDays || 7);
   const res = await moveOffer(cid, cur.id, 'send', who, note, () => ({ token, sentAt: nowIso(), validTill, remindersSent: [] }));
@@ -247,6 +246,16 @@ async function offerAct(ctx: AuthContext, b: any, origin?: string): Promise<Resu
   const founderOnly = action === 'approve' || action === 'reject';
   if (founderOnly && !isFounder(ctx)) return fail(403, 'Only the founder can approve or reject an offer.');
   if (!founderOnly && !isHr(ctx)) return fail(403, 'You do not have permission to do this.');
+
+  // Acceptance tries to start onboarding once. If that failed, HR can try again; the offer's status does not change.
+  if (String(b.action) === 'retry-onboarding') {
+    if (cur.status !== 'ACCEPTED') return fail(409, 'Onboarding can only be started for an accepted offer.');
+    if (cur.onboardingId) return fail(409, 'Onboarding has already started for this candidate.');
+    const patch = await startOnboardingFor(cid, cur, who, ctx.email, origin);
+    await putItem({ ...cur, ...patch });
+    if (patch.onboardingError) return fail(409, patch.onboardingError);
+    return ok({ item: publicView({ ...cur, ...patch }) });
+  }
 
   let res: { offer?: Item; error?: string; status?: number };
   let emailSent: boolean | undefined;
@@ -328,6 +337,7 @@ async function offerAct(ctx: AuthContext, b: any, origin?: string): Promise<Resu
     }
     case 'withdraw':
       res = await moveOffer(cid, id, 'withdraw', who, note, () => ({ withdrawnReason: note }));
+      if (!res.error && cur.onboardingId) await (await import('./onboarding.js')).revokeOnboardingAccount(cid, cur.onboardingId, who);
       break;
     default:
       return fail(400, 'Unknown action.');
@@ -371,8 +381,14 @@ async function packSave(ctx: AuthContext, b: any): Promise<Result> {
     const v = b.docs?.[k];
     if (typeof v === 'string' && v.trim()) pack[k] = v.slice(0, 20000);
   }
-  const unresolved = [...new Set([...Object.values(pack).join('\n').matchAll(/\{\{([a-z0-9_]+)\}\}/gi)].map((m) => m[1]))];
-  await putItem({ ...o, pack, packMissing: unresolved, updatedAt: nowIso() });
+  let packInclude: string[] | undefined = o.packInclude;
+  if (b.include !== undefined) {
+    if (!Array.isArray(b.include) || b.include.some((k: unknown) => !Object.prototype.hasOwnProperty.call(pack, String(k)))) return fail(400, 'Unknown document.');
+    if (!b.include.length) return fail(400, 'Keep at least one document ticked.');
+    packInclude = includedDocs(b.include);
+  }
+  const unresolved = unfilledFields(pack, packInclude);
+  await putItem(clean({ ...o, pack, packInclude, packMissing: unresolved, updatedAt: nowIso() }));
   return ok({ missing: unresolved });
 }
 
@@ -446,7 +462,7 @@ async function publicGet(token: string, ip: string): Promise<Result> {
   const expired = !!o.validTill && todayIst() > o.validTill && ['SENT', 'NEGOTIATION'].includes(o.status);
   return ok({
     companyName: co.name, candidateName: o.candidateName, designation: o.designation, joiningDate: o.joiningDate, validTill: o.validTill, status: expired ? 'EXPIRED' : o.status,
-    ctcLpa: o.approvedCtcLpa, pack: o.pack, canRespond: !expired && o.status === 'SENT', responseNote: o.responseNote || '',
+    ctcLpa: o.approvedCtcLpa, pack: pickPack(o.pack, o.packInclude), canRespond: !expired && o.status === 'SENT', responseNote: o.responseNote || '',
   });
 }
 

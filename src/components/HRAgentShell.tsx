@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { homeService } from '../services/homeService';
-import { toProfilePhoto } from '../utils/profilePhoto';
+import { toProfilePhoto, announcePhotoChange, PHOTO_EVENT } from '../utils/profilePhoto';
 import {
   Briefcase,
   Layers,
@@ -234,7 +234,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
   const [photo, setPhoto] = useState('');
   const [photoMsg, setPhotoMsg] = useState('');
   const photoInput = useRef<HTMLInputElement>(null);
-  // Docked "HR AI Agent" tab: can be dragged up and down the left edge; the position is remembered in this browser.
+  // Side panel tab (icon only): can be dragged up and down the left edge; the position is remembered in this browser.
   const DOCK_KEY = 'hr-agent-dock-top';
   const DOCK_MIN = 64;
   const dockBtn = useRef<HTMLButtonElement>(null);
@@ -277,15 +277,20 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
       try { localStorage.setItem(DOCK_KEY, String(dockTop)); } catch { /* storage blocked: position lasts until reload */ }
     }
   };
-  useEffect(() => { homeService.myPhoto().then((r) => setPhoto(r.photo || '')).catch(() => undefined); }, [currentUser.id]);
+  useEffect(() => {
+    const load = () => { homeService.myPhoto().then((r) => setPhoto(r.photo || '')).catch(() => undefined); };
+    load();
+    window.addEventListener(PHOTO_EVENT, load);
+    return () => window.removeEventListener(PHOTO_EVENT, load);
+  }, [currentUser.id]);
   const choosePhoto = async (file?: File | null) => {
     if (!file) return;
     setPhotoMsg('Saving…');
-    try { const p = await toProfilePhoto(file); const r = await homeService.saveMyPhoto(p); setPhoto(r.photo || p); setPhotoMsg(''); }
+    try { const p = await toProfilePhoto(file); const r = await homeService.saveMyPhoto(p); setPhoto(r.photo || p); setPhotoMsg(''); announcePhotoChange(); }
     catch (e: any) { setPhotoMsg(e?.message || 'Could not save the photo.'); }
     if (photoInput.current) photoInput.current.value = '';
   };
-  const removePhoto = async () => { setPhotoMsg('Removing…'); try { await homeService.saveMyPhoto(''); setPhoto(''); setPhotoMsg(''); } catch (e: any) { setPhotoMsg(e?.message || 'Could not remove the photo.'); } };
+  const removePhoto = async () => { setPhotoMsg('Removing…'); try { await homeService.saveMyPhoto(''); setPhoto(''); setPhotoMsg(''); announcePhotoChange(); } catch (e: any) { setPhotoMsg(e?.message || 'Could not remove the photo.'); } };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
@@ -345,10 +350,9 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
           />
         )}
 
-        {/* DOCKED OPEN BUTTON (When sidebar is collapsed on desktop) */}
-        {!isSidebarOpen && (
+        {/* SIDE PANEL TAB (desktop): always there, opens and closes the sidebar. It sits on the sidebar's edge while open. */}
           <button
-            id="btn-open-sidebar-docked"
+            id="btn-toggle-sidebar-docked"
             ref={dockBtn}
             type="button"
             onClick={() => { if (dockSkipClick.current) { dockSkipClick.current = false; return; } onToggleSidebar?.(); }}
@@ -357,14 +361,16 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
             onPointerUp={onDockUp}
             onPointerCancel={onDockUp}
             style={{ top: dockTop }}
-            className="hidden lg:flex fixed left-0 z-40 touch-none select-none bg-white/95 backdrop-blur-xs border border-l-0 border-slate-200 shadow-md py-2 px-3 rounded-r-xl hover:bg-brand-50 hover:text-[#6050D0] hover:border-brand-300 items-center gap-2 text-xs font-bold text-slate-700 transition-colors cursor-pointer group"
-            title="Open HR AI Agent side panel (drag to move up or down)"
-            aria-label="Open HR AI Agent side panel"
+            className={`hidden lg:flex fixed ${isSidebarOpen ? 'left-56' : 'left-0'} z-40 touch-none select-none bg-white/95 backdrop-blur-xs border border-l-0 border-slate-200 shadow-md py-2 px-1.5 rounded-r-xl hover:bg-brand-50 hover:text-[#6050D0] hover:border-brand-300 items-center text-xs font-bold text-slate-700 transition-colors cursor-pointer group`}
+            title={`${isSidebarOpen ? 'Close' : 'Open'} side panel (drag to move up or down)`}
+            aria-label={isSidebarOpen ? 'Close side panel' : 'Open side panel'}
+            aria-expanded={isSidebarOpen}
+            aria-controls="hr-agent-sidebar"
           >
-            <PanelLeftOpen className="w-4 h-4 text-slate-500 group-hover:text-[#6050D0] transition-colors" />
-            <span className="text-[11px] font-bold tracking-tight">HR AI Agent</span>
+            {isSidebarOpen
+              ? <PanelLeftClose className="w-4 h-4 text-slate-500 group-hover:text-[#6050D0] transition-colors" />
+              : <PanelLeftOpen className="w-4 h-4 text-slate-500 group-hover:text-[#6050D0] transition-colors" />}
           </button>
-        )}
 
         {/* ============================================================ */}
         {/* LEFT SIDEBAR: HR AI AGENT MAIN NAVIGATION                   */}
@@ -397,18 +403,6 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
                 <div className="flex items-center gap-2.5 min-w-0"><AmaavigoLogo size="md" variant="mark" theme="dark" height={26} className="shrink-0" /><div className="text-[15px] font-bold tracking-tight text-white">Amaavigo HR</div></div>
                 
                 <div className="flex items-center space-x-1">
-                  {/* Desktop close button to collapse left side panel */}
-                  <button
-                    id="btn-close-sidebar-desktop"
-                    type="button"
-                    onClick={onToggleSidebar}
-                    className="hidden lg:flex p-1.5 rounded-lg text-indigo-200/70 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
-                    title="Close left side panel"
-                    aria-label="Close left side panel"
-                  >
-                    <PanelLeftClose className="w-5 h-5" />
-                  </button>
-
                   {/* Mobile close button */}
                   <button
                     type="button"

@@ -90,10 +90,11 @@ async function probList(c: Ctx, q: any): Promise<Result> {
   return ok({ items: rows.sort((a, b) => String(a.endDate).localeCompare(String(b.endDate))), today: t, canManage: hr });
 }
 
-export async function startProbation(cid: string, uid: string, opts: { joinDate?: string; months?: number; by?: string; managerUid?: string }): Promise<Result> {
+export async function startProbation(cid: string, uid: string, opts: { joinDate?: string; months?: number; by?: string; managerUid?: string; notYetActive?: boolean }): Promise<Result> {
   const people = await loadPeople(cid);
   const person = people.find((p) => p.uid === uid || p.docId === uid);
-  if (!person || !person.active) return fail(404, 'Employee not found.');
+  // `notYetActive` is for a joiner whose account is still blocked until their documents are verified.
+  if (!person || (!person.active && !opts.notYetActive)) return fail(404, 'Employee not found.');
   const all = await listK(cid, 'prob');
   if (all.some((p) => p.uid === person.uid && PROB_ACTIVE.includes(p.status))) return fail(409, `${person.name} already has a probation running.`);
   const profiles = await loadProfiles(cid);

@@ -174,6 +174,44 @@ const GOOGLE_REASONS: Record<string, string> = {
   company: 'Your company is not active.',
 };
 
+/** One meeting room for the whole company, until Google or Teams makes a new link for every interview. */
+export const DefaultMeetingLink: React.FC = () => {
+  const [st, setSt] = useState<{ link: string; automatic: '' | 'google' | 'teams'; gapMinutes: number } | null>(null);
+  const [value, setValue] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [flash, setFlash] = useState<{ kind: 'error' | 'success'; text: string } | null>(null);
+  useEffect(() => { pipelineService.meetLink().then((r: any) => { setSt(r); setValue(r.link || ''); }).catch((e) => setFlash({ kind: 'error', text: message(e) })); }, []);
+  const save = async (link: string) => {
+    setBusy(true); setFlash(null);
+    try {
+      const r: any = await pipelineService.meetLinkSave(link);
+      setSt(r); setValue(r.link || '');
+      setFlash({ kind: 'success', text: r.link ? 'Saved. New video interviews can use this link.' : 'The default meeting link was removed.' });
+    } catch (e) { setFlash({ kind: 'error', text: message(e) }); } finally { setBusy(false); }
+  };
+  return (
+    <>
+      {flash && <Banner kind={flash.kind}>{flash.text}</Banner>}
+      <div className="rounded-2xl border border-slate-200 bg-white p-4">
+        <div className="text-sm font-black text-slate-900">Default meeting link</div>
+        <p className="mt-1 max-w-2xl text-xs text-slate-500">
+          Paste one Google Meet, Zoom or Teams link. A video interview uses it when no other link is typed, so you do not have to make a link each time.
+        </p>
+        {st?.automatic && <p className="mt-2 text-xs font-semibold text-amber-700">Not in use now: {st.automatic === 'google' ? 'Google Calendar' : 'Teams'} is set up, so the app does not fill in this link.</p>}
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <input className={`${input} max-w-md flex-1`} aria-label="Default meeting link" placeholder="https://meet.google.com/abc-defg-hij" value={value} maxLength={300} disabled={!st} onChange={(e) => setValue(e.target.value)} />
+          <button className={primaryBtn} disabled={busy || !st || !value.trim() || value.trim() === st.link} onClick={() => save(value.trim())}>Save link</button>
+          {st?.link && <a className={ghostBtn} href={st.link} target="_blank" rel="noreferrer">Test saved link</a>}
+          {st?.link && <button className={ghostBtn} disabled={busy} onClick={() => { if (window.confirm('Remove the default meeting link? Invites already sent keep it. Booking links that have no other link will ask HR for one.')) void save(''); }}>Remove</button>}
+        </div>
+        <p className="mt-3 max-w-2xl text-[11px] text-amber-700">
+          Everyone shares this one room. Turn on the waiting room (or "ask to join") in your meeting app, and check that interviewers can let people in. The app keeps {st?.gapMinutes ?? 15} minutes between interviews that use this link, but it cannot see other meetings in the room or interviews that run late.
+        </p>
+      </div>
+    </>
+  );
+};
+
 const IntegrationsTab: React.FC = () => {
   const [st, setSt] = useState<{ platformReady: boolean; connected: boolean; needsReconnect: boolean; email: string; connectedAt: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -228,6 +266,7 @@ const IntegrationsTab: React.FC = () => {
         </div>
         <p className="mt-3 text-[11px] text-slate-400">We ask Google only for permission to create and change calendar events. The connection can be removed here at any time, or from your Google account's security page.</p>
       </div>
+      <DefaultMeetingLink />
     </div>
   );
 };

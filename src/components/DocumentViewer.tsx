@@ -1263,7 +1263,7 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
               onClick={() => {
                 setShowCommentModal(true);
               }}
-              className="flex items-center space-x-2 bg-gradient-to-r from-[#6050D0] to-[#5243BE] hover:from-[#5243BE] hover:to-[#D44E00] text-white px-3.5 py-1.5 rounded-full shadow-xl hover:shadow-2xl hover:scale-105 active:scale-95 transition-all text-xs font-bold ring-2 ring-white cursor-pointer"
+              className="flex items-center space-x-2 bg-gradient-to-r from-[#6050D0] to-[#5243BE] hover:from-[#5243BE] hover:to-[#3F3393] text-white px-3.5 py-1.5 rounded-full shadow-xl hover:shadow-2xl hover:scale-105 active:scale-95 transition-all text-xs font-bold ring-2 ring-white cursor-pointer"
               title="Add Revision Comment on selected text (or press 'C')"
             >
               <MessageSquarePlus className="w-3.5 h-3.5" />

@@ -5,7 +5,7 @@ import { pipelineService } from '../../services/pipelineService';
 import { offerService } from '../../services/hiringExtraService';
 import { flowService, type FlowTask } from '../../services/flowService';
 import { hasModulePermission } from '../../utils/authorization';
-import { FeedbackPanel } from '../hiring/InterviewsTab';
+import { FeedbackPanel, InterviewBrief } from '../hiring/InterviewsTab';
 import { awaitingMyFeedback } from '../hiring/shell/homeData';
 
 /** Hiring on the phone: what needs you, a short candidate card and interview feedback. It uses the same server rules as the website. */
@@ -166,7 +166,7 @@ const Candidate: React.FC<{ id: string; users: User[]; onBack: () => void }> = (
           <section className={card}>
             <h2 className="text-lg font-extrabold text-slate-900">{a.name}</h2>
             <p className="text-sm text-slate-600">{a.designation} · {a.status}</p>
-            {a.tags?.length > 0 && <p className="mt-1 text-xs font-bold text-[#3F3393]">{a.tags.join(' · ')}</p>}
+            {a.tags?.length > 0 && <p className="mt-1 text-xs font-bold text-[#a84308]">{a.tags.join(' · ')}</p>}
             <dl className="mt-3 divide-y divide-slate-100">
               {d.score && fact('Resume score', <>{d.score.earned} of 100{d.score.complete ? '' : ' so far'}</>)}
               {fact('Experience', d.years || d.years === 0 ? `${d.years} years` : a.experience || 'Not given')}

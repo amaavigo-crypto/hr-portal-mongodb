@@ -48,7 +48,7 @@ const fdb = new FakeFirestore();
 __useFakeAdmin({ db: fdb, auth: { verifyIdToken: async (t: string) => JSON.parse(Buffer.from(t, 'base64').toString()) } });
 const tok = (uid: string, perms: string[] = [], cid = 'c1') => ({ authorization: `Bearer ${Buffer.from(JSON.stringify({ uid, email: `${uid}@a.com`, cid, cs: 'ACTIVE', perms, adm: false })).toString('base64')}` });
 const HR = tok('hr', ['leave.manage']), EMP = tok('u1');
-fdb.seed('companies', 'c1', { name: 'A' }); fdb.seed('companies', 'c2', { name: 'B' });
+fdb.seed('companies', 'c1', { name: 'A', status: 'ACTIVE' }); fdb.seed('companies', 'c2', { name: 'B', status: 'ACTIVE' });
 fdb.seed('employees', 'u1', { companyId: 'c1', authUid: 'u1', name: 'Asha', email: 'u1@a.com', active: true, empId: 'E001', createdAt: '2020-01-01T00:00:00Z' });
 fdb.seed('employees', 'u9', { companyId: 'c2', authUid: 'u9', name: 'Other', email: 'u9@a.com', active: true, empId: 'E009', createdAt: '2020-01-01T00:00:00Z' });
 const call = (headers: any, method: string, action: string, body: any = {}, query: any = {}) => routeLeave({ method, action, headers, body, query, ip: '1.1.1.1' });
@@ -88,6 +88,10 @@ assert.ok((await call(HR, 'GET', 'attendance-keys')).json.items[0].lastUsedAt);
 const imp = await call(HR, 'POST', 'attendance-import', { csv: `Employee ID,Date Time\nE001,${today} 09:30\nE001,${today} 19:00\n` });
 assert.equal(imp.status, 200); assert.equal(imp.json.added, 1, '09:30 falls inside the 09:00-18:00 session and is ignored; 19:00 opens a new one'); assert.equal(imp.json.ignored, 1);
 assert.equal((await call(HR, 'POST', 'attendance-import', { csv: '' })).status, 400);
+
+fdb.seed('companies', 'c1', { name: 'A', status: 'SUSPENDED' });
+assert.equal((await call({ 'x-api-key': KEY }, 'POST', 'attendance-ingest', { logs: [{ empId: 'E001', time: `${today} 20:00` }] })).status, 401, 'a suspended company cannot send punches');
+fdb.seed('companies', 'c1', { name: 'A', status: 'ACTIVE' });
 
 const id = listed[0].id;
 assert.equal((await call(tok('hr2', ['leave.manage'], 'c2'), 'POST', 'revoke-attendance-key', { id })).status, 404, 'another company cannot revoke it');

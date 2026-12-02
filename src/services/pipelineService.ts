@@ -49,4 +49,28 @@ export const pipelineService = {
   submitFeedback: (interviewId: string, scorecard: unknown) => post('int-feedback-submit', { interviewId, scorecard }),
   aiSummary: (id: string) => post('int-ai-summary', { id }),
   sendReminders: () => post('int-send-reminders'),
+  // candidate and job details for the people on an interview
+  brief: (interviewId: string) => get('int-brief', { interviewId }),
+  // meet link automation: saved slots and the candidate's booking links
+  slotPlans: () => get('slotplan-list'),
+  slotPlanSave: (b: unknown) => post('slotplan-save', b),
+  slotPlanDelete: (id: string) => post('slotplan-delete', { id }),
+  bookings: (applicationId: string) => get('book-list', { applicationId }),
+  bookCreate: (b: unknown) => post('book-create', b),
+  bookResend: (id: string) => post('book-resend', { id }),
+  bookClose: (id: string) => post('book-close', { id }),
+  // the company's saved default meeting link
+  meetLink: () => get('meetlink-get'),
+  meetLinkSave: (link: string) => post('meetlink-save', { link }),
+  // my hiring updates (under the bell)
+  updates: () => get('hupdates-list'),
+  updatesRead: (b: { ids?: string[]; all?: boolean }) => post('hupdates-read', b),
+};
+
+/** The two pages that work without signing in. The long token in the link is what gives access. */
+export const publicHiringService = {
+  booking: (token: string) => get('book-public-get', { token }),
+  pick: (token: string, slot: string) => post('book-public-pick', { token, slot }),
+  feedbackPage: (token: string) => get('fb-public-get', { token }),
+  sendFeedback: (token: string, scorecard: unknown) => post('fb-public-submit', { token, scorecard }),
 };

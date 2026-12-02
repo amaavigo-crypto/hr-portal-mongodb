@@ -92,7 +92,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({ isOpen, 
               <Mail className="w-4 h-4 text-[#6050D0]" />
             </div>
             <div>
-              <h2 className="text-base font-bold text-white">Live Email Delivery & Outbound Log</h2>
+              <h2 className="text-base font-bold text-white">Email delivery</h2>
               <p className="text-[11px] text-slate-400">
                 Gmail SMTP service ({notifications.length} logged)
               </p>

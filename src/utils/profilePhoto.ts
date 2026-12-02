@@ -1,3 +1,7 @@
+/** Fired after a profile photo is saved or removed, so every place that shows it reloads without a page refresh. */
+export const PHOTO_EVENT = 'hr:profile-photo';
+export const announcePhotoChange = () => window.dispatchEvent(new Event(PHOTO_EVENT));
+
 /** Turns a chosen picture into a small square JPEG (centre-cropped) as a data URL, ready to store. */
 export async function toProfilePhoto(file: File, side = 256): Promise<string> {
   if (!/^image\//.test(file.type)) throw new Error('Choose an image file (JPG or PNG).');

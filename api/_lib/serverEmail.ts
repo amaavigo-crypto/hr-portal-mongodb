@@ -50,7 +50,17 @@ function escapeHtml(str: string): string {
     .replace(/'/g, '&#039;');
 }
 
-function convertBodyToOutlookHtml(raw: string): string {
+/** Escapes a line of text and makes any web address in it clickable. The words shown are always the address itself. */
+function linkText(str: string): string {
+  // Splitting on a captured pattern puts the addresses at the odd positions.
+  return String(str || '').split(/(https?:\/\/[^\s<>"']+)/g).map((part, i) => {
+    if (i % 2 === 0) return escapeHtml(part);
+    const url = part.replace(/[.,;:!?)\]}]+$/, ''); // a full stop or bracket after an address is not part of it
+    return `<a href="${escapeHtml(url)}" target="_blank" style="color: #c2500a; text-decoration: underline; word-break: break-all;">${escapeHtml(url)}</a>${escapeHtml(part.slice(url.length))}`;
+  }).join('');
+}
+
+export function convertBodyToOutlookHtml(raw: string): string {
   if (!raw) return '';
   const rawLines = raw.split(/\r?\n/);
   const blocks: Array<{ type: 'bullet' | 'numbered' | 'heading' | 'text'; lines: string[] }> = [];
@@ -104,11 +114,11 @@ function convertBodyToOutlookHtml(raw: string): string {
       const rows = block.lines.map(line => {
         const itemContent = line.replace(/^[•\-\*]\s+/, '');
         const colonIndex = itemContent.indexOf(':');
-        let formatted = escapeHtml(itemContent);
-        if (colonIndex > 0 && colonIndex < 35) {
+        let formatted = linkText(itemContent);
+        if (colonIndex > 0 && colonIndex < 35 && !itemContent.startsWith('//', colonIndex + 1)) {
           const key = itemContent.substring(0, colonIndex + 1);
           const val = itemContent.substring(colonIndex + 1);
-          formatted = `<strong style="color: #0f172a;">${escapeHtml(key)}</strong>${escapeHtml(val)}`;
+          formatted = `<strong style="color: #0f172a;">${escapeHtml(key)}</strong>${linkText(val)}`;
         }
         return `<tr><td width="20" valign="top" style="padding: 3px 0; font-family: Arial, Helvetica, sans-serif; font-size: 14px; line-height: 20px; color: #FA7014; font-weight: bold;">&bull;</td><td valign="top" style="padding: 3px 0; font-family: Arial, Helvetica, sans-serif; font-size: 13px; line-height: 20px; color: #334155;">${formatted}</td></tr>`;
       }).join('');
@@ -118,13 +128,13 @@ function convertBodyToOutlookHtml(raw: string): string {
         const match = line.match(/^(\d+\.)\s+(.*)$/);
         const num = match ? match[1] : '1.';
         const content = match ? match[2] : line;
-        return `<tr><td width="24" valign="top" style="padding: 4px 0; font-family: Arial, Helvetica, sans-serif; font-size: 13px; line-height: 20px; color: #FA7014; font-weight: bold;">${escapeHtml(num)}</td><td valign="top" style="padding: 4px 0; font-family: Arial, Helvetica, sans-serif; font-size: 13px; line-height: 20px; color: #334155;">${escapeHtml(content)}</td></tr>`;
+        return `<tr><td width="24" valign="top" style="padding: 4px 0; font-family: Arial, Helvetica, sans-serif; font-size: 13px; line-height: 20px; color: #FA7014; font-weight: bold;">${escapeHtml(num)}</td><td valign="top" style="padding: 4px 0; font-family: Arial, Helvetica, sans-serif; font-size: 13px; line-height: 20px; color: #334155;">${linkText(content)}</td></tr>`;
       }).join('');
       output.push(`<table border="0" cellpadding="0" cellspacing="0" width="100%" style="margin: 4px 0 16px 0;">${rows}</table>`);
     } else if (block.type === 'heading') {
       output.push(`<p style="margin: 18px 0 8px 0; font-family: Arial, Helvetica, sans-serif; font-size: 13px; font-weight: bold; color: #0f172a; text-transform: uppercase; letter-spacing: 0.8px; line-height: 18px; mso-line-height-rule: exactly;">${escapeHtml(block.lines[0])}</p>`);
     } else {
-      const formattedLines = block.lines.map(l => escapeHtml(l)).join('<br />');
+      const formattedLines = block.lines.map(l => linkText(l)).join('<br />');
       output.push(`<p style="margin: 0 0 14px 0; font-family: Arial, Helvetica, sans-serif; font-size: 14px; line-height: 22px; color: #334155; mso-line-height-rule: exactly;">${formattedLines}</p>`);
     }
   }

@@ -81,9 +81,10 @@ async function home(c: C): Promise<Result> {
 /** Everything about me on one screen. */
 async function my(c: C): Promise<Result> {
   const uid = c.ctx.uid;
-  const [plans, evidence, checkins, reviews, growth] = await Promise.all([list(c.cid, 'plans', { uid }), list(c.cid, 'evidence', { uid }), list(c.cid, 'checkins', { uid }), list(c.cid, 'reviews', { uid }), list(c.cid, 'growth', { uid })]);
+  const [s, plans, evidence, checkins, reviews, growth] = await Promise.all([settingsOf(c.cid), list(c.cid, 'plans', { uid }), list(c.cid, 'evidence', { uid }), list(c.cid, 'checkins', { uid }), list(c.cid, 'reviews', { uid }), list(c.cid, 'growth', { uid })]);
   const plan = openPlanOf(plans, uid);
   return ok({
+    weights: s.weights,
     plan: plan ? await planView(c, plan) : null,
     pastPlans: plans.filter((p) => p.status === 'CLOSED').map((p) => ({ id: p.id, designation: p.designation, department: p.department, effectiveFrom: p.effectiveFrom, effectiveTo: p.effectiveTo })),
     evidence: evidence.filter((e) => !plan || e.planId === plan.id).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 100),

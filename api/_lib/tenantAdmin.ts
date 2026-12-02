@@ -233,6 +233,8 @@ export async function nextEmployeeId(companyId: string): Promise<string> {
   const ref = db().collection('companies').doc(companyId);
   // Codes can be edited by hand (People > Directory), so skip any code someone already holds instead of repeating it.
   const taken = (await db().collection('employees').where('companyId', '==', companyId).get()).docs.map((d: any) => String((d.data() as any).empId || ''));
+  // Codes onboarding has already given to a joiner are reserved too.
+  (await db().collection('onboardings').where('companyId', '==', companyId).get()).docs.forEach((d: any) => taken.push(String((d.data() as any).employeeId || '')));
   return db().runTransaction(async (tx) => {
     const c = (await tx.get(ref)).data() as CompanyDoc;
     const next = nextFreeEmployeeCode(c.employeeIdPrefix, c.nextEmployeeNumber || 1, taken);
@@ -659,7 +661,8 @@ async function createUser(headers: Record<string, any>, body: any, origin?: stri
   return ok(row);
 }
 
-async function createUserInternal(actor: AuthContext, companyId: string, body: any, origin?: string, cache?: { company: CompanyDoc; roles: RoleDef[]; depts: Map<string, string> }) {
+/** `fixed` is only for server code (never taken from a request): a reserved employee code, and an account that cannot sign in yet. */
+async function createUserInternal(actor: AuthContext, companyId: string, body: any, origin?: string, cache?: { company: CompanyDoc; roles: RoleDef[]; depts: Map<string, string> }, fixed?: { empId?: string; blocked?: boolean }) {
   const name = toNameCase(str(body.name, 120));
   const email = str(body.email, 200).toLowerCase();
   if (name.length < 2) throw new AuthError(400, 'Name is required.');
@@ -692,9 +695,11 @@ async function createUserInternal(actor: AuthContext, companyId: string, body: a
 
   await ensureSeatAvailable(companyId);
   const tempPassword = randomBytes(18).toString('base64url');
-  const user = await adminAuth().createUser({ email, password: tempPassword, displayName: name });
+  const user = await adminAuth().createUser({ email, password: tempPassword, displayName: name, ...(fixed?.blocked ? { disabled: true } : {}) });
   const ts = nowIso();
-  const empId = await nextEmployeeId(companyId);
+  const reserved = fixed?.empId || '';
+  const reservedTaken = !!reserved && !(await db().collection('employees').where('companyId', '==', companyId).where('empId', '==', reserved).get()).empty;
+  const empId = reserved && !reservedTaken ? reserved : await nextEmployeeId(companyId);
   const employee: EmployeeDoc = {
     id: user.uid,
     authUid: user.uid,
@@ -712,7 +717,7 @@ async function createUserInternal(actor: AuthContext, companyId: string, body: a
     role: 'EMPLOYEE',
     perms: [],
     authorizedModules: 'ALL',
-    active: true,
+    active: !fixed?.blocked,
     createdAt: ts,
     updatedAt: ts,
   };
@@ -742,6 +747,33 @@ async function createUserInternal(actor: AuthContext, companyId: string, body: a
     // Set when no invite went out and there is no link to share either, so the screen can say so instead of claiming success.
     inviteError: !invite && body.sendInvite !== false ? inviteError : undefined,
   };
+}
+
+/** A joiner's account that cannot sign in yet (see onboardingAccount.ts). Ordinary Employee role only, no email sent. */
+export async function createBlockedJoinerAccount(companyId: string, p: { name: string; email: string; title?: string; empId?: string }): Promise<{ uid: string; empId: string }> {
+  const system = { uid: 'system', email: '', companyId, isCompanyAdmin: true, perms: [] } as unknown as AuthContext;
+  const row = await createUserInternal(system, companyId, { name: p.name, email: p.email, title: p.title || '', roleIds: [`${companyId}_employee`], sendInvite: false }, undefined, undefined, { empId: p.empId, blocked: true });
+  return { uid: row.userId, empId: row.empId };
+}
+
+async function joinerRecord(companyId: string, uid: string): Promise<{ ref: DocumentReference; emp: EmployeeDoc }> {
+  const ref = await findEmployeeRef(uid);
+  const emp = ref ? ((await ref.get()).data() as EmployeeDoc) : null;
+  if (!ref || !emp || emp.companyId !== companyId) throw new AuthError(404, 'Employee not found.');
+  return { ref, emp };
+}
+
+export async function setJoinerActive(companyId: string, uid: string, active: boolean): Promise<void> {
+  const { ref, emp } = await joinerRecord(companyId, uid);
+  if (active && emp.active === false) await ensureSeatAvailable(companyId);
+  await ref.update({ active, updatedAt: nowIso() });
+  await syncUser(uid);
+}
+
+/** Emails the set-password invitation. False when the email did not go out. */
+export async function inviteJoiner(companyId: string, uid: string, origin?: string): Promise<boolean> {
+  const { emp } = await joinerRecord(companyId, uid);
+  return (await sendInvite(emp.email, emp.name, (await loadCompany(companyId)).name, origin)).emailed;
 }
 
 /**

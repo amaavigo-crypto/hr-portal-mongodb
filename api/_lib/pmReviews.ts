@@ -9,7 +9,7 @@
  * Nobody approves a review they are the subject or the manager of. A shared review changes only through an audited amendment.
  */
 import {
-  REVIEW_WORDS, addDays, daysBetween, isDate, isRating, isSopResult, previousQuarter, quarterByKey, quarterOf, scoreReview,
+  REVIEW_WORDS, addDays, daysBetween, isDate, isRating, isSopResult, previousQuarter, quarterByKey, quarterOf, scoreReview, needsExample,
   type Quarter,
 } from '../../shared/pmEngine.js';
 import { openPlanOf } from './pmPlans.js';
@@ -248,6 +248,7 @@ async function reviewManager(c: C, b: any): Promise<Result> {
   for (const x of rv.snap.sops) if (isSopResult(b.sops?.[x.id])) sops[x.id] = b.sops[x.id];
   const m = {
     kpis: ratingsFrom(b.kpis, kIds), comps: ratingsFrom(b.comps, cIds), sops,
+    compNotes: Object.fromEntries(cIds.map((id: string) => [id, str(b.compNotes?.[id], 500)]).filter(([, v]: [string, string]) => v)),
     strengths: str(b.strengths, 2000), improve: str(b.improve, 2000), training: str(b.training, 1000), comment: str(b.comment, 3000), discussedOn: str(b.discussedOn, 10),
   };
   const draft = { ...rv, manager: m };
@@ -257,6 +258,8 @@ async function reviewManager(c: C, b: any): Promise<Result> {
     const missing = [...rv.snap.kpis.filter((k: any) => !m.kpis[k.id]).map((k: any) => k.kpi), ...rv.snap.comps.filter((x: any) => !m.comps[x.id]).map((x: any) => x.name), ...rv.snap.sops.filter((x: any) => !m.sops[x.id]).map((x: any) => `SOP: ${x.title}`)];
     if (missing.length) return bad(`Answer every line first. Missing: ${missing.slice(0, 6).join('; ')}${missing.length > 6 ? ` and ${missing.length - 6} more` : ''}.`);
     if (score.blocking.length) return bad(score.blocking.join(' '));
+    const noExample = needsExample(rv.snap.comps, m.comps, m.compNotes);
+    if (noExample.length) return bad(`A behaviour rated 1, 2 or 5 needs an example you saw at work. Add one for: ${noExample.join('; ')}.`);
     if (!isDate(m.discussedOn)) return bad('Enter the date you discussed this review with the employee. The review cannot go to HR before that conversation.');
     if (m.discussedOn > today() || m.discussedOn < rv.from) return bad('The discussion date must be between the start of the quarter and today.');
     if (m.comment.length < 10) return bad('Write an overall comment (a sentence or two).');

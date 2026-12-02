@@ -10,6 +10,7 @@ import { FlowRuns } from './hiringflow/FlowRuns';
 import { Segmented } from './hiring/shell/Segmented';
 import { FollowUps } from './hiringflow/FollowUps';
 import { QuickRules } from './hiringflow/QuickRules';
+import { InterviewSlots } from './hiringflow/InterviewSlots';
 import { ToastProvider } from './leave/ui';
 
 export type NewFlowStart = 'standard' | 'empty';
@@ -18,7 +19,7 @@ export type NewFlowStart = 'standard' | 'empty';
  * Hiring > Automation, for the people who manage hiring: build the flows and watch applicants move through them.
  * The tasks a flow creates are on Hiring Home.
  */
-export const HiringAutomationModule: React.FC<{ currentUser: User }> = () => {
+export const HiringAutomationModule: React.FC<{ currentUser: User; users: User[] }> = ({ users }) => {
   const [flow, setFlow] = useState<FlowState | null>(null);
   const load = useCallback(() => { flowService.state().then((r) => setFlow(r as any)).catch(() => undefined); }, []);
   useEffect(load, [load]);
@@ -36,7 +37,7 @@ export const HiringAutomationModule: React.FC<{ currentUser: User }> = () => {
       <div className="min-w-0 flex-1 space-y-5 overflow-y-auto px-4 pb-10 pt-4 sm:px-8">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Segmented<FlowSection> label="Automation views" value={view === 'flow' ? 'workflows' : view} onChange={(v) => flowNav.setSection(v)} options={[
-            { value: 'workflows', label: 'Flows' }, { value: 'rules', label: 'Quick rules' }, { value: 'followups', label: 'Follow-ups' }, { value: 'runs', label: 'Applicant progress', badge: flow?.counts?.STUCK }, { value: 'activity', label: 'Activity' },
+            { value: 'workflows', label: 'Flows' }, { value: 'rules', label: 'Quick rules' }, { value: 'followups', label: 'Follow-ups' }, { value: 'slots', label: 'Interview slots' }, { value: 'runs', label: 'Applicant progress', badge: flow?.counts?.STUCK }, { value: 'activity', label: 'Activity' },
           ]} />
           {view === 'workflows' && <button type="button" onClick={() => toBuilder(null, true)} className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg bg-[#4C3EB0] px-4 text-[13px] font-semibold text-white hover:bg-[#3F3393]"><Plus className="h-4 w-4" />New flow</button>}
         </div>
@@ -44,6 +45,7 @@ export const HiringAutomationModule: React.FC<{ currentUser: User }> = () => {
         {view === 'flow' && <FlowBuilder key={target.n} onChanged={load} initialFamilyId={target.id} startAdding={target.adding} startFrom={target.from} onBack={toList} />}
         {view === 'rules' && <QuickRules />}
         {view === 'followups' && <FollowUps onShowActivity={() => flowNav.setSection('activity')} />}
+        {view === 'slots' && <InterviewSlots users={users} />}
         {view === 'runs' && <FlowRuns people={flow?.people || []} onChanged={load} />}
         {view === 'activity' && <AutomationActivity />}
       </div>

@@ -1,19 +1,57 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { BellRing, CheckCircle2, ChevronRight, Clock, Loader2, RefreshCw, X } from 'lucide-react';
 import type { WidgetTarget } from '../../shared/dashboard';
 import type { AttentionState } from './useAttention';
+import { pipelineService } from '../services/pipelineService';
+import { formatIST } from '../utils/dateFormat';
 
 interface Props {
   isOpen: boolean;
   onClose: () => void;
   state: AttentionState;
   onOpen: (target: WidgetTarget) => void;
+  /** Opens the screen a hiring update points to. */
+  onOpenUpdate: (link: string) => void;
+  hiringUnread: number;
+  onHiringRead: (unread: number) => void;
 }
 
 const waitText = (d?: number) => (d === undefined || d <= 0 ? '' : d === 1 ? 'waiting 1 day' : `waiting ${d} days`);
 
+/** The signed-in person's own interview and hiring updates. `onItems` reports how many there are and how many are unread. */
+const HiringUpdates: React.FC<{ onOpen: (link: string) => void; onItems: (total: number, unread: number) => void }> = ({ onOpen, onItems }) => {
+  const [items, setItems] = useState<any[]>([]);
+  useEffect(() => { pipelineService.updates().then((r: any) => setItems(r.items || [])).catch(() => undefined); }, []);
+  useEffect(() => { if (items.length) onItems(items.length, items.filter((n) => !n.read).length); }, [items, onItems]);
+  if (!items.length) return null;
+  const read = (b: { ids?: string[]; all?: boolean }) => {
+    setItems((all) => all.map((n) => (b.all || b.ids?.includes(n.id) ? { ...n, read: true } : n)));
+    return pipelineService.updatesRead(b).catch(() => undefined);
+  };
+  return (
+    <section aria-label="Your updates" className="mb-4">
+      <div className="mb-2 flex items-center justify-between">
+        <h3 className="text-xs font-bold uppercase tracking-wide text-slate-500">Hiring updates</h3>
+        {items.some((n) => !n.read) && <button type="button" onClick={() => void read({ all: true })} className="cursor-pointer text-[11px] font-semibold text-[#4C3EB0] hover:underline">Mark all read</button>}
+      </div>
+      <ul className="space-y-2">
+        {items.map((n) => (
+          <li key={n.id}>
+            <button type="button" onClick={() => { void read({ ids: [n.id] }).then(() => onOpen(n.link)); }} className={`w-full cursor-pointer rounded-xl border p-3 text-left text-xs hover:border-slate-300 ${n.read ? 'border-slate-200 bg-white' : 'border-brand-200 bg-brand-50/60'}`}>
+              <span className="flex items-center justify-between gap-2"><span className="font-bold text-slate-900">{n.title}</span><span className="shrink-0 text-[10px] text-slate-400">{formatIST(n.createdAt)}</span></span>
+              <span className="mt-0.5 block text-slate-600">{n.body}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+};
+
 /** The bell's panel: what needs this person's attention right now, and the short list of updates. */
-export const NotificationCenter: React.FC<Props> = ({ isOpen, onClose, state, onOpen }) => {
+export const NotificationCenter: React.FC<Props> = ({ isOpen, onClose, state, onOpen, onOpenUpdate, hiringUnread, onHiringRead }) => {
+  const [hiringCount, setHiringCount] = useState(0);
+  const onHiringItems = useCallback((count: number, left: number) => { setHiringCount(count); onHiringRead(left); }, [onHiringRead]);
   const [tab, setTab] = useState<'attention' | 'updates'>('attention');
   const { attention, updates, unread, loading, refresh, markRead } = state;
 
@@ -50,7 +88,7 @@ export const NotificationCenter: React.FC<Props> = ({ isOpen, onClose, state, on
         </header>
 
         <div className="flex gap-1 border-b border-slate-200 px-4 pt-3 text-xs font-bold">
-          {([['attention', `Needs attention${total ? ` (${total})` : ''}`], ['updates', `Updates${unread ? ` (${unread})` : ''}`]] as const).map(([k, label]) => (
+          {([['attention', `Needs attention${total ? ` (${total})` : ''}`], ['updates', `Updates${unread + hiringUnread ? ` (${unread + hiringUnread})` : ''}`]] as const).map(([k, label]) => (
             <button key={k} type="button" onClick={() => setTab(k)} className={`rounded-t-lg px-4 py-2 ${tab === k ? 'border-b-2 border-[#6050D0] text-[#6050D0]' : 'text-slate-500 hover:text-slate-800'}`}>{label}</button>
           ))}
         </div>
@@ -101,11 +139,12 @@ export const NotificationCenter: React.FC<Props> = ({ isOpen, onClose, state, on
 
           {tab === 'updates' && (
             <div className="p-4">
+              <HiringUpdates onOpen={(link) => { onClose(); onOpenUpdate(link); }} onItems={onHiringItems} />
               {unread > 0 && (
                 <div className="mb-3 text-right"><button type="button" onClick={() => void markRead('all')} className="text-xs font-bold text-slate-500 hover:text-slate-800">Mark all read</button></div>
               )}
-              {updates.length === 0 && <p className="py-10 text-center text-sm text-slate-400">No updates yet.</p>}
-              <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200">
+              {updates.length === 0 && hiringCount === 0 && <p className="py-10 text-center text-sm text-slate-400">No updates yet.</p>}
+              <ul className={updates.length ? 'divide-y divide-slate-100 rounded-xl border border-slate-200' : 'hidden'}>
                 {updates.map((n) => (
                   <li key={n.id}>
                     <button

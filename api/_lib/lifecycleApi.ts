@@ -11,6 +11,7 @@
  */
 import { base64Bytes, ensureStorageRoom } from './usage.js';
 import { authErrorResponse, requireActiveTenant, type AuthContext, featureGate } from './authContext.js';
+import { readProfilePhoto, writeProfilePhoto } from './profilePhoto.js';
 import { hasPerm } from '../../shared/permissions.js';
 import {
   audit, db, loadPeople, loadProfiles, notify, nowIso, personByUid, profileId, profileOf, str, companyLabel, type Person, type Profile,
@@ -825,7 +826,7 @@ async function profileGet(w: Who, q: any): Promise<Result> {
     canEdit: w.canManage,
     canPhoto: w.canManage || uid === w.uid,
     profile: {
-      uid, photo: typeof x.photo === 'string' ? x.photo : '', name: person.name, email: person.email, empId: person.empId, department: person.department, title: person.title, active: person.active,
+      uid, photo: await readProfilePhoto(w.cid, uid), name: person.name, email: person.email, empId: person.empId, department: person.department, title: person.title, active: person.active,
       salutation: x.salutation || '', firstName: x.firstName || fallbackFirst, middleName: x.middleName ?? fallbackMiddle, lastName: x.lastName || fallbackLast,
       shortName: x.shortName || '', nameInLocal: x.nameInLocal || '', machineCode: x.machineCode || '', oldCode: x.oldCode || '', mobile: x.mobile || '',
       gender: x.gender || (pr?.gender === 'M' ? 'Male' : pr?.gender === 'F' ? 'Female' : pr?.gender === 'O' ? 'Other' : ''),
@@ -879,7 +880,7 @@ async function profileSave(w: Who, body: any): Promise<Result> {
   return ok({});
 }
 
-// Profile photo: a small square JPEG (the browser crops and shrinks it) kept on the employeeProfiles document.
+// Profile photo: a small square JPEG (the browser crops and shrinks it). Storage is in profilePhoto.ts.
 // The person themselves or HR can change it. An empty dataUrl removes it.
 const MAX_PHOTO_CHARS = 150_000;
 async function profilePhotoSave(w: Who, body: any): Promise<Result> {
@@ -894,9 +895,7 @@ async function profilePhotoSave(w: Who, body: any): Promise<Result> {
     const head = Buffer.from(m[1].slice(0, 8), 'base64');
     if (!(head[0] === 0xff && head[1] === 0xd8)) return fail(400, 'That file is not a valid photo.');
   }
-  const ref = db().collection('employeeProfiles').doc(profileDocId(w.cid, uid));
-  const cur = await ref.get();
-  await ref.set(clean({ ...(cur.exists ? cur.data() : {}), photo: dataUrl, uid, companyId: w.cid, updatedAt: nowIso(), updatedBy: w.uid }));
+  await writeProfilePhoto(w.cid, uid, dataUrl, w.uid);
   return ok({});
 }
 

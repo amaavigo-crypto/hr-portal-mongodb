@@ -10,6 +10,7 @@ import { Okrs, Probation, Promotions, Quarterly } from './hrbp/TalentCycle';
 import { MyHrbp, MyLearning, Recognition, WellnessList } from './hrbp/SelfService';
 import { ProjectPlanner } from './hrbp/ProjectPlanner';
 import { MySkills, TeamSkills } from './hrbp/Skills';
+import { TalentSuggest } from './hrbp/TalentSuggest';
 import { hrbpService } from '../services/hrbpService';
 import { hrbpNav, hrbpNavItems, type Section } from './hrbp/hrbpNav';
 import { useLoad } from './common/loadUi';
@@ -79,6 +80,8 @@ export const HrbpModule: React.FC<{ currentUser: User; users: User[] }> = ({ cur
       );
       case 'transfer': return <Transfers users={users} />;
       case 'talent': return (
+        <div className="space-y-4">
+        <TalentSuggest />
         <GenericManager key="talent" title="Quarterly talent review" subtitle="Rate performance and potential from 1 to 3 to place each person on the 9-box grid." prefix="talent" users={users} allowDelete={false}
           fields={[
             { key: 'employeeUid', label: 'Employee', type: 'person' }, { key: 'quarter', label: 'Quarter', type: 'text', hint: 'Like 2026-Q4. Empty = this quarter.' },
@@ -86,6 +89,7 @@ export const HrbpModule: React.FC<{ currentUser: User; users: User[] }> = ({ cur
             { key: 'flightRisk', label: 'Flight risk', type: 'select', options: RISK }, { key: 'notes', label: 'Notes', type: 'textarea' },
           ]}
           row={(t) => ({ title: `${t.employeeName} - ${t.quarter}`, sub: `${t.box?.label || ''}${t.notes ? ` - ${t.notes}` : ''}`, pill: { text: `${t.flightRisk.toLowerCase()} risk`, tone: riskTone(t.flightRisk) } })} />
+        </div>
       );
       case 'kpi': return (
         <GenericManager key="kpi" title="KPI governance" subtitle="Green is 90% of target or more, amber 70%, red below." prefix="kpi" users={users}

@@ -114,6 +114,21 @@ export const PACK_DOCS: { key: PackDoc; label: string; editable: boolean }[] = [
   { key: 'agreement', label: 'Employment agreement', editable: true },
 ];
 
+/** The documents that go to the candidate. Offers saved before HR could choose have no list, so everything goes. */
+export function includedDocs(include: unknown): PackDoc[] {
+  const all = PACK_DOCS.map((d) => d.key);
+  return Array.isArray(include) ? all.filter((k) => include.includes(k)) : all;
+}
+
+export function pickPack(pack: Record<string, string> | null | undefined, include: unknown): Record<string, string> {
+  return Object.fromEntries(includedDocs(include).filter((k) => pack?.[k]).map((k) => [k, pack![k]]));
+}
+
+/** Placeholders still unfilled in the documents that will be sent. A document that is left out never blocks sending. */
+export function unfilledFields(pack: Record<string, string> | null | undefined, include: unknown): string[] {
+  return [...new Set([...Object.values(pickPack(pack, include)).join('\n').matchAll(/\{\{([a-z0-9_]+)\}\}/gi)].map((m) => m[1]))];
+}
+
 const SIGN = '\n\nYours sincerely,\n\n{{signatory_name}}\n{{signatory_title}}\n{{company_name}}';
 
 export const DEFAULT_PACK_TEMPLATES: Record<Exclude<PackDoc, 'compensation'>, string> = {

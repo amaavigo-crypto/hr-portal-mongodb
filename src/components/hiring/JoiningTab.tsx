@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { joiningService } from '../../services/hiringExtraService';
+import { joiningService, offerService } from '../../services/hiringExtraService';
 import { Card, ConfirmButton, EmptyState, Field, Notice, btnGhost, btnPrimary, input, todayIst, useRunner } from '../leave/ui';
 import { Loading, Pill, useLoad } from '../common/loadUi';
 
@@ -18,6 +18,9 @@ const Board: React.FC = () => {
       {rows.map((r) => (
         <Card key={r.offerId} title={`${r.candidateName} - ${r.designation}`} subtitle={`Joining ${r.joiningDate}${r.employeeId ? ` - ${r.employeeId}` : ''}`} right={<Pill tone={r.offerStatus === 'JOINED' ? 'green' : 'blue'}>{r.offerStatus === 'JOINED' ? 'Joined' : 'Accepted'}</Pill>}>
           {r.onboardingError && <Notice tone="warn">Onboarding did not start automatically: {r.onboardingError}</Notice>}
+          {r.offerStatus === 'ACCEPTED' && !r.onboardingId && (
+            <button className={`${btnPrimary} mb-2`} disabled={busy} onClick={() => run(async () => { await offerService.act({ id: r.offerId, action: 'retry-onboarding' }); await b.reload(); }, 'Onboarding started.')}>Start onboarding</button>
+          )}
           <div className="flex flex-wrap gap-1.5 text-xs">
             <Pill tone={r.docsUploaded >= r.docsRequired ? 'green' : 'amber'}>documents {r.docsUploaded}/{r.docsRequired}</Pill>
             <Pill tone={r.emergency ? 'green' : 'amber'}>emergency contact {r.emergency ? 'given' : 'missing'}</Pill>

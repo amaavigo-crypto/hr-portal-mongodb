@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { routeHome } from '../api/_lib/homeApi.ts';
 import { __useFakeAdmin } from '../api/_lib/firebaseAdmin.ts';
 import { FakeFirestore } from './fakeFirestore.ts';
 import { routeLifecycle } from '../api/_lib/lifecycleApi.ts';
@@ -236,6 +237,23 @@ assert.equal((await call(EMP, 'POST', 'profile-photo-save', { dataUrl: 'data:ima
 assert.equal((await call(EMP, 'POST', 'profile-photo-save', { dataUrl: 'data:image/jpeg;base64,AAAAAAAAAAAA' })).status, 400, 'not a real JPEG');
 await ok(EMP, 'POST', 'profile-photo-save', { dataUrl: '' });
 assert.equal((await call(EMP, 'GET', 'profile')).json.profile.photo, '', 'photo removed');
+
+// one photo on every screen: the account menu and Home card read 'my-photo', the profile page reads 'profile'
+const mine2 = async () => (await routeHome({ method: 'GET', action: 'my-photo', headers: EMP, body: {}, query: {} })).json.photo;
+const menuSave = async (photo: string) => assert.equal((await routeHome({ method: 'POST', action: 'my-photo', headers: EMP, body: { photo }, query: {} })).status, 200);
+const pagePhoto = async () => (await call(EMP, 'GET', 'profile')).json.profile.photo;
+await ok(EMP, 'POST', 'profile-photo-save', { dataUrl: JPEG });
+assert.equal(await mine2(), JPEG, 'uploaded on the profile page, shown on Home');
+await menuSave('');
+assert.equal(await pagePhoto(), '', 'removed from the menu, gone from the profile page');
+await menuSave(JPEG);
+assert.equal(await pagePhoto(), JPEG, 'uploaded from the menu, shown on the profile page');
+await ok(EMP, 'POST', 'profile-photo-save', { dataUrl: '' });
+assert.equal(await mine2(), '', 'removed on the profile page, gone from Home');
+// a photo saved earlier in only one place still shows
+fdb.seed('employeeProfiles', `${CID}__u_emp`, { companyId: CID, uid: 'u_emp', photo: JPEG });
+assert.equal(await mine2(), JPEG);
+fdb.seed('employeeProfiles', `${CID}__u_emp`, { companyId: CID, uid: 'u_emp', photo: '' });
 assert.equal((await call(FOREIGN, 'GET', 'profile', {}, { uid: 'u_emp' })).status, 404, 'another company cannot read it');
 
 // ---- employee identity

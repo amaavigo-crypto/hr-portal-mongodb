@@ -94,6 +94,17 @@ async function main() {
   // ---- the documents must be complete before sending
   assert.equal((await call(HR, 'POST', 'offer-act', { id, action: 'send' })).status, 400, 'company_address is missing');
   const fix = (t: string) => t.replace(/\{\{company_address\}\}/g, 'Mumbai office');
+
+  // ---- HR chooses which documents go
+  const pick = (include: unknown) => call(HR, 'POST', 'offer-pack-save', { id, docs: {}, include });
+  assert.equal((await pick([])).status, 400, 'at least one document');
+  assert.equal((await pick(['payslip'])).status, 400, 'unknown document');
+  assert.equal((await pick('nda')).status, 400, 'not a list');
+  const only = await pick(['compensation', 'nda']);
+  assert.deepEqual(only.json.missing, [], 'documents left out do not block sending');
+  assert.ok((await pick(['offerLetter'])).json.missing.includes('company_address'), 'ticking it again brings its fields back');
+  assert.equal(Object.keys((await call(HR, 'GET', 'offer-get', {}, { id })).json.item.pack).length, 5, 'HR keeps every document');
+  await pick(['offerLetter', 'compensation', 'checklist', 'nda']);
   const saved = await call(HR, 'POST', 'offer-pack-save', { id, docs: { offerLetter: fix(approved.pack.offerLetter), agreement: fix(approved.pack.agreement), nda: fix(approved.pack.nda), checklist: fix(approved.pack.checklist) } });
   assert.equal(saved.status, 200);
   assert.deepEqual(saved.json.missing, []);
@@ -115,6 +126,8 @@ async function main() {
   assert.equal(pub.json.canRespond, true);
   assert.equal(pub.json.ctcLpa, 10.5);
   assert.ok(pub.json.pack.nda.includes('NON-DISCLOSURE'));
+  assert.deepEqual(Object.keys(pub.json.pack), ['offerLetter', 'compensation', 'checklist', 'nda'], 'the candidate gets only the ticked documents');
+  assert.equal(JSON.stringify(pub.json).includes('EMPLOYMENT AGREEMENT'), false);
   assert.equal(pub.json.pack.id, undefined);
   assert.equal(JSON.stringify(pub.json).includes('justification'), false, 'internal notes are not shown to the candidate');
   assert.equal((await call({}, 'POST', 'offer-public-respond', { token, response: 'MAYBE' })).status, 400);
@@ -148,6 +161,7 @@ async function main() {
   assert.ok(final.onboardingId, 'onboarding was started automatically: ' + JSON.stringify(final.onboardingError));
   assert.equal(fdb.all('onboardings').length, 1);
   assert.equal(fdb.all('onboardings')[0].onboardingDate, again.joiningDate);
+  assert.equal((await call(HR, 'POST', 'offer-act', { id, action: 'retry-onboarding' })).status, 409, 'no second onboarding');
 
   // ---- after acceptance: HR marks the joining
   assert.equal((await call(HR, 'POST', 'offer-act', { id, action: 'send' })).status, 409);

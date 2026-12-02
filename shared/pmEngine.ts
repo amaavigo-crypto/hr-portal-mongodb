@@ -175,6 +175,20 @@ export function scoreReview(input: ScoreInput, w: Weights): Score {
   return { results, behaviour, sop, overall, band: bandOf(overall), missing, used, criticalBreach, blocking };
 }
 
+/** Ratings at the ends of the scale (1, 2 and 5) must be backed by an example the manager saw at work. */
+export const EXAMPLE_RATINGS = [1, 2, 5];
+export const MIN_EXAMPLE = 10;
+/** Names of behaviours rated 1, 2 or 5 without an example of at least MIN_EXAMPLE characters. */
+export function needsExample(comps: { id: string; name: string }[], ratings: Record<string, unknown>, notes: Record<string, string> = {}): string[] {
+  return comps.filter((x) => EXAMPLE_RATINGS.includes(ratings[x.id] as number) && (notes[x.id] || '').trim().length < MIN_EXAMPLE).map((x) => x.name);
+}
+
+/** The 9-box performance level (1-3) suggested by a review's overall score. HR still decides; potential is never suggested. */
+export function nineBoxLevel(overall: number | null | undefined): 1 | 2 | 3 | null {
+  if (overall === null || overall === undefined || !Number.isFinite(overall)) return null;
+  return overall < 2.5 ? 1 : overall < 3.75 ? 2 : 3;
+}
+
 /** What follows a published review. */
 export type GrowthType = 'IMPROVEMENT' | 'DEVELOPMENT' | 'RECOGNITION';
 export const growthFor = (overall: number | null): GrowthType => (overall !== null && overall < 2.5 ? 'IMPROVEMENT' : overall !== null && overall >= 4 ? 'RECOGNITION' : 'DEVELOPMENT');

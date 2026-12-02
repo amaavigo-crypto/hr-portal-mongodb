@@ -75,6 +75,9 @@ async function companyOfKey(key: string): Promise<{ cid: string; id: string } | 
   const snap = await db().collection('attendanceApiKeys').doc(id).get();
   const d: any = snap.exists ? snap.data() : null;
   if (!d || d.active === false || !d.companyId) return undefined;
+  // A key stops working while its company is pending, rejected or suspended, as a sign-in does.
+  const company: any = (await db().collection('companies').doc(d.companyId).get()).data();
+  if (!company || company.status !== 'ACTIVE') return undefined;
   return { cid: d.companyId, id };
 }
 

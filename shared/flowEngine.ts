@@ -134,9 +134,11 @@ export const STEP_INFO: Record<StepType, StepInfo> = {
     type: 'interview', label: 'Interview', does: 'An interview is scheduled and the panel gives blind feedback. The step finishes when everyone has submitted.', icon: '🗣️', manual: true, canFail: true, group: 'Check the candidate',
     fields: [
       { key: 'round', label: 'Name of this round', kind: 'text', hint: 'For example "Technical round".', required: true },
+      { key: 'scheduling', label: 'Who picks the time?', kind: 'select', options: [{ value: 'hr', label: 'I\'ll pick it (schedule and send the invite)' }, { value: 'candidate', label: 'Candidate picks it (the app sends a booking link)' }, { value: 'ask', label: 'Ask every time (choose for each candidate)' }] },
+      { key: 'bookingDays', label: 'Days the candidate has to pick a time', kind: 'number', min: 1, max: 14, hint: 'The times and interviewers come from Automation > Interview slots, for the same round name.', when: { key: 'scheduling', value: 'candidate' } },
       { key: 'minAverage', label: 'Lowest average score that passes (1 to 5)', kind: 'number', min: 1, max: 5, hint: 'Candidates below this are sent down the "does not work out" path.' },
     ],
-    defaults: { ...TITLE('Interview'), settings: { round: 'Interview', minAverage: 3 }, deadlineDays: 5 },
+    defaults: { ...TITLE('Interview'), settings: { round: 'Interview', minAverage: 3, scheduling: 'hr', bookingDays: 3 }, deadlineDays: 5 },
   },
   review: {
     type: 'review', label: 'Someone reviews the candidate', does: 'A person looks at the candidate and answers Yes or No.', icon: '👀', manual: true, canFail: true, group: 'Decide',
@@ -431,7 +433,7 @@ export function stepSentence(s: FlowStep, flow: Pick<FlowDoc, 'steps'>): string 
       const t = testSettings(s);
       return `The app makes a ${t.questions}-question test from the job description, emails it to the candidate (${t.minutes} minutes) and marks it. ${t.passPercent}% passes. ${t.onBelow === 'ask' ? `Below that, ${who} decides.` : fail()}`;
     }
-    case 'interview': return `${s.settings?.round || 'Interview'}: ${who} arranges it and the panel scores the candidate. An average below ${s.settings?.minAverage ?? 3} out of 5 does not pass. ${fail()}`;
+    case 'interview': return `${s.settings?.round || 'Interview'}: ${s.settings?.scheduling === 'candidate' ? 'the candidate picks a time from a booking link' : s.settings?.scheduling === 'ask' ? `${who} chooses who picks the time for each candidate` : `${who} arranges it`} and the panel scores the candidate. An average below ${s.settings?.minAverage ?? 3} out of 5 does not pass. ${fail()}`;
     case 'review': return `${who} answers Yes or No: "${s.settings?.question || '...'}". ${fail()}`;
     case 'approval': return `${who} approves or does not approve: "${s.settings?.question || '...'}". ${fail()}`;
     case 'condition': {

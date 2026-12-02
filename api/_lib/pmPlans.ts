@@ -269,6 +269,30 @@ async function planAck(c: C, b: any): Promise<Result> {
   return ok({ plan: next, message: 'Thank you. Your targets are acknowledged.' });
 }
 
+/**
+ * One click for the whole plan: the targets and every SOP not yet acknowledged.
+ * Reading stays a separate event: every SOP must have been opened first, or nothing is acknowledged.
+ */
+async function planAckAll(c: C, b: any): Promise<Result> {
+  const plan = await planOr404(c, b.id);
+  if (!plan || plan.uid !== c.ctx.uid) return notFound('Your plan');
+  if (plan.status !== 'ACTIVE') return bad('Your targets are not approved yet.');
+  const unread = (plan.sops || []).filter((x: any) => !x.ackAt && !x.openedAt);
+  if (unread.length) return bad(`Open and read ${unread.length > 1 ? 'these SOPs' : 'this SOP'} first: ${unread.map((x: any) => x.title).join('; ')}.`);
+  const now = new Date().toISOString();
+  const newlyAcked = (plan.sops || []).filter((x: any) => !x.ackAt);
+  if (plan.ackAt && !newlyAcked.length) return ok({ plan, message: 'Already acknowledged.' });
+  const sops = (plan.sops || []).map((x: any) => (x.ackAt ? x : { ...x, ackAt: now }));
+  const next = { ...plan, sops, ackAt: plan.ackAt || now };
+  await put('plans', next);
+  if (!plan.ackAt) { await audit(c, plan.id, 'PLAN_ACKNOWLEDGED', 'Acknowledged together with the SOPs', plan.uid); await clear(c, 'PLAN_ACK_LATE', plan.id, 'Acknowledged.'); }
+  for (const x of newlyAcked) {
+    await audit(c, plan.id, 'SOP_ACKNOWLEDGED', `${x.title} v${x.versionNumber}`, plan.uid);
+    await clear(c, 'SOP_ACK_LATE', `${plan.id}_${x.documentId}_${x.versionId}`, 'Acknowledged.');
+  }
+  return ok({ plan: next, message: 'Thank you. Your plan is acknowledged.' });
+}
+
 /** Reading and acknowledging are separate events: "I have read and understood" only works after the document was opened. */
 async function sopStep(c: C, b: any, step: 'open' | 'ack'): Promise<Result> {
   const plan = await planOr404(c, b.planId);
@@ -321,6 +345,7 @@ export const PLAN_ROUTES: Record<string, Route> = {
   'plan-approve': { method: 'POST', who: 'hr', run: (c, b) => planApprove(c, b) },
   'plan-return': { method: 'POST', who: 'hr', run: (c, b) => planReturn(c, b) },
   'plan-ack': { method: 'POST', who: 'any', run: (c, b) => planAck(c, b) },
+  'plan-ack-all': { method: 'POST', who: 'any', run: (c, b) => planAckAll(c, b) },
   'sop-open': { method: 'POST', who: 'any', run: (c, b) => sopStep(c, b, 'open') },
   'sop-ack': { method: 'POST', who: 'any', run: (c, b) => sopStep(c, b, 'ack') },
   plans: { method: 'GET', who: 'hr', run: (c, b, q) => planList(c, b, q) },

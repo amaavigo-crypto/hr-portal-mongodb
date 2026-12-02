@@ -33,9 +33,9 @@ export function siteOrigin(headers: Record<string, any>, fallbackProto = 'https'
   return host ? `${proto}://${host}` : '';
 }
 
-/** True for a request that should get a pre-rendered landing page (not the offer, screening or test links, which also live at "/"). */
+/** Public workflow links at the root use the app shell instead of the pre-rendered landing page. */
 export function isLandingRequest(path: string, query: Record<string, any> = {}): boolean {
-  if ('offer' in query || 'screen' in query || 'test' in query) return false;
+  if (['offer', 'screen', 'test', 'book', 'feedback', 'interview'].some((key) => key in query)) return false;
   return seoKeyForPath(path) !== null;
 }
 

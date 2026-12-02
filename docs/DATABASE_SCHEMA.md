@@ -760,7 +760,7 @@ Indexes: `{ companyId: 1 }`, `{ companyId: 1, kind: 1 }`
 
 Extra rules by `kind`: `flowRun`, `flowFamily`
 
-Known `kind` values: `posting`, `jdTemplate`, `referral`, `resume`, `scoreSettings`, `rating`, `position`, `assessment`, `screening`, `interview`, `offer`, `offerTpl`, `kitTemplate`, `flow`, `flowFamily`, `flowRun`, `flowTask`, `skillTest`, `scrlink`, `google`, `data`, `mapping`, `policy`, `followupSettings`, `followupLog`, `quickRule`, `quickRun`, `careersPage`, `careersQuota`
+Known `kind` values: `posting`, `jdTemplate`, `referral`, `resume`, `scoreSettings`, `rating`, `position`, `assessment`, `screening`, `interview`, `offer`, `offerTpl`, `kitTemplate`, `flow`, `flowFamily`, `flowRun`, `flowTask`, `skillTest`, `scrlink`, `google`, `data`, `mapping`, `policy`, `followupSettings`, `followupLog`, `quickRule`, `quickRun`, `careersPage`, `careersQuota`, `booking`, `slotPlan`, `ivHold`, `meetDefault`
 
 ## homeSettings
 
@@ -1704,12 +1704,13 @@ Indexes: `{ companyId: 1 }`
 
 ## profilePhotos
 
-Employee profile photos as small data URLs. Document id = employee id.
+Employee profile photos as small data URLs. Document id = companyId__uid.
 
 | Field | Type | | Allowed values |
 | --- | --- | --- | --- |
 | `companyId` | string |  |  |
-| `dataUrl` | string |  |  |
+| `uid` | string |  |  |
+| `photo` | string |  |  |
 | `updatedAt` | string |  |  |
 
 Indexes: `{ companyId: 1 }`
