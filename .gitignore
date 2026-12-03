@@ -9,3 +9,6 @@ coverage/
 migration-password-links.csv
 *service-account*.json
 hr.json
+
+# uploaded files (private data)
+data/

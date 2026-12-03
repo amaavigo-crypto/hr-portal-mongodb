@@ -15,7 +15,7 @@
  *   5. Writes migration-password-links.csv: a password-set link per person (send these, or let people
  *      use "Forgot password"). Keep the file private and delete it afterwards.
  *
- * It prints the company id: set it as HOME_COMPANY_ID. Safe to re-run: existing logins and records are
+ * It prints the company id. Safe to re-run: existing logins and records are
  * reused. Employees without a valid, unique email are listed and skipped.
  */
 import { writeFileSync } from 'node:fs';
@@ -130,7 +130,7 @@ async function main() {
   }
 
   writeFileSync('migration-password-links.csv', links.join('\n'));
-  console.log(`\nDone. Company id: ${companyId}\nSet HOME_COMPANY_ID=${companyId}`);
+  console.log(`\nDone. Company id: ${companyId}`);
   if (skipped.length) console.log(`\nSkipped (fix the email, then re-run):\n  ${skipped.join('\n  ')}`);
   console.log('\nPassword-set links saved to migration-password-links.csv (keep private, delete after use).');
 }
