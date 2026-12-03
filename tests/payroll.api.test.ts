@@ -415,6 +415,7 @@ const event = { workflow: 'PAY-WF-004', eventId: 'calendar-test-1', month: MONTH
 const firstEvent = await ok(PV, 'POST', 'automation', event);
 assert.deepEqual(await ok(PV, 'POST', 'automation', event), firstEvent);
 assert.equal((await call(PV, 'POST', 'automation', { ...event, month: NEXT })).status, 409);
+assert.equal((await call(PM, 'POST', 'automation', event)).status, 409);
 assert.equal((await call(EMP, 'POST', 'automation', event)).status, 403);
 assert.equal((await call(PV, 'POST', 'automation', { ...event, workflow: 'PAY-WF-009' })).status, 403);
 assert.equal((await call(PM, 'POST', 'automation', { ...event, workflow: 'PAY-WF-009' })).status, 409, 'legacy tenants cannot automate writes');

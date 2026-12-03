@@ -80,14 +80,17 @@ export async function runPayrollWorkflow(
     command = { uid, lastWorkingDay: exit.lastWorkingDay, month };
   }
   if (workflow.id === 'PAY-WF-020') command = { month, owner: input.owner, summary: input.summary };
-  const id = fingerprint([who.cid, who.ctx.uid, workflow.id, eventId]);
+  const id = fingerprint([who.cid, workflow.id, eventId]);
   const requestHash = fingerprint([workflow.id, workflow.method === 'GET' ? { month } : command]);
   const receipt = db().collection('payrollWorkflowReceipts').doc(id);
   const claim = await runPayrollTransaction(async (tx) => {
     const existing = (await tx.get(receipt)).data();
-    if (existing) return existing.requestHash === requestHash
-      ? (existing.result ?? fail(409, 'This workflow event is awaiting reconciliation.'))
-      : fail(409, 'This event ID was already used for a different request.');
+    if (existing) {
+      if (existing.requestHash !== requestHash || existing.actorUid !== who.ctx.uid) {
+        return fail(409, 'This event ID was already claimed for the workflow.');
+      }
+      return existing.result ?? fail(409, 'This workflow event is awaiting reconciliation.');
+    }
     tx.set(receipt, { companyId: who.cid, workflow: workflow.id, eventId, requestHash, month, actorUid: who.ctx.uid, status: 'PROCESSING', createdAt: nowIso() });
     return null;
   });

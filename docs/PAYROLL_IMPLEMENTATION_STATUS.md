@@ -114,7 +114,7 @@ Separate roles can grant aggregate analytics or payroll query resolution without
 
 ## Native workflow operation
 
-The payroll automation register accepts authorized workflow events through `POST /api/leave/payroll-automation`. Supply `workflow`, `month`, a stable `eventId`, and the native action's `input` where required. The company and actor come from the verified portal identity. The register stores a replayable result by tenant, actor and event ID. Reusing an ID with changed input returns a conflict. Review an interrupted `PROCESSING` receipt against the payroll audit before resubmitting a write. Workflow results exclude employee salaries, IDs and banking details.
+The payroll automation register accepts authorized workflow events through `POST /api/leave/payroll-automation`. Supply `workflow`, `month`, a stable `eventId`, and the native action's `input` where required. The company and actor come from the verified portal identity. The register deduplicates by tenant, workflow and event ID. The originating actor can replay the same request. A changed request or a different actor receives a conflict. Review an interrupted `PROCESSING` receipt against the payroll audit before resubmitting a write. Workflow results exclude employee salaries, IDs and banking details.
 
 The scheduler runs in the Express service and records calendar stages and overdue attention flags. Approval steps, payment submission, and statutory filings retain their authorized human or provider evidence.
 
@@ -131,3 +131,5 @@ The effective payroll policy may specify minimum wages by state and employee cat
 Controlled loan and advance recoveries start only after independent Finance review of employee authorization and disbursement evidence. Finance can pause or resume an outstanding recovery through an audited decision. Approved or locked payroll protects the reserved instalment.
 
 General payroll viewers receive masked bank and statutory identifiers on salary profiles. Controlled statutory exports require Finance/signatory authority or dedicated statutory-export access.
+
+A disposable MongoDB 8 replica-set smoke passed two synthetic payroll cycles with encrypted fields, immutable archival, historical correction posting and the native calendar. Employer-approved parallel baselines and sign-off are separate acceptance work.
