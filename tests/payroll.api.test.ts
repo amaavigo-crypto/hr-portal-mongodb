@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { calculateSha256 } from '../shared/documentContentHash.ts';
 import { __useFakeAdmin } from '../api/_lib/firebaseAdmin.ts';
 import { FakeFirestore } from './fakeFirestore.ts';
 import { routeLeave } from '../api/_lib/leaveApi.ts';
@@ -146,6 +147,11 @@ await ok(PM, 'POST', 'save-loan', { uid: 'u_other', label: 'Laptop loan', princi
 
 // ---------------------------------------------------------------- phases 2-3: run lifecycle
 assert.equal((await call(PM, 'POST', 'approve', { month: MONTH, expectedNet: 1 })).status, 409, 'nothing calculated yet');
+fdb.seed('hrbpItems', 'project-1', { companyId: CID, kind: 'projectPlan', status: 'APPROVED' });
+fdb.seed('hrbpItems', 'allocation-1', {
+  companyId: CID, kind: 'allocation', status: 'ACTIVE', uid: 'u_other', planId: 'project-1',
+  planName: 'Client project', pct: 40, from: `${MONTH}-01`, to: lastOfPrev,
+});
 const calc = await ok(PM, 'POST', 'calculate', { month: MONTH });
 assert.equal(calc.run.status, 'DRAFT');
 assert.equal(calc.lines.length, 4, 'four people have a structure');
@@ -296,5 +302,60 @@ assert.equal((await call(PM, 'POST', 'approve', { month: M3, expectedHash: bad.r
 const badSettings = await call(PM, 'POST', 'save-settings', { settings: { components: [{ id: 'a', code: 'A', name: 'A', kind: 'EARNING' }], ctcTemplate: [{ componentId: 'a', mode: 'BALANCE' }, { componentId: 'a', mode: 'BALANCE' }] } });
 assert.equal(badSettings.status, 400);
 assert.equal((await call(PM, 'GET', 'nope')).status, 404);
+
+// HRBP reports use the allocation captured on the paid run and reconcile to total employer cost.
+assert.equal((await call(EMP, 'GET', 'analytics', {}, { month: MONTH })).status, 403);
+const analytics = await ok(PV, 'GET', 'analytics', {}, { month: MONTH });
+assert.ok(analytics.projects.some((row: any) => row.id === 'project-1' && row.employerCost > 0));
+assert.equal(r2(analytics.projects.reduce((sum: number, row: any) => sum + row.employerCost, 0)), paid.run.totals.employerCost);
+await fdb.collection('hrbpItems').doc('allocation-1').update({ pct: 100 });
+assert.deepEqual((await ok(PV, 'GET', 'analytics', {}, { month: MONTH })).projects, analytics.projects);
+
+// Replay from the immutable version even when the active salary is different.
+assert.ok(paid.run.calculationVersionId);
+const reviewer = tokenFor('u_fin', ['payroll.view']);
+fdb.seed('payrollControls', CID, { companyId: CID, chain: { finance: ['u_fin'] } });
+const source = await ok(PV, 'GET', 'historical-source', {}, { month: MONTH, uid: 'u_emp' });
+const basic = source.components.find((component: any) => component.isBasic).id;
+const replayRequest = { month: MONTH, uid: 'u_emp', change: { salary: { [basic]: source.amounts[basic] + 1500 } } };
+assert.equal((await call(EMP, 'GET', 'historical-source', {}, { month: MONTH, uid: 'u_emp' })).status, 403);
+assert.equal((await call(PM, 'GET', 'historical-source', {}, { month: M3, uid: 'u_emp' })).status, 409);
+const historical = (await ok(PM, 'POST', 'historical-preview', replayRequest)).preview;
+assert.equal(historical.original.net, slip.line.net);
+assert.ok(historical.report.gross > 0);
+assert.ok(historical.report.statutory.pfWage > 0);
+const datedSource = await ok(PV, 'GET', 'historical-source', {}, { month: MONTH, uid: 'u_other' });
+const paidDate = Object.keys(datedSource.payableByDate).find((day) => datedSource.payableByDate[day] > 0);
+assert.ok(paidDate, 'historical attendance has a paid date to correct');
+const attendance = (await ok(PM, 'POST', 'historical-preview', {
+  month: MONTH, uid: 'u_other', change: { attendance: [{ date: paidDate, fraction: 0 }] },
+})).preview;
+assert.ok(attendance.report.gross < 0);
+assert.ok(attendance.report.net < 0);
+const submitted = await ok(PM, 'POST', 'historical-propose', { ...replayRequest, hash: historical.hash, evidence: 'Approved original salary evidence' });
+assert.equal((await call(PM, 'POST', 'historical-propose', { ...replayRequest, hash: historical.hash, evidence: 'Duplicate' })).status, 409);
+const review = { id: submitted.id, status: 'REVIEWED', hash: historical.hash, note: 'Reconciled with original payroll' };
+assert.equal((await call(PM, 'POST', 'historical-review', review)).status, 403);
+await ok(reviewer, 'POST', 'historical-review', review);
+assert.equal((await ok(PV, 'GET', 'historical-payroll', {}, { month: MONTH })).records[0].status, 'REVIEWED');
+assert.deepEqual((await ok(EMP, 'GET', 'payslip', {}, { month: MONTH })).line, slip.line);
+const archived = fdb.collection('payrollCalculationVersionLines').doc(`${paid.run.calculationVersionId}__u_emp`);
+const archivedRow = (await archived.get()).data()!;
+await archived.set({ ...archivedRow, snapshot: { ...archivedRow.snapshot, line: { ...archivedRow.snapshot.line, gross: 0 } } });
+assert.equal((await call(PM, 'POST', 'historical-preview', replayRequest)).status, 409, 'a tampered archive cannot be replayed');
+
+// All 15 blank templates enter the existing Document Governance review queue.
+const documentCreator = tokenFor('u_doc', ['payroll.manage', 'doc.create']);
+const dates = { effective: istToday(), reviewDue: addDays(istToday(), 365) };
+assert.equal((await call(PM, 'POST', 'payroll-documents', dates)).status, 403);
+assert.equal((await ok(documentCreator, 'POST', 'payroll-documents', dates)).created, 15);
+assert.equal((await ok(documentCreator, 'POST', 'payroll-documents', dates)).created, 0);
+const templateList = (await ok(PV, 'GET', 'payroll-documents')).templates;
+assert.equal(templateList.length, 15);
+assert.ok(templateList.every((entry: any) => entry.status === 'IN_REVIEW'));
+const template = (await fdb.collection('versions').doc(`${CID}__HR-PAY-DOC-010__1_0`).get()).data()!;
+assert.equal(template.documentMasterId, `${CID}__HR-PAY-DOC-010`);
+assert.ok(!template.rawContent.includes('1234567890'));
+assert.equal(template.contentHash, calculateSha256(template.rawContent));
 
 console.log('payroll api tests passed');

@@ -3,6 +3,7 @@
  * request/response helpers, access checks and loaders. No handlers live here.
  */
 import { authErrorResponse, requireActiveTenant, type AuthContext } from './authContext.js';
+import { MongoFirestore } from './mongoFirestore.js';
 import { hasPerm } from '../../shared/permissions.js';
 import { buildMonth, monthRange } from './leaveApi.js';
 import { pendingCorrections } from './leavePayroll.js';
@@ -85,6 +86,19 @@ export const clean = <T>(v: T): T => JSON.parse(JSON.stringify(v));
 export const structureId = (cid: string, uid: string) => `${cid}__${uid}`;
 export const runId = (cid: string, month: string) => `${cid}__${month}`;
 export const lineId = (cid: string, month: string, uid: string) => `${cid}__${month}__${uid}`;
+
+export async function runPayrollTransaction<T>(operation: (tx: any) => Promise<T>): Promise<T> {
+  const store = db();
+  try {
+    if (store instanceof MongoFirestore) return await store.runTransaction(operation, { requireAtomic: true });
+    return await store.runTransaction(operation);
+  } catch (error) {
+    if ((error as { code?: string })?.code === 'PAYROLL_TRANSACTION_REQUIRED') {
+      throw new PayrollError(503, 'Payroll reconciliation requires a transaction-capable MongoDB deployment.');
+    }
+    throw error;
+  }
+}
 
 export async function commitChunks(ops: { ref: any; data?: any; del?: boolean }[]) {
   for (let i = 0; i < ops.length; i += 400) {
@@ -283,6 +297,7 @@ export interface RunDoc {
   /** Fingerprint of the calculated figures; the approvals below are valid only while it is unchanged. */
   contentHash?: string;
   policyVersionId?: string;
+  calculationVersionId?: string;
   policyHash?: string;
   /** Exact rules used by the calculation, retained alongside the locked lines. */
   calculationRules?: PayrollSettings;
@@ -359,9 +374,13 @@ export interface LineDoc {
     payableByDate?: Record<string, number>;
     manualAdjustments?: import('../../shared/payrollAttendance.js').DatedOverride[];
     engineVersion?: 'monthly-decimal-v1';
+    salaryHasSegments?: boolean;
+    projectCostShares?: import('./payrollAnalytics.js').ProjectCostShare[];
+    projectAllocationConflict?: boolean;
     structure?: Pick<SalaryStructure, 'state' | 'gender' | 'pfApplicable' | 'esicApplicable' | 'pfOnActualWage'>;
     adjustmentIds?: string[];
     autoTds?: number;
+    taxReplay?: Pick<Parameters<typeof import('./payrollTax.js').monthlyTds>[0], 'decl' | 'paid' | 'fullMonth'>;
   };
 }
 
@@ -370,4 +389,8 @@ export async function loadLines(cid: string, month: string): Promise<LineDoc[]> 
   return snap.docs.map((d) => d.data() as LineDoc).sort((a, b) => a.employee.name.localeCompare(b.employee.name));
 }
 
-export const stripBank = (l: LineDoc) => { const { bank, ...rest } = l; void bank; return rest; };
+export const stripBank = ({ bank: _bank, calculationSnapshot, ...line }: LineDoc) => {
+  if (!calculationSnapshot) return line;
+  const { taxReplay: _taxReplay, ...snapshot } = calculationSnapshot;
+  return { ...line, calculationSnapshot: snapshot };
+};

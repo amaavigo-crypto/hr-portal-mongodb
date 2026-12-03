@@ -444,7 +444,7 @@ export class MongoFirestore {
     return api;
   }
 
-  async runTransaction<T>(fn: (tx: any) => Promise<T>, _opts?: unknown): Promise<T> {
+  async runTransaction<T>(fn: (tx: any) => Promise<T>, opts?: { requireAtomic?: boolean }): Promise<T> {
     const client = await this.client();
     if (client && transactionsSupported !== false) {
       try {
@@ -454,6 +454,7 @@ export class MongoFirestore {
         transactionsSupported = false;
       }
     }
+    if (opts?.requireAtomic && !this.testDb) throw Object.assign(new Error('A MongoDB replica set is required for this operation.'), { code: 'PAYROLL_TRANSACTION_REQUIRED' });
     return this.serial(() => this.optimistic(fn));
   }
 

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { inr, payrollService, previousMonth } from '../../services/payrollService';
+import { PayrollDocumentRegister } from './PayrollDocumentRegister';
 import { ExceptionRegister } from './ExceptionRegister';
 import { Card, Field, Notice, btnGhost, btnPrimary, input, useRunner } from '../leave/ui';
 
@@ -49,6 +50,7 @@ export const GovernanceTab: React.FC<{canManage:boolean; fixedMonth?: string}> =
 
         <div className="divide-y divide-slate-100">{data.tasks.map((t:any)=><div key={t.code} className="py-3 flex flex-wrap justify-between items-center gap-2"><div><div className="font-medium text-sm">{t.title}</div><div className="text-xs text-slate-500">{t.owner} · {t.status}{t.evidence?' · '+t.evidence:''}</div></div>{canManage&&!data.run?.closedAt&&<button className={btnGhost} onClick={()=>choose('task',t)}>{t.status==='DONE'?'Update evidence':'Record evidence'}</button>}</div>)}</div>
       </Card>
+      <PayrollDocumentRegister />
       <Card title="Payroll history"><div className="overflow-x-auto"><table className="w-full text-sm text-left"><thead className="text-xs text-slate-500"><tr>{['Period','Status','Gross','Net','Employer cost'].map(x=><th className="p-2" key={x}>{x}</th>)}</tr></thead><tbody className="divide-y divide-slate-100">{data.trends.map((t:any)=><tr key={t.month}><td className="p-2">{t.month}</td><td className="p-2">{t.closedAt ? 'CLOSED' : t.status}</td><td className="p-2 tabular-nums">{inr(t.totals.gross)}</td><td className="p-2 tabular-nums">{inr(t.totals.net)}</td><td className="p-2 tabular-nums">{inr(t.totals.employerCost)}</td></tr>)}</tbody></table></div></Card>
       <Card title="Recent payroll audit" subtitle="Latest 100 events; stored records are not truncated by this view."><div className="max-h-80 overflow-auto divide-y divide-slate-100">{data.audit.map((a:any)=><div key={a.id} className="py-2 text-xs"><strong>{a.action}</strong> · {a.outcome} · {a.month||'Company'}<div className="text-slate-500">{a.at} · {a.actorUid}</div></div>)}</div></Card>
     </>}

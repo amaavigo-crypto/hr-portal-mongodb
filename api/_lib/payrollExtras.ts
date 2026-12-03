@@ -28,7 +28,7 @@ import {
 } from './leaveCore.js';
 import {
   PayrollError, actorName, clean, commitChunks, fail, grossOf, lineId, loadInputs, loadLines, loadLoans, loadPayrollSettings, loadStructures,
-  money, needManage, needMonth, needOpenMonth, needView, ok, runOf, structureId, type Result, type Who,
+  money, needManage, needMonth, needOpenMonth, needView, ok, runOf, runPayrollTransaction, structureId, type Result, type Who,
 } from './payrollKit.js';
 import { createHash } from 'node:crypto';
 import { claimFlags, suggestCategory, type Flag, type ScanInfo } from '../../shared/claimScan.js';
@@ -890,7 +890,7 @@ async function paySettlement(who: Who, body: any): Promise<Result> {
   }
 
   const ref = db().collection('payrollSettlements').doc(settlementId(who.cid, uid));
-  return db().runTransaction(async (tx: any) => {
+  return runPayrollTransaction(async (tx: any) => {
     const current = (await tx.get(ref)).data() as SettlementDoc | undefined;
     if (!current || current.companyId !== who.cid || current.status !== 'APPROVED' || fingerprint(current) !== fingerprint(doc)) {
       return fail(409, 'The approved settlement changed. Refresh and reconcile again.');
