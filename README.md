@@ -11,6 +11,9 @@ Authentication (logins).
 - **Documents**: create or upload, edit, keep every version, compare, submit for review, approve or reject, publish.
 - **Acknowledgements**: people confirm they have read a published version; compliance views show who has not.
 - **Suggestions and re-review**: readers suggest changes; documents come up for review on their due date.
+- **File Library**: everyone's own folders and files (Word, PDF, text, Markdown, video), private until shared with a
+  department or the company, with search, preview and a 30-day Trash. Authors can start a document or a new version
+  from a Library file.
 - **Home**: what is waiting for you (to acknowledge, to review, to revise, due for review).
 - **Ask HR** (optional AI): read-only answers about the documents the person may read.
 - **Administration**: users, departments, roles and permissions, company details, audit trail.
@@ -60,6 +63,13 @@ Files are stored on the server's disk in `data/uploads` (keep it on persistent s
 (`api/_lib/storageToken.ts`) and open only the exact file they name. PDFs, images, audio, video and text open in the
 browser; everything else downloads (`api/_lib/storageFiles.ts`). Upload and file routes exist in `server.ts` only, not in
 the Vercel functions.
+
+### File Library
+
+Library files are stored in `data/library` (change with `LIBRARY_DIR`). Back it up along with `data/uploads`. The size limit
+is 100 MB per file (`LIBRARY_MAX_BYTES`); a proxy such as Nginx must allow uploads that large (`client_max_body_size 100m;`).
+Preview and download links last one hour and access is checked again every time they are opened. Files over 70 MB cannot be
+turned into a document. Uploads do not work on Vercel, which has no permanent disk.
 
 ## Daily jobs
 

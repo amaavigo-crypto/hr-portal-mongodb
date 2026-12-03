@@ -7,6 +7,7 @@ import {
   LogOut,
   PanelLeftClose,
   PanelLeftOpen,
+  Library,
 } from 'lucide-react';
 import { User } from '../types';
 import { AmaavigoLogo } from './AmaavigoLogo';
@@ -14,8 +15,8 @@ import { AmaavigoLogo } from './AmaavigoLogo';
 interface ApproverHeaderProps {
   currentUser: User;
   onLogout: () => void;
-  activeTab: 'reviewer' | 'compliance' | 'suggestions' | 'audit';
-  setActiveTab: (tab: 'reviewer' | 'compliance' | 'suggestions' | 'audit') => void;
+  activeTab: 'reviewer' | 'library' | 'compliance' | 'suggestions' | 'audit';
+  setActiveTab: (tab: 'reviewer' | 'library' | 'compliance' | 'suggestions' | 'audit') => void;
   notificationCount?: number;
   pendingComplianceCount?: number;
   suggestionsCount?: number;
@@ -84,6 +85,19 @@ export const ApproverHeader: React.FC<ApproverHeaderProps> = ({
             >
               <ShieldCheck className="w-3.5 h-3.5" />
               <span>Review Queue</span>
+            </button>
+
+            {/* File Library Tab */}
+            <button
+              id="approver-nav-library"
+              type="button"
+              onClick={() => setActiveTab('library')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center space-x-1.5 ${
+                activeTab === 'library' ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-600 hover:bg-white hover:text-slate-900'
+              }`}
+            >
+              <Library className="w-3.5 h-3.5" />
+              <span>Library</span>
             </button>
 
             {/* Compliance Tracker Tab */}
