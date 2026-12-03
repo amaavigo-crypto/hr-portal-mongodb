@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import { fingerprint, salaryForPeriod } from '../api/_lib/payrollGovernance.ts';
+import { starterPayrollSettings } from '../shared/payrollEngine.ts';
+assert.equal(fingerprint({ b: 2, a: 1 }), fingerprint({ a: 1, b: 2 }));
+assert.notEqual(fingerprint({ a: 1 }), fingerprint({ a: 2 }));
+const settings = starterPayrollSettings();
+settings.daysBasis='CALENDAR';
+const id=settings.components.find(c=>c.kind==='EARNING'&&c.prorate)!.id;
+const st:any={amounts:{[id]:45000},annualCtc:540000};
+const v=(date:string,amount:number)=>({effectiveFrom:date,amounts:{[id]:amount},annualCtc:amount*12,source:'TEST',by:'test',at:date});
+const versions=[v('2026-01-01',30000),v('2026-06-16',45000)];
+const row:any={paidDays:30,monthDays:30};
+assert.equal(salaryForPeriod(st,versions,row,'2026-05',settings).structure.amounts[id],30000);
+assert.equal(salaryForPeriod(st,versions,row,'2026-06',settings).structure.amounts[id],37500);
+assert.equal(salaryForPeriod(st,versions,row,'2026-06',settings).errors.length,0);
+assert.ok(salaryForPeriod(st,versions,{...row,paidDays:29},'2026-06',settings).errors.length);
+assert.ok(salaryForPeriod(st,[],row,'2026-06',settings).errors.length);
+console.log('Payroll governance tests passed');

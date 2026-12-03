@@ -12,6 +12,11 @@ const post = <T = any>(action: string, body: unknown = {}) => apiJson<T>(`/api/l
 
 export const payrollService = {
   me: () => get('me'),
+  governance: (month: string) => get('governance', { month }),
+  proposePolicy: (b: unknown) => post('policy-propose', b),
+  decidePolicy: (b: unknown) => post('policy-decide', b),
+  verifyProfile: (b: unknown) => post('profile-verify', b),
+  governanceTask: (b: unknown) => post('governance-task', b),
   myPayslips: () => get('my-payslips'),
   payslip: (month: string, uid?: string) => get('payslip', { month, uid }),
   settings: () => get('settings'),

@@ -79,7 +79,7 @@ export async function postCorrections(cid: string, req: LeaveRequest, unpaid: bo
 /** Corrections waiting for the given month, as loss-of-pay days per person. */
 export async function pendingCorrections(cid: string, month: string): Promise<PayrollCorrection[]> {
   const snap = await db().collection('leavePayrollInputs').where('companyId', '==', cid).where('applyMonth', '==', month).get();
-  return snap.docs.map((d) => d.data() as PayrollCorrection);
+  return snap.docs.map((d) => d.data() as PayrollCorrection).filter(c => c.status === 'PENDING');
 }
 
 /** Called when a month is locked: its pending corrections are now part of paid salary. */

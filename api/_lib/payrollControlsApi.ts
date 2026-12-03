@@ -14,6 +14,7 @@
  *   payrollCostAllocations/{companyId__uid}  how one person's cost is shared between cost centres
  */
 import { createHash } from 'node:crypto';
+import { requireControlledApproval, readiness, strictPayroll } from './payrollGovernance.js';
 import { db, loadPeople, nowIso, personByUid, str } from './leaveCore.js';
 import { istToday } from '../../shared/leaveEngine.js';
 import { maskAccount, r2 } from '../../shared/payrollEngine.js';
@@ -39,7 +40,7 @@ const saveControlsDoc = async (cid: string, c: Controls, by: string) =>
 /** Key order does not matter: the same figures always give the same fingerprint. */
 const canon = (v: any): any => (Array.isArray(v) ? v.map(canon) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, canon(v[k])])) : v);
 export function runHash(month: string, lines: LineDoc[]): string {
-  const body = [...lines].sort((a, b) => a.uid.localeCompare(b.uid)).map((l) => ({ uid: l.uid, inputs: l.inputs, line: l.line, bank: l.bank, ifsc: l.employee.ifsc, bankName: l.employee.bankName }));
+  const body = [...lines].sort((a, b) => a.uid.localeCompare(b.uid)).map((l) => ({ uid: l.uid, inputs: l.inputs, line: l.line, bank: l.bank, ifsc: l.employee.ifsc, bankName: l.employee.bankName, calculationSnapshot: l.calculationSnapshot }));
   return createHash('sha256').update(JSON.stringify(canon({ month, body }))).digest('hex');
 }
 
@@ -101,6 +102,7 @@ async function controlsSave(who: Who, body: any): Promise<Result> {
   const res = checkControls(body?.controls ?? body, prev);
   if (res.error) return fail(400, res.error);
   const c = res.controls!;
+  if (await strictPayroll(who.cid) && (!c.chain.enabled || !c.sod.enabled || !c.calendar.enabled || !c.calendar.requireFreeze)) return fail(409, 'Approved payroll policy requires three approvals, separation of duties and input freeze.');
   const active = new Set(people.filter((p) => p.active).map((p) => p.uid));
   for (const uid of [...c.chain.hr, ...c.chain.finance, ...c.chain.signatory]) if (!active.has(uid)) return fail(400, 'One of the chosen approvers is not an active employee.');
   await saveControlsDoc(who.cid, c, await actorName(who));
@@ -148,12 +150,14 @@ async function approvalStep(who: Who, body: any, deps: Deps): Promise<Result> {
     const fresh = await deps.calculateRun(who, month);
     lines = fresh.lines;
     run = fresh.run;
+    await requireControlledApproval(who, run);
     if (lines.length === 0) throw new PayrollError(409, 'There is nobody in this run.');
     const blocked = lines.filter((l) => l.line.blocking);
     if (blocked.length) throw new PayrollError(409, `Fix these first: ${blocked.slice(0, 5).map((l) => l.employee.name).join(', ')}${blocked.length > 5 ? ` and ${blocked.length - 5} more` : ''}.`);
     const { monthRange } = await import('./leaveApi.js');
     if (body?.force !== true && istToday() <= monthRange(month).to) throw new PayrollError(409, `${month} has not ended yet. Approve anyway only if you are sure the remaining days are paid.`);
   } else {
+    await requireControlledApproval(who, run);
     lines = await loadLines(who.cid, month);
   }
   const hash = runHash(month, lines);
@@ -262,9 +266,16 @@ async function paymentCreate(who: Who, body: any): Promise<Result> {
   if (existing) return ok({ payment: view(existing), existed: true });
   const [lines, c, by] = await Promise.all([loadLines(who.cid, month), loadControls(who.cid), actorName(who)]);
   const now = nowIso();
+  const strict = await strictPayroll(who.cid);
+  const checks = strict ? await readiness(who.cid) : [];
+  if (strict && (!c.entity.bankAccount || !c.entity.bankIfsc || !c.entity.bankName)) throw new PayrollError(409, 'Verify the company debit account before payment.');
   const instructions = buildInstructions(lines.map((l) => ({
     uid: l.uid, empId: l.employee.empId, name: l.employee.name, net: l.line.net, bankName: l.employee.bankName || '', account: l.bank.account || '', ifsc: l.employee.ifsc || '',
   })), maskAccount, now);
+  if (strict) for (const i of instructions) {
+    const check = checks.find(x=>x.uid===i.uid);
+    if (!check?.bankVerified) { i.status='BLOCKED'; i.reason='Independent bank verification required'; }
+  }
   const doc = {
     companyId: who.cid, month, status: 'READY', createdAt: now, createdBy: by, createdByUid: who.ctx.uid,
     debit: { bankName: c.entity.bankName, accountMasked: maskAccount(c.entity.bankAccount), ifsc: c.entity.bankIfsc },
@@ -328,6 +339,7 @@ async function paymentImport(who: Who, body: any): Promise<Result> {
   const csv = typeof body?.csv === 'string' ? body.csv : '';
   if (!csv.trim()) return fail(400, 'Paste or upload the bank response first.');
   if (csv.length > 2_000_000) return fail(400, 'The file is too large.');
+  if (await strictPayroll(who.cid) && p.submittedByUid === who.ctx.uid) return fail(403, 'An independent reviewer must import the bank response.');
   const parsed = parseBankResponse(csv);
   if (!parsed.rows.length) return fail(400, parsed.problems[0] || 'No rows were found.');
   const r = applyBankRows(p.instructions, parsed.rows, nowIso());
@@ -346,6 +358,11 @@ async function paymentMark(who: Who, body: any): Promise<Result> {
   if (!target) return fail(404, 'That person is not in this batch.');
   const ref = str(body?.ref, 60);
   const reason = str(body?.reason, 200);
+  if (await strictPayroll(who.cid)) {
+    if (target.status !== 'SUBMITTED') return fail(409, 'Only a submitted payment can be reconciled. Retry a failed payment before submitting it again.');
+    if (p.submittedByUid === who.ctx.uid) return fail(403, 'An independent reviewer must reconcile this payment.');
+    if (status === 'PAID' && (!ref || !reason)) return fail(400, 'Enter the bank reference and independent reconciliation evidence.');
+  }
   if (status === 'PAID' && !ref) return fail(400, 'Enter the bank reference (UTR) or a note saying how it was paid.');
   if (status !== 'PAID' && !reason) return fail(400, 'Write the reason, so it is on record.');
   const instructions = p.instructions.map((i: Instruction) => (i.uid === uid ? { ...i, status, ref: ref || i.ref, reason: status === 'PAID' ? '' : reason, updatedAt: nowIso() } : i));
@@ -360,12 +377,15 @@ async function paymentRetry(who: Who, body: any): Promise<Result> {
   const only: string[] | null = Array.isArray(body?.uids) && body.uids.length ? body.uids.map((x: any) => String(x)) : null;
   const structures = await loadStructures(who.cid);
   const lines = await loadLines(who.cid, month);
+  const strict = await strictPayroll(who.cid);
+  const checks = strict ? await readiness(who.cid) : [];
   const accountSnapshot = { ...(p.accountSnapshot || Object.fromEntries(lines.map((l) => [l.uid, l.bank.account || '']))) };
   let count = 0;
   const instructions = p.instructions.map((i: Instruction) => {
     if (!['FAILED', 'RETURNED', 'BLOCKED'].includes(i.status) || (only && !only.includes(i.uid))) return i;
     const st: any = structures.get(i.uid);
     const bankName = st?.bankName || i.bankName; const account = st?.bankAccount || ''; const ifsc = st?.ifsc || i.ifsc;
+    if (strict && !checks.find(x=>x.uid===i.uid)?.bankVerified) return i;
     if (!bankName || !account || !ifsc) return i; // still no details: stays blocked
     count++;
     accountSnapshot[i.uid] = account;
@@ -407,12 +427,13 @@ async function paymentClose(who: Who, body: any): Promise<Result> {
   const month = needMonth(body?.month);
   const p = await needPayment(who, month);
   const sum = paymentSummary(p.instructions);
-  if (!sum.allPaid) {
+  if (!sum.allPaid && p.instructions.length !== 0) {
     const left = sum.count - sum.by.PAID.count;
     throw new PayrollError(409, `${left} payment(s) are not confirmed paid yet (${sum.by.FAILED.count} failed, ${sum.by.RETURNED.count} returned, ${sum.by.BLOCKED.count} blocked, ${sum.by.READY.count + sum.by.SUBMITTED.count} waiting). Reconcile them first.`);
   }
   const run = await runOf(who.cid, month);
   if (!run || run.status !== 'LOCKED') throw new PayrollError(409, 'The run must be locked to close its payment.');
+  if (r2(sum.total) !== r2(run.totals.net)) throw new PayrollError(409, 'Payment batch total differs from approved payroll.');
   const by = await actorName(who);
   const now = nowIso();
   const paidOn = /^\d{4}-\d{2}-\d{2}$/.test(String(body?.paidOn)) ? String(body.paidOn) : istToday();

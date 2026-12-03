@@ -10,6 +10,7 @@ import { MyTax, TaxAdmin } from './payroll/TaxTab';
 import { InputsTab } from './payroll/InputsTab';
 import { MyPayslips } from './payroll/MyPayslips';
 import { PayrollSetup } from './payroll/PayrollSetup';
+import { GovernanceTab } from './payroll/GovernanceTab';
 import { RunTab } from './payroll/RunTab';
 import { StatutoryTab } from './payroll/StatutoryTab';
 import { PaymentsTab } from './payroll/PaymentsTab';
@@ -66,6 +67,7 @@ export const PayrollModule: React.FC<{ currentUser: User; inlineNav?: boolean }>
         {active === 'payslips' && <MyPayslips />}
         {active === 'claims' && <MyClaims />}
         {active === 'tax' && <MyTax />}
+        {active === 'governance' && <GovernanceTab canManage={me.canManage} />}
         {active === 'run' && <RunTab canManage={me.canManage} />}
         {active === 'inputs' && <InputsTab />}
         {active === 'adjustments' && <AdjustmentsTab canManage={me.canManage} />}

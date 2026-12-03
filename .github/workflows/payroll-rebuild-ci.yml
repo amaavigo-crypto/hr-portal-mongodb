@@ -1,0 +1,21 @@
+name: Payroll rebuild validation
+on:
+  push:
+    branches: [payroll-rebuild]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run lint
+      - run: bash scripts/run-tests.sh
+      - run: npm run build

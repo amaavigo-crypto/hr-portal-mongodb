@@ -257,6 +257,10 @@ export interface RunDoc {
   touchedBy?: string[];
   /** Fingerprint of the calculated figures; the approvals below are valid only while it is unchanged. */
   contentHash?: string;
+  policyVersionId?: string;
+  policyHash?: string;
+  validationErrors?: string[];
+  companySnapshot?: PayrollSettings['company'] & { pfRegNo: string; esiRegNo: string; ptRegNo: string; lwfRegNo: string };
   approvals?: Approvals;
   approvedAt?: string;
   approvedBy?: string;
@@ -317,6 +321,7 @@ export interface LineDoc {
   /** How the income tax for this month was worked out (AUTO tax mode only). */
   tax?: { regime: string; annualTax: number; taxDeductedSoFar: number; monthsLeft: number; taxableIncome: number };
   createdAt: string;
+  calculationSnapshot?: { policyHash: string; salaryAmounts: Record<string, number>; annualCtc: number };
 }
 
 export async function loadLines(cid: string, month: string): Promise<LineDoc[]> {

@@ -1,27 +1,30 @@
-# Payroll specification implementation — working branch
+# Payroll implementation status
 
-This branch is a **partial implementation**, not production-ready. It retains the existing MongoDB/TypeScript architecture pending stakeholder approval of the specification's PostgreSQL/n8n proposal.
+Working branch only. Not a certified payroll system. Main and production unchanged.
 
-## Implemented in this commit
+## Implemented changes
+- Payment instruction snapshots, bank export restriction, exact approval fingerprints and reconciliation gate (previous commit).
+- Tenant-specific independently reviewed policy versions, effective month, CA evidence and authorized recovery cap.
+- Payroll readiness with salary/bank fingerprint and independent reviewer evidence.
+- Controlled approval checks for policy-enabled tenants, required approval chain/SoD/freeze, incomplete inputs, pending leave and unresolved revisions.
+- Historical salary lookup and full-calendar-month, fully paid mid-period salary weighting; ambiguous mid-period cases are blocked.
+- Single-batch publication of run lines and summary; company-wide payroll POST operation lock; append-only request audit records.
+- Policy hash and salary input snapshots, historical employer identity on payslips.
+- Governance UI, employee readiness, exception summary, evidence checklist, payroll history and audit view.
+- Regression test for policy/salary fingerprint and basic historical proration.
+- Branch-only CI, no deploy.
 
-- Incorporates the existing payment-integrity branch's bank destination snapshots, masked payment views and required bank reference on imported paid results.
-- Requires an exact calculation fingerprint for single-step approvals; the fingerprint includes employee bank destination details.
-- Checks the approved fingerprint before locking and requires a bank payment batch for paid status.
-- Uses a transaction to close payment and payroll records together; rejects stale payment-event writes.
-- Restricts raw payment exports to payroll managers.
-- Releases employee payslips only after payment reconciliation.
-- Updates UI and regression tests for the changed workflow.
+## Deployment and migration
+- Existing tenants remain in legacy mode until an independently approved policy is published. Do not treat legacy mode as compliant. Configure HR/Finance/signatory, separation of duties and freeze first. Finance/CA must approve actual statutory and recovery settings.
+- Locks do not expire automatically. If an operation is interrupted, inspect its state and evidence before an authorized database administrator clears the lock token. Never clear an active operation.
+- Use a replica-set MongoDB deployment with real transactions. The existing standalone/in-memory fallback cannot guarantee distributed atomicity. Atomic publication currently caps batch operations at 400. Larger runs require a version-pointer strategy.
+- Existing locked runs may lack new fingerprints/snapshots; reconcile or migrate with documented authorization, never rewrite paid history.
 
-## Remaining implementation and release blockers
-
-- PAY-001/008: approved effective-dated policy and statutory rule versions, CA-reviewed rules, statutory exceptions.
-- PAY-002/003/005: verified employee activation and bank changes; date-aware salary/attendance/exit inputs; historical correction calculation.
-- PAY-004/006/007: mandatory calendar and input reconciliation, transaction approvals, recovery limits and reservation/finalization of claims and loans.
-- PAY-009/010: precise decimal arithmetic, immutable input/rule snapshots, database-backed run locks, mandatory three-stage separation of duties, audit trail.
-- PAY-011/012: independent bank evidence verification, strict payment state transitions and idempotency, encrypted bank data, partial payment handling, historical payslip templates.
-- PAY-013/014: approved accounting integration, mid-month revisions and original-rule arrears, settlement reconciliation.
-- PAY-015/016: consolidated reporting and exception/audit ledger, full Document Governance integration, scheduled workflows.
-- Validate actual company configuration, bank formats, legal calculations and two parallel payroll cycles before release.
-- Run typecheck, all tests and build; no production deployment is authorized by this branch.
-
-Existing paid history must not be rewritten. Older locked/approved runs may need an authorized review or migration because the fingerprint format changed.
+## Remaining gaps / release blockers
+- Full decimal arithmetic and current statutory rule certification (including wage floors, statutory bonus, ESI contribution continuity, classifications and exemptions).
+- Fully dated attendance allocation, historical monetary corrections, exit proration, approved salary revision workflow and mid-month revision form; historical arrears still need statutory recalculation.
+- Verified variable earnings/recoveries, legal authorization and approval, reservation and finalization of claims and loan recoveries after actual payment (legacy lock behavior remains).
+- Complete immutable calculation versions and input/source snapshots, field-level encryption, fine-grained permission model, independent bank destination change authorization and bank response amount matching.
+- Full exception register with owners and resolution workflow; task checklist is evidence tracking only, not automated statutory or accounting integration or Document Governance publication.
+- Automated calendar reminders and twenty n8n workflows, PostgreSQL architecture if required, accounting system import/acknowledgement, bank-specific integrations, F&F payment reconciliation and payroll query workflow.
+- Comprehensive UAT, load/concurrency tests, migration rehearsal and two parallel payroll cycles before live use.

@@ -2,6 +2,7 @@
 import { collection, defineSchema, oneOf, reqNum, reqStr, tenant, Mixed } from './helpers.js';
 
 export const payroll = {
+  payrollGovernance: collection('Payroll policy versions, profile verification, operation locks, evidence tasks and append-only audit events.', defineSchema({ ...tenant, kind: reqStr, status: String, month: String, uid: String, at: String })),
   payrollSettings: collection('Company payroll setup (components, CTC template, PF / ESIC / PT, tax, claim categories). Document id = companyId. Shape: shared/payrollEngine.ts (PayrollSettings).', defineSchema({ companyId: String, daysBasis: oneOf(['CALENDAR', 'FIXED_30']), attendanceMode: oneOf(['ATTENDANCE', 'LEAVE_ONLY']), components: [Mixed], ctcTemplate: [Mixed], pf: Mixed, esic: Mixed, pt: Mixed, tax: Mixed, claims: Mixed, updatedAt: String })),
   payrollStructures: collection('Salary structure of a person: full-month amount per component. Document id = employee uid (per company).', defineSchema({ ...tenant, uid: String, amounts: Mixed, state: String, gender: oneOf(['F', 'M', 'O', '']), pfApplicable: Boolean, esicApplicable: Boolean, pfOnActualWage: Boolean, updatedAt: String })),
   payrollRevisions: collection('History of salary revisions (increments).', defineSchema({ ...tenant, uid: String, createdAt: String })),
