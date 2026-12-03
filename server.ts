@@ -11,6 +11,7 @@ import { routeTenant } from './api/_lib/tenantAdmin';
 import { authErrorResponse, requireActiveTenant } from './api/_lib/authContext';
 import { adminDb } from './api/_lib/firebaseAdmin';
 import { signStorageToken, verifyStorageToken } from './api/_lib/storageToken';
+import { fileHeaders, servingType, storedFile } from './api/_lib/storageFiles';
 
 // Permanent media & file upload directory on disk
 const UPLOADS_DIR = path.join(process.cwd(), 'data', 'uploads');
@@ -127,6 +128,9 @@ async function startServer() {
 
       const uploader = (req as any).auth;
 
+      // The type is taken from the extension; the caller's claim only picks an extension when the name has none.
+      const storedType = servingType(fileId).contentType;
+
       // Write media binary to persistent disk storage
       fs.writeFileSync(targetPath, buffer);
       if (uploader?.companyId) {
@@ -139,7 +143,7 @@ async function startServer() {
       const meta = {
         fileId,
         fileName: safeFileName,
-        mimeType,
+        mimeType: storedType,
         sizeBytes: buffer.length,
         documentId,
         versionId,
@@ -150,7 +154,7 @@ async function startServer() {
       // Also register in memory storage provider
       defaultStorageProvider.storeFile(fileId, buffer.toString('binary'), {
         fileName: safeFileName,
-        mimeType,
+        mimeType: storedType,
         sizeBytes: buffer.length,
       });
 
@@ -159,7 +163,7 @@ async function startServer() {
         fileId,
         fileUrl: `/api/storage/file/${fileId}?t=${signStorageToken(fileId)}`,
         fileName: safeFileName,
-        mimeType,
+        mimeType: storedType,
         sizeBytes: buffer.length,
       });
     } catch (err: any) {
@@ -168,139 +172,28 @@ async function startServer() {
     }
   });
 
-  // Media Streaming & Retrieval Endpoint (Supports HTML5 video range streaming)
+  // Media Streaming & Retrieval Endpoint (Supports HTML5 video range streaming). Rules in api/_lib/storageFiles.ts.
   app.get('/api/storage/file/:fileId', (req, res) => {
     try {
-      if (!verifyStorageToken(path.basename(req.params.fileId), req.query.t)) return res.status(403).json({ error: 'Invalid or missing file link.' });
-      const rawFileId = path.basename(req.params.fileId);
-      let fileId = rawFileId;
-      let filePath = path.join(UPLOADS_DIR, fileId);
+      const fileId = path.basename(req.params.fileId);
+      if (!verifyStorageToken(fileId, req.query.t)) return res.status(403).json({ error: 'Invalid or missing file link.' });
+      const filePath = storedFile(UPLOADS_DIR, fileId);
+      if (!filePath) return res.status(404).json({ error: 'File not found.' });
 
-      if (!fs.existsSync(filePath)) {
-        // Fallback 1: Scan meta files in UPLOADS_DIR for matching versionId, documentId, or fileName
-        try {
-          const allUploads = fs.readdirSync(UPLOADS_DIR);
-          for (const item of allUploads) {
-            if (item.endsWith('.meta.json')) {
-              try {
-                const meta = JSON.parse(fs.readFileSync(path.join(UPLOADS_DIR, item), 'utf8'));
-                if (
-                  meta.fileId === rawFileId ||
-                  meta.versionId === rawFileId ||
-                  meta.documentId === rawFileId ||
-                  meta.fileName === rawFileId ||
-                  (meta.documentId && rawFileId.includes(meta.documentId)) ||
-                  (meta.versionId && rawFileId.includes(meta.versionId))
-                ) {
-                  const candidatePath = path.join(UPLOADS_DIR, meta.fileId);
-                  if (fs.existsSync(candidatePath)) {
-                    fileId = meta.fileId;
-                    filePath = candidatePath;
-                    break;
-                  }
-                }
-              } catch (parseErr) {}
-            }
-          }
-        } catch (e) {}
-
-        // Fallback 2: Search file name prefix / suffix in UPLOADS_DIR
-        if (!fs.existsSync(filePath)) {
-          try {
-            const allUploads = fs.readdirSync(UPLOADS_DIR);
-            const match = allUploads.find(
-              (f) => !f.endsWith('.meta.json') && (f.includes(rawFileId) || rawFileId.includes(f))
-            );
-            if (match) {
-              fileId = match;
-              filePath = path.join(UPLOADS_DIR, match);
-            }
-          } catch (e) {}
-        }
-
-        // Fallback 3: Search governanceEngine document versions in memory for dataUrl
-        if (!fs.existsSync(filePath)) {
-          try {
-            const allVersions = governanceEngine.getDocumentVersions();
-            const matchedVer = allVersions.find(
-              (v) =>
-                v.id === rawFileId ||
-                v.fileName === rawFileId ||
-                (v.fileUrl && v.fileUrl.includes(rawFileId)) ||
-                (v.originalFileUrl && v.originalFileUrl.includes(rawFileId))
-            );
-            if (matchedVer) {
-              const dataUrl =
-                (matchedVer.originalFileUrl && matchedVer.originalFileUrl.startsWith('data:'))
-                  ? matchedVer.originalFileUrl
-                  : (matchedVer.fileUrl && matchedVer.fileUrl.startsWith('data:'))
-                  ? matchedVer.fileUrl
-                  : null;
-              if (dataUrl && dataUrl.includes('base64,')) {
-                const b64 = dataUrl.split('base64,')[1];
-                const recoveredBuffer = Buffer.from(b64, 'base64');
-                fs.writeFileSync(filePath, recoveredBuffer);
-              }
-            }
-          } catch (e) {}
-        }
-      }
-
-      if (!fs.existsSync(filePath)) {
-        return res.status(404).json({ error: `File not found: ${rawFileId}` });
-      }
-
-      // Read metadata if available
-      let mimeType = 'application/octet-stream';
-      const metaPath = path.join(UPLOADS_DIR, `${fileId}.meta.json`);
-      if (fs.existsSync(metaPath)) {
-        try {
-          const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
-          mimeType = meta.mimeType || mimeType;
-        } catch (e) {}
-      } else {
-        const ext = path.extname(fileId).toLowerCase();
-        if (ext === '.mp4') mimeType = 'video/mp4';
-        else if (ext === '.webm') mimeType = 'video/webm';
-        else if (ext === '.mov') mimeType = 'video/quicktime';
-        else if (ext === '.pdf') mimeType = 'application/pdf';
-        else if (ext === '.docx') mimeType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-      }
-
-      const stat = fs.statSync(filePath);
-      const fileSize = stat.size;
+      const fileSize = fs.statSync(filePath).size;
+      const headers = fileHeaders(fileId);
       const range = req.headers.range;
 
       // Handle HTTP Range Requests (Critical for video scrubbing, playback & seek!)
       if (range) {
-        const parts = range.replace(/bytes=/, '').split('-');
-        const start = parseInt(parts[0], 10);
-        const end = parts[1] ? parseInt(parts[1], 10) : fileSize - 1;
-
-        if (start >= fileSize) {
-          res.status(416).send(`Requested range not satisfiable\n${start} >= ${fileSize}`);
-          return;
-        }
-
-        const chunksize = end - start + 1;
-        const fileStream = fs.createReadStream(filePath, { start, end });
-        const head = {
-          'Content-Range': `bytes ${start}-${end}/${fileSize}`,
-          'Accept-Ranges': 'bytes',
-          'Content-Length': chunksize,
-          'Content-Type': mimeType,
-          'Cache-Control': 'public, max-age=86400',
-        };
-        res.writeHead(206, head);
-        fileStream.pipe(res);
+        const [from, to] = range.replace(/bytes=/, '').split('-');
+        const start = parseInt(from, 10);
+        const end = Math.min(to ? parseInt(to, 10) : fileSize - 1, fileSize - 1);
+        if (!(start >= 0 && start <= end)) return res.status(416).set('Content-Range', `bytes */${fileSize}`).end();
+        res.writeHead(206, { ...headers, 'Content-Range': `bytes ${start}-${end}/${fileSize}`, 'Accept-Ranges': 'bytes', 'Content-Length': end - start + 1 });
+        fs.createReadStream(filePath, { start, end }).pipe(res);
       } else {
-        const head = {
-          'Content-Length': fileSize,
-          'Content-Type': mimeType,
-          'Accept-Ranges': 'bytes',
-          'Cache-Control': 'public, max-age=86400',
-        };
-        res.writeHead(200, head);
+        res.writeHead(200, { ...headers, 'Accept-Ranges': 'bytes', 'Content-Length': fileSize });
         fs.createReadStream(filePath).pipe(res);
       }
     } catch (err: any) {
@@ -312,92 +205,14 @@ async function startServer() {
   // Storage Download by fileId
   app.get('/api/storage/download/:fileId', (req, res) => {
     try {
-      if (!verifyStorageToken(path.basename(req.params.fileId), req.query.t)) return res.status(403).json({ error: 'Invalid or missing file link.' });
-      const rawFileId = path.basename(req.params.fileId);
-      let fileId = rawFileId;
-      let filePath = path.join(UPLOADS_DIR, fileId);
-
-      if (!fs.existsSync(filePath)) {
-        try {
-          const allUploads = fs.readdirSync(UPLOADS_DIR);
-          for (const item of allUploads) {
-            if (item.endsWith('.meta.json')) {
-              try {
-                const meta = JSON.parse(fs.readFileSync(path.join(UPLOADS_DIR, item), 'utf8'));
-                if (
-                  meta.fileId === rawFileId ||
-                  meta.versionId === rawFileId ||
-                  meta.documentId === rawFileId ||
-                  meta.fileName === rawFileId ||
-                  (meta.documentId && rawFileId.includes(meta.documentId)) ||
-                  (meta.versionId && rawFileId.includes(meta.versionId))
-                ) {
-                  const candidatePath = path.join(UPLOADS_DIR, meta.fileId);
-                  if (fs.existsSync(candidatePath)) {
-                    fileId = meta.fileId;
-                    filePath = candidatePath;
-                    break;
-                  }
-                }
-              } catch (parseErr) {}
-            }
-          }
-        } catch (e) {}
-
-        if (!fs.existsSync(filePath)) {
-          try {
-            const allUploads = fs.readdirSync(UPLOADS_DIR);
-            const match = allUploads.find(
-              (f) => !f.endsWith('.meta.json') && (f.includes(rawFileId) || rawFileId.includes(f))
-            );
-            if (match) {
-              fileId = match;
-              filePath = path.join(UPLOADS_DIR, match);
-            }
-          } catch (e) {}
-        }
-
-        // Fallback: Check governanceEngine document versions in memory for dataUrl
-        if (!fs.existsSync(filePath)) {
-          try {
-            const allVersions = governanceEngine.getDocumentVersions();
-            const matchedVer = allVersions.find(
-              (v) =>
-                v.id === rawFileId ||
-                v.fileName === rawFileId ||
-                (v.fileUrl && v.fileUrl.includes(rawFileId)) ||
-                (v.originalFileUrl && v.originalFileUrl.includes(rawFileId))
-            );
-            if (matchedVer) {
-              const dataUrl =
-                (matchedVer.originalFileUrl && matchedVer.originalFileUrl.startsWith('data:'))
-                  ? matchedVer.originalFileUrl
-                  : (matchedVer.fileUrl && matchedVer.fileUrl.startsWith('data:'))
-                  ? matchedVer.fileUrl
-                  : null;
-              if (dataUrl && dataUrl.includes('base64,')) {
-                const b64 = dataUrl.split('base64,')[1];
-                const recoveredBuffer = Buffer.from(b64, 'base64');
-                fs.writeFileSync(filePath, recoveredBuffer);
-              }
-            }
-          } catch (e) {}
-        }
-      }
-
-      if (!fs.existsSync(filePath)) {
-        return res.status(404).json({ error: `File not found: ${rawFileId}` });
-      }
+      const fileId = path.basename(req.params.fileId);
+      if (!verifyStorageToken(fileId, req.query.t)) return res.status(403).json({ error: 'Invalid or missing file link.' });
+      const filePath = storedFile(UPLOADS_DIR, fileId);
+      if (!filePath) return res.status(404).json({ error: 'File not found.' });
 
       let downloadName = fileId;
-      const metaPath = path.join(UPLOADS_DIR, `${fileId}.meta.json`);
-      if (fs.existsSync(metaPath)) {
-        try {
-          const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
-          downloadName = meta.fileName || downloadName;
-        } catch (e) {}
-      }
-
+      try { downloadName = JSON.parse(fs.readFileSync(`${filePath}.meta.json`, 'utf8')).fileName || downloadName; } catch { /* no note: use the stored name */ }
+      res.set('X-Content-Type-Options', 'nosniff');
       res.download(filePath, downloadName);
     } catch (err: any) {
       res.status(500).json({ error: 'Error downloading file' });
