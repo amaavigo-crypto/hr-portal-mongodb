@@ -33,7 +33,7 @@ export const payrollService = {
   run: (month: string) => get('run', { month }),
   calculate: (month: string) => post('calculate', { month }),
   setOverride: (b: unknown) => post('set-override', b),
-  approve: (month: string, expectedNet: number, force = false) => post('approve', { month, expectedNet, force }),
+  approve: (month: string, expectedNet: number, force = false, expectedHash = '') => post('approve', { month, expectedNet, force, expectedHash }),
   reopen: (month: string) => post('reopen', { month }),
   lock: (month: string) => post('lock', { month }),
   markPaid: (month: string, paidOn?: string, ref?: string) => post('mark-paid', { month, paidOn, ref }),

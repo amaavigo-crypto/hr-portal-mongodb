@@ -20,8 +20,6 @@ export const RunTab: React.FC<{ canManage: boolean }> = ({ canManage }) => {
   const [data, setData] = useState<{ run: any; lines: any[] } | null>(null);
   const [slipUid, setSlipUid] = useState<string | null>(null);
   const [ov, setOv] = useState<{ uid: string; delta: string; note: string } | null>(null);
-  const [paidOn, setPaidOn] = useState('');
-  const [ref, setRef] = useState('');
   const [chainOn, setChainOn] = useState(false);
   const { busy, note, setNote, run: runner } = useRunner();
 
@@ -47,17 +45,17 @@ export const RunTab: React.FC<{ canManage: boolean }> = ({ canManage }) => {
 
   const approve = () => runner(async () => {
     try {
-      await payrollService.approve(month, rundoc.totals.net, false);
+      await payrollService.approve(month, rundoc.totals.net, false, rundoc.contentHash);
     } catch (e: any) {
       if (String(e.message).includes('has not ended') && window.confirm(`${monthLabel(month)} has not ended yet. Days still to come will be paid in full. Approve anyway?`)) {
-        await payrollService.approve(month, rundoc.totals.net, true);
+        await payrollService.approve(month, rundoc.totals.net, true, rundoc.contentHash);
       } else {
         await reload();
         throw e;
       }
     }
     await reload();
-  }, 'Approved. Check the figures once more, then lock to release payslips.');
+  }, 'Approved. Lock payroll to prepare the bank payment batch.');
 
   const step = (fn: () => Promise<any>, done: string, confirm?: string) => {
     if (confirm && !window.confirm(confirm)) return;
@@ -101,15 +99,11 @@ export const RunTab: React.FC<{ canManage: boolean }> = ({ canManage }) => {
             {draft && lines.length > 0 && !chainOn && <button className={btnPrimary} disabled={busy} onClick={approve}>Approve</button>}
             {draft && <button className={btnDanger} disabled={busy} onClick={() => step(() => payrollService.deleteRun(month), 'Draft deleted.', 'Delete this draft? Nothing has been paid or released.')}>Delete draft</button>}
             {status === 'APPROVED' && <>
-              <button className={btnPrimary} disabled={busy} onClick={() => step(() => payrollService.lock(month), 'Locked. Payslips are now visible to employees.', 'Lock payroll? Employees will see their payslips and this month can no longer be changed.')}>Lock and release payslips</button>
+              <button className={btnPrimary} disabled={busy} onClick={() => step(() => payrollService.lock(month), 'Locked. Open Bank payments to prepare and reconcile payments.', 'Lock payroll? This month can no longer be changed.')}>Lock payroll</button>
               <button className={btnGhost} disabled={busy} onClick={() => step(() => payrollService.reopen(month), 'Reopened as a draft.')}>Reopen</button>
             </>}
             {status === 'LOCKED' && (
-              <div className="flex flex-wrap items-end gap-2">
-                <Field label="Paid on"><input type="date" className={input} value={paidOn} onChange={(e) => setPaidOn(e.target.value)} /></Field>
-                <Field label="Bank reference"><input className={input} value={ref} onChange={(e) => setRef(e.target.value)} /></Field>
-                <button className={btnPrimary} disabled={busy} onClick={() => step(() => payrollService.markPaid(month, paidOn || undefined, ref), 'Marked as paid.')}>Mark as paid</button>
-              </div>
+              <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">Open <strong>Bank payments</strong> to prepare, reconcile and close the batch. Employee payslips become available only after confirmed payment.</div>
             )}
           </div>
         )}

@@ -165,14 +165,14 @@ assert.equal(lineOf(again.lines, 'u_low').line.paidDays, MD - 2, 'override survi
 
 // approval needs the total that was reviewed
 const net = again.run.totals.net;
-assert.equal((await call(PM, 'POST', 'approve', { month: MONTH, expectedNet: net + 100 })).status, 409, 'changed figures are refused');
-assert.equal((await call(PV, 'POST', 'approve', { month: MONTH, expectedNet: net })).status, 403);
+assert.equal((await call(PM, 'POST', 'approve', { month: MONTH, expectedNet: net + 100, expectedHash: again.run.contentHash })).status, 409, 'changed figures are refused');
+assert.equal((await call(PV, 'POST', 'approve', { month: MONTH, expectedNet: net, expectedHash: again.run.contentHash })).status, 403);
 
 // employees cannot see a payslip before the run is locked
 assert.equal((await call(EMP, 'GET', 'payslip', {}, { month: MONTH })).status, 404);
 assert.equal((await ok(EMP, 'GET', 'my-payslips')).items.length, 0);
 
-const approved = await ok(PM, 'POST', 'approve', { month: MONTH, expectedNet: net });
+const approved = await ok(PM, 'POST', 'approve', { month: MONTH, expectedNet: net, expectedHash: again.run.contentHash });
 assert.equal(approved.run.status, 'APPROVED');
 assert.ok(approved.run.events.some((e: any) => e.action === 'APPROVED'));
 assert.equal((await call(PM, 'POST', 'calculate', { month: MONTH })).status, 409, 'approved runs do not recalculate');
@@ -182,7 +182,7 @@ assert.equal((await call(PM, 'POST', 'delete-run', { month: MONTH })).status, 40
 // reopen, then approve again
 await ok(PM, 'POST', 'reopen', { month: MONTH });
 assert.equal((await ok(PV, 'GET', 'run', undefined, { month: MONTH })).run.status, 'DRAFT');
-await ok(PM, 'POST', 'approve', { month: MONTH, expectedNet: net });
+await ok(PM, 'POST', 'approve', { month: MONTH, expectedNet: net, expectedHash: again.run.contentHash });
 
 assert.equal((await call(PM, 'POST', 'mark-paid', { month: MONTH })).status, 409, 'lock first');
 const loanBefore = (await ok(PV, 'GET', 'loans')).items[0];
@@ -195,7 +195,14 @@ assert.deepEqual(loanAfter.appliedMonths, [MONTH]);
 assert.equal((await call(PM, 'POST', 'reopen', { month: MONTH })).status, 409, 'locked runs stay locked');
 assert.equal((await call(PM, 'POST', 'save-adjustment', { uid: 'u_emp', month: MONTH, label: 'x', amount: 1 })).status, 409);
 
-// payslips: own after lock, never someone else's
+// payslips: own only after reconciliation, never someone else's
+assert.equal((await ok(EMP, 'GET', 'my-payslips')).items.length, 0);
+assert.equal((await call(EMP, 'GET', 'payslip', {}, { month: MONTH })).status, 404);
+assert.equal((await call(PM, 'POST', 'mark-paid', { month: MONTH })).status, 409, 'cannot bypass bank batch');
+const batch = await ok(PM, 'POST', 'payment-create', { month: MONTH });
+for (const i of batch.payment.instructions) await ok(PM, 'POST', 'payment-mark', { month: MONTH, uid: i.uid, status: 'PAID', ref: 'UTR-' + i.uid });
+const paid = await ok(PM, 'POST', 'payment-close', { month: MONTH, paidOn: nextMonthStart });
+assert.equal(paid.run.status, 'PAID');
 const mine = await ok(EMP, 'GET', 'my-payslips');
 assert.equal(mine.items.length, 1);
 assert.equal(mine.items[0].net, esha.net);
@@ -215,8 +222,7 @@ assert.equal((await ok(PM, 'GET', 'export', undefined, { month: MONTH, kind: 'pf
 assert.equal((await ok(PM, 'GET', 'export', undefined, { month: MONTH, kind: 'register' })).rows.length, 4);
 assert.equal((await call(PM, 'GET', 'export', {}, { month: MONTH, kind: 'nope' })).status, 400);
 
-const paid = await ok(PM, 'POST', 'mark-paid', { month: MONTH, paidOn: nextMonthStart, ref: 'NEFT-1' });
-assert.equal(paid.run.status, 'PAID');
+
 assert.equal((await ok(EMP, 'GET', 'payslip', undefined, { month: MONTH })).paidOn, nextMonthStart);
 
 // ---------------------------------------------------------------- next month: loan recovery continues, current month needs force
@@ -224,8 +230,8 @@ const NEXT = nextMonthStart.slice(0, 7);
 const c2 = await ok(PM, 'POST', 'calculate', { month: NEXT });
 assert.equal(lineOf(c2.lines, 'u_other').line.loans[0].amount, 1000, 'last instalment is the remaining balance');
 assert.ok(c2.run.warnings.some((w: string) => w.includes('has not ended')));
-assert.equal((await call(PM, 'POST', 'approve', { month: NEXT, expectedNet: c2.run.totals.net })).status, 409, 'month not over');
-await ok(PM, 'POST', 'approve', { month: NEXT, expectedNet: c2.run.totals.net, force: true });
+assert.equal((await call(PM, 'POST', 'approve', { month: NEXT, expectedHash: c2.run.contentHash, expectedNet: c2.run.totals.net })).status, 409, 'month not over');
+await ok(PM, 'POST', 'approve', { month: NEXT, expectedHash: c2.run.contentHash, expectedNet: c2.run.totals.net, force: true });
 await ok(PM, 'POST', 'lock', { month: NEXT });
 assert.equal((await ok(PV, 'GET', 'loans')).items[0].active, false, 'a repaid loan closes itself');
 assert.equal((await ok(PV, 'GET', 'runs')).items.length, 2);
@@ -240,7 +246,7 @@ assert.equal((await ok(PV, 'GET', 'run', undefined, { month: M3 })).run, null);
 fdb.seed('payrollAdjustments', 'big', { companyId: CID, uid: 'u_low', month: M3, kind: 'DEDUCTION', label: 'Recovery', amount: 999999, by: 'x', createdAt: 'x' });
 const bad = await ok(PM, 'POST', 'calculate', { month: M3 });
 assert.equal(lineOf(bad.lines, 'u_low').line.blocking, true);
-assert.equal((await call(PM, 'POST', 'approve', { month: M3, expectedNet: bad.run.totals.net, force: true })).status, 409);
+assert.equal((await call(PM, 'POST', 'approve', { month: M3, expectedHash: bad.run.contentHash, expectedNet: bad.run.totals.net, force: true })).status, 409);
 
 // settings validation
 const badSettings = await call(PM, 'POST', 'save-settings', { settings: { components: [{ id: 'a', code: 'A', name: 'A', kind: 'EARNING' }], ctcTemplate: [{ componentId: 'a', mode: 'BALANCE' }, { componentId: 'a', mode: 'BALANCE' }] } });

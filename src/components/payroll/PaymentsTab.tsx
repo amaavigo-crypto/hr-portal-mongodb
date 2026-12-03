@@ -52,7 +52,7 @@ export const PaymentsTab: React.FC<{ canManage: boolean }> = ({ canManage }) => 
               <div className="flex flex-wrap items-end gap-2 mb-3">
                 <Field label="Batch reference"><input className={input} value={ref} onChange={(e) => setRef(e.target.value)} /></Field>
                 <button className={btnPrimary} disabled={busy || sum.by.READY.count === 0} onClick={() => act(() => payrollService.paymentSubmit(month, ref), 'Marked as sent to the bank.')}>Mark ready payments as sent</button>
-                <button className={btnGhost} disabled={busy} onClick={() => run(async () => { const r = await payrollService.paymentExport(month); downloadCsv(`bank-payment-${month}.csv`, [r.header, ...r.rows]); }, 'File downloaded. ' )}>Download bank file</button>
+                <button className={btnGhost} disabled={busy || !canManage} onClick={() => run(async () => { const r = await payrollService.paymentExport(month); downloadCsv(`bank-payment-${month}.csv`, [r.header, ...r.rows]); }, 'File downloaded. ' )}>Download bank file</button>
                 <button className={btnGhost} disabled={busy} onClick={() => act(() => payrollService.paymentRetry(month), 'Moved back to ready.')}>Retry failed / blocked</button>
                 <button className={btnPrimary} disabled={busy || !sum.allPaid} onClick={() => { if (window.confirm('Everyone is confirmed paid. Close the batch and mark the run as paid?')) act(() => payrollService.paymentClose(month), 'Closed. The run is marked paid.'); }}>Close and mark paid</button>
               </div>

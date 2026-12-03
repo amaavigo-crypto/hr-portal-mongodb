@@ -602,10 +602,11 @@ async function approve(who: Who, body: any): Promise<Result> {
   if (run.status !== 'DRAFT') throw new PayrollError(409, `This run is already ${run.status.toLowerCase()}.`);
   const duty = await approveProblem(who, run, month);
   if (duty) throw new PayrollError(409, duty);
+  if (typeof body?.expectedHash !== 'string' || !body.expectedHash) throw new PayrollError(409, 'Review the exact payroll fingerprint before approving.');
   if (body?.expectedNet === undefined || !Number.isFinite(Number(body.expectedNet))) throw new PayrollError(400, 'Send the net pay total you reviewed.');
   // recalculate so that what is approved is exactly what is stored now
   const { run: fresh, lines } = await calculateRun(who, month);
-  if (Math.abs(fresh.totals.net - Number(body.expectedNet)) > 0.5) {
+  if (fresh.contentHash !== body.expectedHash || Math.abs(fresh.totals.net - Number(body.expectedNet)) > 0.5) {
     throw new PayrollError(409, `The figures changed since you last looked (net pay is now ${fresh.totals.net}). Review the run again.`);
   }
   if (lines.length === 0) throw new PayrollError(409, 'There is nobody in this run.');
@@ -634,6 +635,7 @@ async function lock(who: Who, body: any): Promise<Result> {
   const run = await runOf(who.cid, month);
   if (!run || run.status !== 'APPROVED') throw new PayrollError(409, 'Approve the run before locking it.');
   const lines = await loadLines(who.cid, month);
+  if (!run.contentHash || runHash(month, lines) !== run.contentHash) throw new PayrollError(409, 'Approved payroll no longer matches its fingerprint. Reopen and approve again.');
   // apply loan recoveries once per month
   const loanList = await loadLoans(who.cid);
   const ops: { ref: any; data: any }[] = [];
@@ -661,7 +663,7 @@ async function markPaid(who: Who, body: any): Promise<Result> {
   const month = needMonth(body?.month);
   const run = await runOf(who.cid, month);
   if (!run || run.status !== 'LOCKED') throw new PayrollError(409, 'Lock the run before marking it paid.');
-  if (await paymentBlocksPaid(who.cid, month)) throw new PayrollError(409, 'A bank payment batch is open for this month. Reconcile and close it in Payments; the run is marked paid when every payment is confirmed.');
+  if (await paymentBlocksPaid(who.cid, month)) throw new PayrollError(409, 'Prepare, reconcile and close a bank payment batch in Payments before marking payroll paid.');
   const release = await releaseProblem(who, run, month);
   if (release) throw new PayrollError(409, release);
   const paidOn = isIsoDate(body?.paidOn) ? body.paidOn : istToday();
@@ -695,7 +697,7 @@ async function myPayslips(who: Who): Promise<Result> {
   const status = new Map<string, string>();
   runSnap.docs.forEach((d) => status.set(String(d.get('month')), String(d.get('status'))));
   const items = snap.docs.map((d) => d.data() as LineDoc)
-    .filter((l) => ['LOCKED', 'PAID'].includes(status.get(l.month) || ''))
+    .filter((l) => status.get(l.month) === 'PAID')
     .map((l) => ({ month: l.month, gross: l.line.gross, deductions: l.line.totalDeductions, net: l.line.net, status: status.get(l.month) }))
     .sort((a, b) => b.month.localeCompare(a.month));
   return ok({ items });
@@ -710,7 +712,7 @@ async function payslip(who: Who, q: any): Promise<Result> {
     db().collection('payrollRunLines').doc(lineId(who.cid, month, uid)).get(), runOf(who.cid, month), loadPayrollSettings(who.cid),
   ]);
   if (!lineSnap.exists || !run) return fail(404, 'No payslip for that month.');
-  if (own && !who.canView && !['LOCKED', 'PAID'].includes(run.status)) return fail(404, 'No payslip for that month.');
+  if (own && !who.canView && run.status !== 'PAID') return fail(404, 'No payslip for that month.');
   const l = lineSnap.data() as LineDoc;
   const ctl = await loadControls(who.cid);
   const { pfRegNo, esiRegNo, ptRegNo, lwfRegNo } = ctl.entity;
@@ -728,6 +730,8 @@ async function exportRun(who: Who, q: any): Promise<Result> {
   let rows: (string | number)[][];
   switch (kind) {
     case 'bank':
+      needManage(who);
+      if (!['LOCKED', 'PAID'].includes(run.status)) return fail(409, 'Lock payroll before exporting bank details.');
       header = ['Employee ID', 'Name', 'Bank', 'Account number', 'IFSC', 'Net pay', 'Narration'];
       rows = lines.filter((l) => l.line.net > 0).map((l) => [l.employee.empId, l.employee.name, l.employee.bankName, l.bank.account, l.employee.ifsc, l.line.net, `Salary ${month}`]);
       break;

@@ -39,7 +39,7 @@ const saveControlsDoc = async (cid: string, c: Controls, by: string) =>
 /** Key order does not matter: the same figures always give the same fingerprint. */
 const canon = (v: any): any => (Array.isArray(v) ? v.map(canon) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, canon(v[k])])) : v);
 export function runHash(month: string, lines: LineDoc[]): string {
-  const body = [...lines].sort((a, b) => a.uid.localeCompare(b.uid)).map((l) => ({ uid: l.uid, inputs: l.inputs, line: l.line }));
+  const body = [...lines].sort((a, b) => a.uid.localeCompare(b.uid)).map((l) => ({ uid: l.uid, inputs: l.inputs, line: l.line, bank: l.bank, ifsc: l.employee.ifsc, bankName: l.employee.bankName }));
   return createHash('sha256').update(JSON.stringify(canon({ month, body }))).digest('hex');
 }
 
@@ -81,7 +81,7 @@ export async function releaseProblem(who: Who, run: RunDoc, month: string): Prom
 
 export async function paymentBlocksPaid(cid: string, month: string): Promise<boolean> {
   const snap = await db().collection('payrollPayments').doc(runId(cid, month)).get();
-  return snap.exists && snap.get('status') !== 'CLOSED';
+  return !snap.exists || snap.get('status') !== 'CLOSED';
 }
 
 // ------------------------------------------------------------------ settings
@@ -239,7 +239,13 @@ async function setPeriod(who: Who, body: any, freeze: boolean): Promise<Result> 
 
 const payRef = (cid: string, month: string) => db().collection('payrollPayments').doc(runId(cid, month));
 const loadPayment = async (cid: string, month: string) => { const s = await payRef(cid, month).get(); return s.exists ? (s.data() as any) : null; };
-const view = (p: any) => (p ? { ...p, summary: paymentSummary(p.instructions || []) } : null);
+// Keep full bank details server-side; the ordinary payment view is masked.
+const view = (p: any) => {
+  if (!p) return null;
+  const { accountSnapshot, debitAccountSnapshot, ...safe } = p;
+  void accountSnapshot; void debitAccountSnapshot;
+  return { ...safe, summary: paymentSummary(p.instructions || []) };
+};
 
 async function paymentGet(who: Who, q: any): Promise<Result> {
   needView(who);
@@ -262,18 +268,32 @@ async function paymentCreate(who: Who, body: any): Promise<Result> {
   const doc = {
     companyId: who.cid, month, status: 'READY', createdAt: now, createdBy: by, createdByUid: who.ctx.uid,
     debit: { bankName: c.entity.bankName, accountMasked: maskAccount(c.entity.bankAccount), ifsc: c.entity.bankIfsc },
+    accountSnapshot: Object.fromEntries(lines.map((l) => [l.uid, l.bank.account || ''])),
+    debitAccountSnapshot: c.entity.bankAccount,
     instructions, events: [{ at: now, by, action: 'CREATED', note: `${instructions.length} payments` }],
   };
-  await payRef(who.cid, month).set(clean(doc));
-  return ok({ payment: view(doc) });
+  const ref = payRef(who.cid, month);
+  const created = await db().runTransaction(async (tx: any) => {
+    const prior = await tx.get(ref);
+    if (prior.exists) return { payment: view(prior.data()), existed: true };
+    tx.set(ref, clean(doc));
+    return { payment: view(doc) };
+  });
+  return ok(created);
 }
 
 const save = async (who: Who, month: string, p: any, action: string, note: string, patch: Record<string, any> = {}) => {
   const by = await actorName(who);
   const sum = paymentSummary(p.instructions);
   const status = p.status === 'CLOSED' ? 'CLOSED' : sum.by.SUBMITTED.count > 0 ? 'PROCESSING' : sum.allPaid ? 'RECONCILED' : p.status === 'READY' ? 'READY' : 'PROCESSING';
-  const next = { ...p, ...patch, status: patch.status || status, events: [...p.events, { at: nowIso(), by, action, note }].slice(-200) };
-  await payRef(who.cid, month).set(clean(next));
+  const next = { ...p, ...patch, status: patch.status || status, events: [...p.events, { at: nowIso(), by, action, note }] };
+  const ref = payRef(who.cid, month);
+  await db().runTransaction(async (tx: any) => {
+    const latest = await tx.get(ref);
+    const current = latest.data();
+    if (!latest.exists || current.status === 'CLOSED' || JSON.stringify(current.events) !== JSON.stringify(p.events)) throw new PayrollError(409, 'The payment batch changed. Refresh before retrying.');
+    tx.set(ref, clean(next));
+  });
   return next;
 };
 
@@ -288,7 +308,8 @@ async function paymentSubmit(who: Who, body: any): Promise<Result> {
   needManage(who);
   const month = needMonth(body?.month);
   const p = await needPayment(who, month);
-  const run = (await runOf(who.cid, month))!;
+  const run = await runOf(who.cid, month);
+  if (!run || run.status !== 'LOCKED') throw new PayrollError(409, 'The payroll must be locked before submission.');
   const why = await releaseProblem(who, run, month);
   if (why) throw new PayrollError(403, why);
   const ready = p.instructions.filter((i: Instruction) => i.status === 'READY');
@@ -338,6 +359,8 @@ async function paymentRetry(who: Who, body: any): Promise<Result> {
   const p = await needPayment(who, month);
   const only: string[] | null = Array.isArray(body?.uids) && body.uids.length ? body.uids.map((x: any) => String(x)) : null;
   const structures = await loadStructures(who.cid);
+  const lines = await loadLines(who.cid, month);
+  const accountSnapshot = { ...(p.accountSnapshot || Object.fromEntries(lines.map((l) => [l.uid, l.bank.account || '']))) };
   let count = 0;
   const instructions = p.instructions.map((i: Instruction) => {
     if (!['FAILED', 'RETURNED', 'BLOCKED'].includes(i.status) || (only && !only.includes(i.uid))) return i;
@@ -345,22 +368,34 @@ async function paymentRetry(who: Who, body: any): Promise<Result> {
     const bankName = st?.bankName || i.bankName; const account = st?.bankAccount || ''; const ifsc = st?.ifsc || i.ifsc;
     if (!bankName || !account || !ifsc) return i; // still no details: stays blocked
     count++;
-    return { ...i, bankName, ifsc, accountMasked: maskAccount(account), status: 'READY', reason: '', updatedAt: nowIso() };
+    accountSnapshot[i.uid] = account;
+    return { ...i, bankName, ifsc, accountMasked: maskAccount(account), status: 'READY', ref: '', reason: '', updatedAt: nowIso() };
   });
   if (!count) throw new PayrollError(409, 'Nothing to retry. Failed payments need valid bank details first.');
-  const next = await save(who, month, { ...p, instructions }, 'RETRY', `${count} payments back to ready`);
+  const next = await save(who, month, { ...p, instructions, accountSnapshot }, 'RETRY', `${count} payments back to ready`);
   return ok({ payment: view(next), retried: count });
 }
 
 async function paymentExport(who: Who, q: any): Promise<Result> {
-  needView(who);
+  needManage(who);
   const month = needMonth(q.month);
   const p = await loadPayment(who.cid, month);
   if (!p) throw new PayrollError(409, 'Prepare the bank payment first.');
-  const [structures, lines, c] = await Promise.all([loadStructures(who.cid), loadLines(who.cid, month), loadControls(who.cid)]);
-  const accountOf = (uid: string) => (structures.get(uid) as any)?.bankAccount || lines.find((l) => l.uid === uid)?.bank.account || '';
+  const [lines, c] = await Promise.all([loadLines(who.cid, month), loadControls(who.cid)]);
   const wanted = q.only === 'all' ? ['READY', 'SUBMITTED', 'FAILED', 'RETURNED', 'PAID'] : ['READY', 'SUBMITTED'];
-  const rows = p.instructions.filter((i: Instruction) => wanted.includes(i.status)).map((i: Instruction) => [i.empId, i.name, i.bankName, accountOf(i.uid), i.ifsc, i.amount, `Salary ${month}`, c.entity.bankAccount, c.entity.bankIfsc]);
+  const selected: Instruction[] = p.instructions.filter((i: Instruction) => wanted.includes(i.status));
+  const debitAccount = p.debitAccountSnapshot ?? c.entity.bankAccount;
+  if (!p.debitAccountSnapshot && (maskAccount(debitAccount) !== p.debit?.accountMasked || c.entity.bankIfsc !== p.debit?.ifsc)) {
+    throw new PayrollError(409, 'The company bank details changed since this batch was prepared. Ask Finance to reconcile the existing batch before exporting.');
+  }
+  const rows = selected.map((i) => {
+    const original = lines.find((l) => l.uid === i.uid);
+    const account = p.accountSnapshot?.[i.uid] ?? original?.bank.account ?? '';
+    if (!account || maskAccount(account) !== i.accountMasked || (!p.accountSnapshot && (original?.employee.ifsc !== i.ifsc || original?.employee.bankName !== i.bankName))) {
+      throw new PayrollError(409, 'Bank details for a payment could not be verified against the batch. Ask Finance to review the payment before exporting.');
+    }
+    return [i.empId, i.name, i.bankName, account, i.ifsc, i.amount, `Salary ${month}`, debitAccount, p.debit.ifsc];
+  });
   return ok({
     month, header: ['Employee ID', 'Name', 'Bank', 'Account number', 'IFSC', 'Amount', 'Narration', 'Debit account', 'Debit IFSC'], rows,
     note: 'A generic layout, not your bank\'s upload format. A payment file is not proof that salary was paid: record the bank\'s response here.',
@@ -382,8 +417,18 @@ async function paymentClose(who: Who, body: any): Promise<Result> {
   const now = nowIso();
   const paidOn = /^\d{4}-\d{2}-\d{2}$/.test(String(body?.paidOn)) ? String(body.paidOn) : istToday();
   const nextRun: RunDoc = { ...run, status: 'PAID', paidAt: now, paidBy: by, paidOn, paidRef: p.batchRef || '', events: [...run.events, { at: now, by, action: 'PAID', note: `all ${sum.count} payments confirmed, on ${paidOn}` }].slice(-100) };
-  await db().collection('payrollRuns').doc(runId(who.cid, month)).set(clean(nextRun));
-  const next = await save(who, month, p, 'CLOSED', 'reconciled', { status: 'CLOSED', closedAt: now, closedBy: by });
+  const why = await releaseProblem(who, run, month);
+  if (why) throw new PayrollError(403, why);
+  const runRef = db().collection('payrollRuns').doc(runId(who.cid, month));
+  const batchRef = payRef(who.cid, month);
+  const next = { ...p, status: 'CLOSED', closedAt: now, closedBy: by, events: [...p.events, { at: now, by, action: 'CLOSED', note: 'reconciled' }] };
+  await db().runTransaction(async (tx: any) => {
+    const currentRun = await tx.get(runRef);
+    const currentBatch = await tx.get(batchRef);
+    if (currentRun.get('status') !== 'LOCKED' || currentRun.get('contentHash') !== run.contentHash || !currentBatch.exists || currentBatch.get('status') === 'CLOSED' || JSON.stringify(currentBatch.get('events')) !== JSON.stringify(p.events)) throw new PayrollError(409, 'Payroll or payment batch changed. Refresh and reconcile again.');
+    tx.set(runRef, clean(nextRun));
+    tx.set(batchRef, clean(next));
+  });
   return ok({ payment: view(next), run: nextRun });
 }
 

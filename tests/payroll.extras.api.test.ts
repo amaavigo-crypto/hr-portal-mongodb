@@ -58,7 +58,7 @@ await ok(PM, 'POST', 'import-structures', { rows: [
 ] });
 const runMonth = async (month: string) => {
   const c = await ok(PM, 'POST', 'calculate', { month });
-  await ok(PM, 'POST', 'approve', { month, expectedNet: c.run.totals.net });
+  await ok(PM, 'POST', 'approve', { month, expectedHash: c.run.contentHash, expectedNet: c.run.totals.net });
   await ok(PM, 'POST', 'lock', { month });
   return c;
 };
@@ -120,12 +120,15 @@ assert.equal(e2.net, r2(50000 - e2.totalDeductions + 1000));
 assert.equal(lineOf(r2calc.lines, 'u_other').line.reimbursementTotal, 500);
 assert.equal(r2calc.run.totals.reimbursements, 1500);
 assert.equal(lineOf(r2calc.lines, 'u_low').line.reimbursementTotal, 0, 'rejected claims are not paid');
-await ok(PM, 'POST', 'approve', { month: M2, expectedNet: r2calc.run.totals.net });
+await ok(PM, 'POST', 'approve', { month: M2, expectedHash: r2calc.run.contentHash, expectedNet: r2calc.run.totals.net });
 assert.equal((await ok(EMP, 'GET', 'my-claims')).items[0].status, 'APPROVED', 'still approved until the run is locked');
 await ok(PM, 'POST', 'lock', { month: M2 });
 const paidClaim = (await ok(EMP, 'GET', 'my-claims')).items[0];
 assert.equal(paidClaim.status, 'PAID');
 assert.equal(paidClaim.paidMonth, M2);
+const batch = await ok(PM, 'POST', 'payment-create', { month: M2 });
+for (const i of batch.payment.instructions) await ok(PM, 'POST', 'payment-mark', { month: M2, uid: i.uid, status: 'PAID', ref: 'UTR-' + i.uid });
+await ok(PM, 'POST', 'payment-close', { month: M2 });
 const slip = await ok(EMP, 'GET', 'payslip', undefined, { month: M2 });
 assert.equal(slip.line.reimbursementTotal, 1000);
 const reg = await ok(PM, 'GET', 'export', undefined, { month: M2, kind: 'register' });
@@ -309,7 +312,7 @@ assert.deepEqual(late.settlement.calc.overpaid.months.map((m: any) => m.month), 
 await ok(PM, 'POST', 'delete-settlement', { uid: 'u_low' });
 await ok(PM, 'POST', 'close-loan', { id: (await ok(PV, 'GET', 'loans')).items.find((l: any) => l.uid === 'u_low').id });
 const c = await ok(PM, 'POST', 'calculate', { month: CUR });
-await ok(PM, 'POST', 'approve', { month: CUR, expectedNet: c.run.totals.net, force: true });
+await ok(PM, 'POST', 'approve', { month: CUR, expectedHash: c.run.contentHash, expectedNet: c.run.totals.net, force: true });
 assert.equal((await call(PM, 'POST', 'save-settlement', { uid: 'u_low', reason: 'RESIGNATION', lastWorkingDay: `${CUR}-10` })).status, 409);
 
 console.log('payroll extras api tests passed');
