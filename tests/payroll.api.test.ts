@@ -4,7 +4,7 @@ import { FakeFirestore } from './fakeFirestore.ts';
 import { routeLeave } from '../api/_lib/leaveApi.ts';
 import { routePayroll } from '../api/_lib/payrollApi.ts';
 import { addDays, istToday } from '../shared/leaveEngine.ts';
-import { daysInMonth, r2 } from '../shared/payrollEngine.ts';
+import { calculateLine, daysInMonth, r2 } from '../shared/payrollEngine.ts';
 
 const fdb = new FakeFirestore();
 __useFakeAdmin({
@@ -13,8 +13,8 @@ __useFakeAdmin({
 });
 
 const CID = 'c1';
-const tokenFor = (uid: string, perms: string[] = [], adm = false) =>
-  ({ authorization: `Bearer ${Buffer.from(JSON.stringify({ uid, email: `${uid}@acme.com`, cid: CID, cs: 'ACTIVE', perms, adm })).toString('base64')}` });
+const tokenFor = (uid: string, perms: string[] = [], adm = false, cid = CID) =>
+  ({ authorization: `Bearer ${Buffer.from(JSON.stringify({ uid, email: `${uid}@acme.com`, cid, cs: 'ACTIVE', perms, adm })).toString('base64')}` });
 const HR = tokenFor('u_hr', ['leave.manage', 'leave.report']);
 const PM = tokenFor('u_pm', ['payroll.manage']);
 const PV = tokenFor('u_pv', ['payroll.view']);
@@ -56,6 +56,25 @@ assert.equal(me.canView, false);
 assert.equal((await ok(PM, 'GET', 'me')).canManage, true);
 assert.equal((await ok(PV, 'GET', 'me')).canView, true);
 assert.equal((await ok(tokenFor('x', [], true), 'GET', 'me')).canManage, true, 'company admin can manage');
+
+// Employee payroll queries are private to the author and authorized managers of that tenant.
+const query = (await ok(EMP, 'POST', 'query-create', { month: MONTH, subject: 'Paid days', message: 'Please review my payable days.' })).item;
+const reply = { id: query.id, message: 'Attendance was reconciled.', fromPayroll: true, resolve: true };
+assert.equal((await ok(EMP, 'GET', 'queries')).items[0].id, query.id);
+assert.equal((await ok(OTHER, 'GET', 'queries')).items.length, 0);
+assert.equal((await call(PV, 'GET', 'queries', {}, { scope: 'queue' })).status, 403);
+assert.equal((await call(OTHER, 'POST', 'query-reply', { ...reply, fromPayroll: false, resolve: false })).status, 404);
+assert.equal((await call(EMP, 'POST', 'query-reply', reply)).status, 403);
+fdb.seed('companies', 'outside', { name: 'Other employer' });
+const outside = tokenFor('outside_pm', ['payroll.manage'], false, 'outside');
+assert.equal((await ok(outside, 'GET', 'queries', {}, { scope: 'queue' })).items.length, 0);
+assert.equal((await call(outside, 'POST', 'query-reply', reply)).status, 404);
+assert.equal((await ok(PM, 'GET', 'queries', {}, { scope: 'queue' })).items[0].id, query.id);
+assert.equal((await ok(PM, 'POST', 'query-reply', reply)).item.status, 'RESOLVED');
+const reopened = (await ok(EMP, 'POST', 'query-reply', { id: query.id, message: 'I still have a question.' })).item;
+assert.equal(reopened.status, 'OPEN');
+assert.deepEqual(reopened.messages.map((entry: any) => entry.author), ['EMPLOYEE', 'PAYROLL', 'EMPLOYEE']);
+assert.ok(reopened.messages.every((entry: any) => !('authorUid' in entry)));
 
 // ---------------------------------------------------------------- leave setup (join dates, one unpaid leave)
 await lcall(HR, 'POST', 'apply-starter', { yearStartMonth: 4 });
@@ -166,6 +185,7 @@ assert.equal(lineOf(again.lines, 'u_low').line.paidDays, MD - 2, 'override survi
 // approval needs the total that was reviewed
 const net = again.run.totals.net;
 assert.equal((await call(PM, 'POST', 'approve', { month: MONTH, expectedNet: net + 100, expectedHash: again.run.contentHash })).status, 409, 'changed figures are refused');
+assert.equal((await call(PM, 'POST', 'approve', { month: MONTH, expectedNet: net + 0.01, expectedHash: again.run.contentHash })).status, 409, 'reviewed net must match to the paise');
 assert.equal((await call(PV, 'POST', 'approve', { month: MONTH, expectedNet: net, expectedHash: again.run.contentHash })).status, 403);
 
 // employees cannot see a payslip before the run is locked
@@ -189,6 +209,25 @@ const loanBefore = (await ok(PV, 'GET', 'loans')).items[0];
 assert.equal(loanBefore.balance, 3000);
 const locked = await ok(PM, 'POST', 'lock', { month: MONTH });
 assert.equal(locked.run.status, 'LOCKED');
+const lockedLine = lineOf(again.lines, 'u_emp');
+const snapshot = lockedLine.calculationSnapshot;
+assert.equal(snapshot.engineVersion, 'monthly-decimal-v1');
+assert.equal(snapshot.policyHash, locked.run.policyHash);
+const replay = calculateLine({
+  settings: locked.run.calculationRules,
+  structure: { ...snapshot.structure, amounts: snapshot.salaryAmounts },
+  month: MONTH,
+  paidDays: lockedLine.inputs.paidDays,
+  payDays: lockedLine.inputs.payDays,
+  encashDays: lockedLine.inputs.encashDays,
+  adjustments: lockedLine.line.adjustments,
+  loanRecoveries: lockedLine.line.loans,
+  reimbursements: lockedLine.line.reimbursements,
+  tds: snapshot.autoTds,
+});
+assert.equal(replay.net, lockedLine.line.net);
+assert.deepEqual(replay.statutory, lockedLine.line.statutory);
+
 const loanAfter = (await ok(PV, 'GET', 'loans')).items[0];
 assert.equal(loanAfter.balance, 3000, 'locking does not recover an unpaid loan');
 assert.deepEqual(loanAfter.appliedMonths, []);

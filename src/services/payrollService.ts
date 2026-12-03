@@ -1,3 +1,4 @@
+import type { PayrollQuery } from '../../shared/payrollQueries';
 import { apiJson } from './apiClient';
 
 // Payroll shares the leave serverless function: /api/leave/payroll-<action>
@@ -16,7 +17,11 @@ export const payrollService = {
   proposePolicy: (b: unknown) => post('policy-propose', b),
   decidePolicy: (b: unknown) => post('policy-decide', b),
   verifyProfile: (b: unknown) => post('profile-verify', b),
+  closePeriod: (month: string) => post('close-period', { month }),
   governanceTask: (b: unknown) => post('governance-task', b),
+  queries: (queue: boolean) => get<{ items: PayrollQuery[] }>('queries', { scope: queue ? 'queue' : 'mine' }),
+  createQuery: (body: { month: string; subject: string; message: string }) => post<{ item: PayrollQuery }>('query-create', body),
+  replyToQuery: (body: { id: string; message: string; fromPayroll: boolean; resolve: boolean }) => post<{ item: PayrollQuery }>('query-reply', body),
   myPayslips: () => get('my-payslips'),
   payslip: (month: string, uid?: string) => get('payslip', { month, uid }),
   settings: () => get('settings'),

@@ -199,4 +199,25 @@ assert.ok(sales && support);
 assert.equal(r2(sales.gross + support.gross), emp.line.gross, 'split adds back to the whole, to the paisa');
 assert.ok(rep.rows.find((r: any) => r.id === '__none'), 'people without an allocation are shown, not hidden');
 
+// Closure verifies the controlled policy and captured evidence beyond bank payment.
+assert.equal((await call(PM, 'POST', 'close-period', { month: M1 })).status, 403);
+assert.equal((await call(SIG, 'POST', 'close-period', { month: M1 })).status, 409);
+const policyId = `${CID}__POLICY__closure-fixture`;
+fdb.seed('payrollGovernance', policyId, {
+  companyId: CID, kind: 'POLICY', status: 'APPROVED', effectiveMonth: M1, hash: closed.run.policyHash,
+});
+fdb.seed('payrollRuns', `${CID}__${M1}`, { ...closed.run, policyVersionId: policyId });
+assert.match((await call(SIG, 'POST', 'close-period', { month: M1 })).json.error, /closure evidence/i);
+const evidence = { month: M1, status: 'DONE', evidence: 'Reconciled test reference' };
+const codes = ['INPUTS', 'REVIEW', 'BANK', 'STATUTORY', 'ACCOUNTING', 'DOCUMENTS'];
+for (const code of codes) await ok(PM, 'POST', 'governance-task', { ...evidence, code });
+const period = await ok(SIG, 'POST', 'close-period', { month: M1 });
+assert.ok(period.closedAt);
+assert.equal((await ok(SIG, 'POST', 'close-period', { month: M1 })).closedAt, period.closedAt, 'closure is idempotent');
+const closedPeriod = (await ok(PV, 'GET', 'run', {}, { month: M1 })).run;
+assert.equal(closedPeriod.status, 'PAID', 'closure preserves employee payslip release');
+assert.equal(closedPeriod.closureEvidence.length, 6);
+assert.equal((await call(PM, 'POST', 'governance-task', { ...evidence, code: 'BANK' })).status, 409);
+assert.equal((await call(PM, 'POST', 'save-challan', { month: M1, authority: 'PF', amount: 10 })).status, 409);
+
 console.log('payroll controls api tests passed');

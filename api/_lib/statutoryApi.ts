@@ -85,7 +85,11 @@ async function saveChallan(who: Who, body: any): Promise<Result> {
   if (paidOn && !isIsoDate(paidOn)) return fail(400, 'Deposit date must be a valid date.');
   const id = str(body.id, 60) || randomUUID();
   const prev = await db().collection('payrollChallans').doc(id).get();
-  if (prev.exists && (prev.data() as any).companyId !== who.cid) return fail(404, 'Challan not found.');
+  if (prev.exists && prev.get('companyId') !== who.cid) return fail(404, 'Challan not found.');
+  const periods = new Set([month, ...(prev.exists ? [String(prev.get('month'))] : [])]);
+  for (const period of periods) {
+    if ((await runOf(who.cid, period))?.closedAt) return fail(409, 'The payroll period has been closed.');
+  }
   const doc = {
     companyId: who.cid, authority, month, amount, paidOn, challanNo: str(body.challanNo, 40), bsrCode: str(body.bsrCode, 12), reference: str(body.reference, 80),
     dueDate: dueDateFor(authority, month), updatedBy: who.ctx.uid, updatedAt: nowIso(), ...(prev.exists ? {} : { createdAt: nowIso() }),
@@ -100,6 +104,7 @@ async function deleteChallan(who: Who, body: any): Promise<Result> {
   const ref = db().collection('payrollChallans').doc(id);
   const snap = await ref.get();
   if (!snap.exists || (snap.data() as any).companyId !== who.cid) return fail(404, 'Challan not found.');
+  if ((await runOf(who.cid, String(snap.get('month'))))?.closedAt) return fail(409, 'The payroll period has been closed.');
   await ref.delete();
   return ok({ deleted: true });
 }

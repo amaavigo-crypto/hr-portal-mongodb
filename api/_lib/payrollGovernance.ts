@@ -5,9 +5,9 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { db, loadPeople, loadProfiles, nowIso } from './leaveCore.js';
 import { isIsoDate, istToday } from '../../shared/leaveEngine.js';
-import { readControls, type SalaryVersion, versionAsOf } from '../../shared/payrollControls.js';
+import { paymentSummary, readControls, STEPS, type SalaryVersion, versionAsOf } from '../../shared/payrollControls.js';
 import { r2, type PayrollSettings } from '../../shared/payrollEngine.js';
-import { clean, fail, loadPayrollSettings, loadStructures, needManage, needMonth, needView, ok, PayrollError, type LineDoc, type RunDoc, type StructureDoc, type Who, type InputRow, type Result } from './payrollKit.js';
+import { clean, fail, loadPayrollSettings, loadStructures, needManage, needMonth, needView, ok, PayrollError, runId, runOf, type LineDoc, type RunDoc, type StructureDoc, type Who, type InputRow, type Result } from './payrollKit.js';
 
 const col = () => db().collection('payrollGovernance');
 const key = (cid: string, kind: string, suffix: string) => cid + '__' + kind + '__' + suffix;
@@ -140,6 +140,48 @@ const checklist = [
   ['ACCOUNTING','Finance','Accounting journal reconciliation'],
   ['DOCUMENTS','HR','Document Governance records and archive'],
 ] as const;
+async function closePayrollPeriod(who: Who, month: string): Promise<Result> {
+  needView(who);
+  const c = await controls(who.cid);
+  if (!c.chain.signatory.includes(actor(who))) return fail(403, 'An authorized signatory must close payroll.');
+  if (!readyControls(c) || c.periods[month]?.status !== 'FROZEN') return fail(409, 'Configure independent approvals and freeze the period first.');
+  const id = runId(who.cid, month);
+  const runRef = db().collection('payrollRuns').doc(id);
+  const paymentRef = db().collection('payrollPayments').doc(id);
+  return db().runTransaction(async (tx: any) => {
+    const run = (await tx.get(runRef)).data() as RunDoc | undefined;
+    if (!run || run.companyId !== who.cid || run.status !== 'PAID') return fail(409, 'Reconcile and release payroll before closing the period.');
+    if (run.closedAt) return ok({ closedAt: run.closedAt });
+    const approvals = STEPS.map((step) => run.approvals?.[step]);
+    if (!run.policyVersionId || !run.contentHash || approvals.some((approval) => approval?.hash !== run.contentHash) ||
+      new Set(approvals.map((approval) => approval?.uid)).size !== STEPS.length) {
+      return fail(409, 'The paid run must have an approved policy and three independent approvals for its fingerprint.');
+    }
+    const policy = (await tx.get(col().doc(run.policyVersionId))).data() as Policy | undefined;
+    if (!policy || policy.companyId !== who.cid || policy.kind !== 'POLICY' || policy.status !== 'APPROVED' ||
+      policy.effectiveMonth > month || policy.hash !== run.policyHash) return fail(409, 'The approved policy must match the paid run.');
+    const payment = (await tx.get(paymentRef)).data();
+    if (!payment || payment.companyId !== who.cid || payment.status !== 'CLOSED' || !Array.isArray(payment.instructions)) return fail(409, 'Close the reconciled payment batch first.');
+    const totals = paymentSummary(payment.instructions);
+    if ((!totals.allPaid && totals.count !== 0) || r2(totals.total) !== run.totals.net) return fail(409, 'Payment results must reconcile with net payroll.');
+    const evidence = [];
+    for (const [code, , title] of checklist) {
+      const task = (await tx.get(ref(who.cid, 'TASK', month + '__' + code))).data();
+      if (!task || task.companyId !== who.cid || task.status !== 'DONE' || !task.evidence) {
+        return fail(409, `Record closure evidence for ${title.toLowerCase()}.`);
+      }
+      if (task.by === actor(who)) return fail(409, 'An independent signatory must verify recorded closure evidence.');
+      evidence.push({ code, reference: task.evidence, recordedByUid: task.by, recordedAt: task.at });
+    }
+    const closedAt = nowIso();
+    tx.set(runRef, clean({
+      ...run, closedAt, closedByUid: actor(who), closureEvidence: evidence,
+      events: [...run.events, { at: closedAt, by: actor(who), action: 'PERIOD_CLOSED', note: 'Payment and closure evidence reconciled' }].slice(-100),
+    }));
+    return ok({ closedAt });
+  });
+}
+
 export async function routeGovernance(action: string, method: string, who: Who, b: any, q: any): Promise<Result|null> {
   if (action === 'governance') {
     if (method !== 'GET') return fail(405,'Method not allowed.');
@@ -151,10 +193,11 @@ export async function routeGovernance(action: string, method: string, who: Who, 
     const allTasks = checklist.map(([code,owner,title]) => ({ code,owner,title,status:'OPEN',evidence:'', ...tasks.find(t=>t.month===month && t.code===code) }));
     const policyRows = policies.map(({settings: _settings, ...rest})=>rest).sort((a,b)=>b.effectiveMonth.localeCompare(a.effectiveMonth));
     const exceptions = [...(run?.validationErrors||[]),...(run?.warnings||[]),...(run?.skipped||[]).map(s=>s.name+': '+s.reason)];
-    return ok({month, policies:policyRows, profiles:profiles.map(({editorUid: _editor, ...p})=>p), strict:policyRows.some(p=>p.status==='APPROVED'), configured:settings.configured, settingsHash:fingerprint(settings.settings), controlReady:readyControls(c), canReview:isReviewer(c,actor(who)), run:run?{month:run.month,status:run.status,totals:run.totals,policyVersionId:run.policyVersionId||''}:null, trends:summaries.slice(0,12).reverse().map(x=>({month:x.month,status:x.status,totals:x.totals})), exceptions, tasks:allTasks, audit:audits.sort((a,b)=>b.at.localeCompare(a.at)).slice(0,100)});
+    return ok({month, policies:policyRows, profiles:profiles.map(({editorUid: _editor, ...p})=>p), strict:policyRows.some(p=>p.status==='APPROVED'), configured:settings.configured, settingsHash:fingerprint(settings.settings), controlReady:readyControls(c), canReview:isReviewer(c,actor(who)), canClose:c.chain.signatory.includes(actor(who)), run:run?{month:run.month,status:run.status,closedAt:run.closedAt||'',totals:run.totals,policyVersionId:run.policyVersionId||''}:null, trends:summaries.slice(0,12).reverse().map(x=>({month:x.month,status:x.status,totals:x.totals})), exceptions, tasks:allTasks, audit:audits.sort((a,b)=>b.at.localeCompare(a.at)).slice(0,100)});
   }
-  if (!['policy-propose','policy-decide','profile-verify','governance-task'].includes(action)) return null;
+  if (!['policy-propose','policy-decide','profile-verify','governance-task','close-period'].includes(action)) return null;
   if (method !== 'POST') return fail(405,'Method not allowed.');
+  if (action === 'close-period') return closePayrollPeriod(who, needMonth(b.month));
   if (action === 'policy-propose') {
     needManage(who);
     const effectiveMonth = needMonth(b.effectiveMonth);
@@ -198,6 +241,7 @@ export async function routeGovernance(action: string, method: string, who: Who, 
   }
   needManage(who);
   const month=needMonth(b.month), code=label(b.code), evidence=label(b.evidence,500);
+  if ((await runOf(who.cid, month))?.closedAt) return fail(409, 'The payroll period has been closed.');
   if (!checklist.some(x=>x[0]===code)||!evidence) return fail(400,'Choose a task and enter evidence.');
   if (!['DONE','OPEN'].includes(b.status)) return fail(400,'Choose a valid task status.');
   await write(who.cid,'TASK',month+'__'+code,{month,code,status:b.status,evidence,by:actor(who),at:nowIso()});

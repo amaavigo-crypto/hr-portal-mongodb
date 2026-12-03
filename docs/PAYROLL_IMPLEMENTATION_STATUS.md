@@ -48,3 +48,43 @@ Working branch only. Not a certified payroll system. Main and production unchang
 
 ## Multiple date-specific attendance adjustments
 Controlled payroll supports multiple dated overrides per employee/month, one per date, with upsert/remove, reason and last editor metadata, legacy record normalization, validation against the actual employment window and available day units, and approved-run snapshot inclusion. UI supports listing, editing and removing records. Legacy payroll retains a single aggregate override. Historical monetary corrections remain separate. Previous attendance commit CI succeeded; new CI is pending.
+
+## Draft v1.0 specification review
+
+Baseline: `7ddc23e` on `payroll-rebuild`. GitHub Actions [run 47093840911](https://github.com/amaavigo-crypto/hr-portal-mongodb/actions/runs/47093840911) passed TypeScript, tests and production build. The table compares the branch and this follow-up against *HR Payroll Management & Automation System*, Draft v1.0.
+
+| Module | Implementation available | Remaining work |
+| --- | --- | --- |
+| HR-PAY-001 — Policy and statutory configuration | Company-scoped settings, independently reviewed effective-month policy and recovery cap | Mandatory effective configuration across tenants, richer employee categories and rule classification, overlap/registration validation, retention policy and policy publication workflow |
+| HR-PAY-002 — Employee payroll master | Employee, salary and bank readiness checks with independent review evidence | Joined-employee activation, approved offer linkage, effective statutory and bank profile history, separate destination authorization, encryption/tokenization and field-level access |
+| HR-PAY-003 — Salary structure and CTC | Components, salary assignment, effective dates and controlled revision approval | Offer-to-structure approval and Document Governance linkage, employer provisions and non-monthly CTC modelling, overlapping-version and reconciliation controls |
+| HR-PAY-004 — Calendar and cut-off | Calendar settings, input freeze and signatory period closure | Scheduled period opening, tasks and reminders, and the full staged period state |
+| HR-PAY-005 — Attendance and payable days | Dated calendar and fixed-30 allocation, joining and exit boundaries, leave, manual overrides | Approved historical correction recalculation and difference ledger, complete attendance/leave source lineage and end-to-end exception resolution |
+| HR-PAY-006 — Earnings and reimbursements | Fixed earnings, one-off items, expense claims and deferred finalization | Approved performance/commission and overtime sources, effective bonus classifications and rules, verified tax/wage-base treatment and source deduplication |
+| HR-PAY-007 — Deductions and recoveries | Adjustments, loans, capped recoveries and payment-based finalization | Verified legal authorization and priority per recovery type, effective schedules, complete outstanding/recoverable evidence and escalation |
+| HR-PAY-008 — Statutory compliance | PF, ESI, PT, LWF, TDS, challans and exports | Verified wage bases and floors, exemptions, ESI continuity, statutory bonus and additional classifications, versioned liability/filing evidence, remittance acknowledgements and failure handling |
+| HR-PAY-009 — Calculation | Deterministic single-employee engine and run totals, transaction-backed draft publication, saved rules and monthly line replay inputs | Version retention across recalculations, full raw input and annual-tax provenance, original-rule correction replay, decimal coverage in surrounding services, large-run transaction strategy |
+| HR-PAY-010 — Validation and approval | Three-stage approval and separation of duties for controlled tenants, fingerprint and change detection | Assigned discrepancy resolution and evidence, funding review, role-specific controls for all transitions, guided monthly run wizard |
+| HR-PAY-011 — Payments | Bank batch statuses, exact amount and independent reference checks, retry, reconciliation and close gate | Verified bank-specific formats/connectors, bank-authorized submission and acknowledgement, controlled destination changes, retry escalation and reversals |
+| HR-PAY-012 — Employee self-service | Authenticated released payslips, employee tax views and declarations, employee queries and manager resolution inbox | Payroll query SLA and notification integration, salary history self-service, versioned payslip documents, access log and secure publication |
+| HR-PAY-013 — Accounting and cost centres | Ledger mappings, manual allocations and Tally/QuickBooks export | Approved effective chart-of-accounts mappings, HRBP project allocation history, journal lifecycle and reconciliation, accounting import acknowledgement and provisions |
+| HR-PAY-014 — Revisions, arrears and settlement | Reviewed revisions and dated salary weighting, settlement calculation and approval | Original-rule payroll and statutory recalculation, independently approved difference ledger, post-exit earnings/dues and bank reconciliation, settlement statement publication and closure |
+| HR-PAY-015 — MIS and HRBP insights | Company totals, trend summary and variance flags | Full role-scoped MIS report set, department/project costing, variance evidence and trends, management summaries from authorized data, HRBP allocation integration |
+| HR-PAY-016 — Audit and governance | Request audit events, checklist, readiness and exception summary | Owned business exception lifecycle, technical exception handler, richer event lineage and application-level write controls, 15 Document Governance publications, retention and restore verification |
+
+The PDF specifies PAY-WF-001 through PAY-WF-020 as separate n8n automations. Existing application routes supply parts of several workflows, but the branch has no integrated, deployed n8n inventory for these IDs. The draft specifies PostgreSQL. The branch uses a MongoDB-backed Firestore-compatible interface. A payroll persistence migration, n8n orchestration, comprehensive payroll UI redesign and guided monthly payroll wizard remain open.
+
+### External inputs and production acceptance
+
+- Each employer must supply approved payroll policies, payment dates, pay and recovery rules, statutory registrations, and Finance/CA sign-off on current statutory rules.
+- Bank, accounting and filing integrations require employer-approved destinations, formats, identities and test environments.
+- Environments for PostgreSQL and n8n, the deployment key-management configuration, and authorized migration and restoration rehearsals require provisioning.
+- The specification requires two reconciled parallel payroll cycles using approved payroll records, with material differences reviewed by HR and Finance.
+
+### Calculation follow-up
+
+CTC splits, monthly payroll line calculations, run totals and annual tax projection now use decimal arithmetic internally. Existing numeric API and storage fields are retained. Exact half ties round toward positive infinity, preserving the former rounding direction. The rules and rate values are preserved. New payroll calculations record the effective settings, fixed-pay inputs, statutory eligibility flags, adjustment IDs and computed automatic TDS. The existing lock fingerprint covers the line inputs and verifies the saved rules before locking. The replay regression recomputes monthly net and statutory totals from saved data. Historical calculations already locked without these inputs keep their existing records.
+
+Employee payroll queries now support a tenant-scoped manager inbox, threaded replies, resolution and employee reopening. The route validates scope and ownership on the server.
+
+Period closure requires the controlled approvals, reconciled payments, separate signatory review and references for all six evidence tasks. The close operation snapshots those references and prevents edits to the closure checklist and period challans. Filing acknowledgements, accounting import reconciliation and Document Governance publication still require external evidence entry.

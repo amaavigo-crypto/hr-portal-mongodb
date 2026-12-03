@@ -284,10 +284,13 @@ export interface RunDoc {
   contentHash?: string;
   policyVersionId?: string;
   policyHash?: string;
+  /** Exact rules used by the calculation, retained alongside the locked lines. */
+  calculationRules?: PayrollSettings;
   validationErrors?: string[];
   deferredRecoveries?: boolean;
   closedAt?: string;
   closedByUid?: string;
+  closureEvidence?: { code: string; reference: string; recordedByUid: string; recordedAt: string }[];
   companySnapshot?: PayrollSettings['company'] & { pfRegNo: string; esiRegNo: string; ptRegNo: string; lwfRegNo: string };
   approvals?: Approvals;
   approvedAt?: string;
@@ -349,7 +352,17 @@ export interface LineDoc {
   /** How the income tax for this month was worked out (AUTO tax mode only). */
   tax?: { regime: string; annualTax: number; taxDeductedSoFar: number; monthsLeft: number; taxableIncome: number };
   createdAt: string;
-  calculationSnapshot?: { policyHash: string; salaryAmounts: Record<string, number>; annualCtc: number; payableByDate?: Record<string,number>; manualAdjustments?: import('../../shared/payrollAttendance.js').DatedOverride[] };
+  calculationSnapshot?: {
+    policyHash: string;
+    salaryAmounts: Record<string, number>;
+    annualCtc: number;
+    payableByDate?: Record<string, number>;
+    manualAdjustments?: import('../../shared/payrollAttendance.js').DatedOverride[];
+    engineVersion?: 'monthly-decimal-v1';
+    structure?: Pick<SalaryStructure, 'state' | 'gender' | 'pfApplicable' | 'esicApplicable' | 'pfOnActualWage'>;
+    adjustmentIds?: string[];
+    autoTds?: number;
+  };
 }
 
 export async function loadLines(cid: string, month: string): Promise<LineDoc[]> {

@@ -10,11 +10,15 @@
  * in the company's payroll setup. Have an accountant or CA confirm them before paying real salaries.
  */
 
+import Decimal from 'decimal.js';
 import { starterTaxSettings, type TaxSettings } from './taxEngine.js';
 
-export const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
-const rInt = (n: number) => Math.round(n + 1e-9);
-const ceilInt = (n: number) => Math.ceil(r2(n) - 1e-9);
+import { PayrollDecimal, r2, rInt, round, percentOf, sum } from './payrollDecimal.js';
+
+export { r2 } from './payrollDecimal.js';
+// Preserve the existing ESIC rule: round to paise before taking the rupee ceiling.
+const ceilInt = (value: Decimal.Value) =>
+  new PayrollDecimal(value).toDecimalPlaces(2, Decimal.ROUND_HALF_CEIL).ceil().toNumber();
 
 // ------------------------------------------------------------------ types
 
@@ -283,7 +287,8 @@ export const payDaysFor = (settings: Pick<PayrollSettings, 'daysBasis'>, month: 
  * Never below 0 or above the basis.
  */
 export function paidDaysFor(payDays: number, lopDays: number, preJoinDays: number): number {
-  return r2(Math.min(payDays, Math.max(0, payDays - lopDays - preJoinDays)));
+  const payable = sum([payDays, -lopDays, -preJoinDays]);
+  return round(PayrollDecimal.min(payDays, PayrollDecimal.max(0, payable)), 2);
 }
 
 // ------------------------------------------------------------------ CTC split
@@ -300,7 +305,7 @@ export interface SplitResult {
  */
 export function splitCtc(annualCtc: number, template: CtcTemplateRow[], components: PayComponent[]): SplitResult {
   const warnings: string[] = [];
-  const monthly = r2(Math.max(0, annualCtc) / 12);
+  const monthly = round(new PayrollDecimal(Math.max(0, annualCtc)).div(12), 2);
   const amounts: Record<string, number> = {};
   const known = new Set(components.filter((c) => c.kind === 'EARNING' && c.active).map((c) => c.id));
   const basicId = components.find((c) => c.isBasic)?.id;
@@ -308,23 +313,22 @@ export function splitCtc(annualCtc: number, template: CtcTemplateRow[], componen
   const rows = template.filter((r) => known.has(r.componentId));
   // 1) percent of CTC and fixed amounts, 2) percent of basic, 3) the balancing component.
   for (const r of rows) {
-    if (r.mode === 'PERCENT_OF_CTC') amounts[r.componentId] = r2((monthly * r.value) / 100);
+    if (r.mode === 'PERCENT_OF_CTC') amounts[r.componentId] = round(percentOf(monthly, r.value), 2);
     else if (r.mode === 'FIXED') amounts[r.componentId] = r2(r.value);
   }
   for (const r of rows) {
     if (r.mode !== 'PERCENT_OF_BASIC') continue;
     const basic = basicId ? amounts[basicId] || 0 : 0;
     if (!basicId || !(basicId in amounts)) warnings.push('The template needs a basic salary row before a percent-of-basic row.');
-    amounts[r.componentId] = r2((basic * r.value) / 100);
+    amounts[r.componentId] = round(percentOf(basic, r.value), 2);
   }
   const balance = rows.find((r) => r.mode === 'BALANCE');
-  const used = Object.values(amounts).reduce((n, v) => n + v, 0);
+  const left = round(new PayrollDecimal(monthly).minus(sum(Object.values(amounts))), 2);
   if (balance) {
-    const left = r2(monthly - used);
     if (left < 0) warnings.push(`The fixed parts add up to more than the monthly pay by ${Math.abs(left)}.`);
     amounts[balance.componentId] = Math.max(0, left);
-  } else if (r2(monthly - used) !== 0) {
-    warnings.push(`The template leaves ${r2(monthly - used)} of the monthly pay unallocated. Add a balancing component.`);
+  } else if (left !== 0) {
+    warnings.push(`The template leaves ${left} of the monthly pay unallocated. Add a balancing component.`);
   }
   return { amounts, warnings };
 }
@@ -363,7 +367,6 @@ export function calculateLine(i: LineInput): PayrollLine {
   let blocking = false;
   const payDays = i.payDays > 0 ? i.payDays : payDaysFor(s, i.month);
   const paidDays = Math.max(0, Math.min(payDays, i.paidDays));
-  const factor = payDays > 0 ? paidDays / payDays : 0;
 
   const earningsDef = s.components.filter((c) => c.kind === 'EARNING' && c.active);
   const autoTds = i.tds !== undefined;
@@ -373,7 +376,8 @@ export function calculateLine(i: LineInput): PayrollLine {
     .filter((c) => (st.amounts[c.id] || 0) !== 0)
     .map((c) => {
       const full = r2(st.amounts[c.id] || 0);
-      return { id: c.id, code: c.code, name: c.name, full, amount: r2(c.prorate ? full * factor : full) };
+      const amount = c.prorate ? round(new PayrollDecimal(full).times(paidDays).div(payDays || 1), 2) : full;
+      return { id: c.id, code: c.code, name: c.name, full, amount };
     });
   const deductions: LineAmount[] = deductionsDef
     .filter((c) => (st.amounts[c.id] || 0) !== 0)
@@ -386,27 +390,27 @@ export function calculateLine(i: LineInput): PayrollLine {
   if (autoTds && tdsAuto > 0 && paidDays > 0) deductions.push({ id: 'tds-auto', code: 'TDS', name: 'Income tax (TDS)', full: tdsAuto, amount: tdsAuto });
 
   const sumOf = (rows: LineAmount[], pick: (c: PayComponent) => boolean, useFull = false) =>
-    r2(rows.filter((r) => pick(s.components.find((c) => c.id === r.id)!)).reduce((n, r) => n + (useFull ? r.full : r.amount), 0));
+    round(sum(rows.filter((r) => pick(s.components.find((c) => c.id === r.id)!)).map((r) => useFull ? r.full : r.amount)), 2);
 
   // leave encashment
   const baseFull = s.encashmentBase === 'BASIC' ? sumOf(earnings, (c) => !!c.isBasic, true) : sumOf(earnings, () => true, true);
-  const perDay = r2(baseFull / 30);
-  const encash = { days: r2(i.encashDays), perDay, amount: r2(i.encashDays * perDay) };
+  const perDay = round(new PayrollDecimal(baseFull).div(30), 2);
+  const encash = { days: r2(i.encashDays), perDay, amount: round(new PayrollDecimal(i.encashDays).times(perDay), 2) };
   if (i.encashDays > 0 && baseFull === 0) warnings.push('Leave encashment could not be valued: the salary has no basic or earnings.');
 
-  const adjEarn = i.adjustments.filter((a) => a.kind === 'EARNING').reduce((n, a) => n + a.amount, 0);
-  const adjDed = i.adjustments.filter((a) => a.kind === 'DEDUCTION').reduce((n, a) => n + a.amount, 0);
-  const gross = r2(earnings.reduce((n, e) => n + e.amount, 0) + encash.amount + adjEarn);
+  const adjEarn = sum(i.adjustments.filter((a) => a.kind === 'EARNING').map((a) => a.amount));
+  const adjDed = sum(i.adjustments.filter((a) => a.kind === 'DEDUCTION').map((a) => a.amount));
+  const gross = round(sum(earnings.map((e) => e.amount)).plus(encash.amount).plus(adjEarn), 2);
 
   // PF
   const pfWage = sumOf(earnings, (c) => c.pfWage);
   let pfEmployee = 0, pfEmployer = 0, edli = 0, pfAdmin = 0;
   if (s.pf.enabled && st.pfApplicable && pfWage > 0) {
     const wage = st.pfOnActualWage ? pfWage : Math.min(pfWage, s.pf.wageCeiling);
-    pfEmployee = rInt((wage * s.pf.employeePct) / 100);
-    pfEmployer = rInt((wage * s.pf.employerPct) / 100);
-    edli = rInt((Math.min(wage, s.pf.wageCeiling) * s.pf.edliPct) / 100);
-    pfAdmin = rInt((wage * s.pf.adminPct) / 100);
+    pfEmployee = rInt(percentOf(wage, s.pf.employeePct));
+    pfEmployer = rInt(percentOf(wage, s.pf.employerPct));
+    edli = rInt(percentOf(Math.min(wage, s.pf.wageCeiling), s.pf.edliPct));
+    pfAdmin = rInt(percentOf(wage, s.pf.adminPct));
   }
 
   // ESIC: eligibility is decided on the full monthly wage so it does not flicker with loss of pay
@@ -414,8 +418,8 @@ export function calculateLine(i: LineInput): PayrollLine {
   const esicWage = sumOf(earnings, (c) => c.esicWage);
   let esicEmployee = 0, esicEmployer = 0;
   if (s.esic.enabled && st.esicApplicable && esicWageFull > 0 && esicWageFull <= s.esic.wageCeiling) {
-    esicEmployee = ceilInt((esicWage * s.esic.employeePct) / 100);
-    esicEmployer = ceilInt((esicWage * s.esic.employerPct) / 100);
+    esicEmployee = ceilInt(percentOf(esicWage, s.esic.employeePct));
+    esicEmployer = ceilInt(percentOf(esicWage, s.esic.employerPct));
   }
 
   // professional tax on the month's gross
@@ -429,13 +433,17 @@ export function calculateLine(i: LineInput): PayrollLine {
     warnings.push(`No Labour Welfare Fund rate is set for ${st.state || s.pt.defaultState || 'this state'}; LWF is 0.`);
   }
 
-  const loanTotal = r2(i.loanRecoveries.reduce((n, l) => n + l.amount, 0));
-  const componentDed = r2(deductions.reduce((n, d) => n + d.amount, 0));
+  const loanTotal = round(sum(i.loanRecoveries.map((row) => row.amount)), 2);
+  const componentDed = round(sum(deductions.map((row) => row.amount)), 2);
   const reimbursements = (i.reimbursements || []).filter((r) => r.amount > 0);
-  const reimbursementTotal = r2(reimbursements.reduce((n, r) => n + r.amount, 0));
-  const tds = r2(deductions.filter((d) => d.id === 'tds-auto' || (s.components.find((c) => c.id === d.id) && isTdsComponent(s.components.find((c) => c.id === d.id)!))).reduce((n, d) => n + d.amount, 0));
-  const totalDeductions = r2(componentDed + pfEmployee + esicEmployee + pt + lwf.employee + adjDed + loanTotal);
-  const rawNet = r2(gross + reimbursementTotal - totalDeductions);
+  const reimbursementTotal = round(sum(reimbursements.map((row) => row.amount)), 2);
+  const tdsDeductions = deductions.filter((deduction) => {
+    const component = s.components.find((c) => c.id === deduction.id);
+    return deduction.id === 'tds-auto' || (component && isTdsComponent(component));
+  });
+  const tds = round(sum(tdsDeductions.map((row) => row.amount)), 2);
+  const totalDeductions = round(sum([componentDed, pfEmployee, esicEmployee, pt, lwf.employee, loanTotal]).plus(adjDed), 2);
+  const rawNet = round(sum([gross, reimbursementTotal, -totalDeductions]), 2);
   const net = Math.max(0, rawNet);
   const shortfall = rawNet < 0 ? r2(-rawNet) : 0;
 
@@ -444,7 +452,7 @@ export function calculateLine(i: LineInput): PayrollLine {
     warnings.push(`Deductions exceed pay by ${shortfall}. Reduce a deduction, loan recovery or adjustment before approving.`);
     blocking = true;
   }
-  if (earnings.length === 0 && adjEarn === 0) {
+  if (earnings.length === 0 && adjEarn.isZero()) {
     warnings.push('The salary structure has no earnings.');
     blocking = true;
   }
@@ -453,7 +461,7 @@ export function calculateLine(i: LineInput): PayrollLine {
     paidDays, payDays, earnings, deductions, adjustments: i.adjustments, encashment: encash, loans: i.loanRecoveries,
     reimbursements, reimbursementTotal, tds,
     statutory: { pfWage, pfEmployee, pfEmployer, edli, pfAdmin, esicWage, esicEmployee, esicEmployer, pt, ...(lwf.employee || lwf.employer ? { lwfEmployee: lwf.employee, lwfEmployer: lwf.employer } : {}) },
-    gross, totalDeductions, net, employerCost: r2(gross + reimbursementTotal + pfEmployer + edli + pfAdmin + esicEmployer + lwf.employer), shortfall, warnings, blocking,
+    gross, totalDeductions, net, employerCost: round(sum([gross, reimbursementTotal, pfEmployer, edli, pfAdmin, esicEmployer, lwf.employer]), 2), shortfall, warnings, blocking,
   };
 }
 
@@ -478,19 +486,26 @@ export interface RunTotals {
 }
 
 export function totalsOf(lines: (Pick<PayrollLine, 'gross' | 'totalDeductions' | 'net' | 'employerCost' | 'statutory'> & Partial<Pick<PayrollLine, 'reimbursementTotal' | 'tds'>>)[]): RunTotals {
-  const t: RunTotals = { headcount: lines.length, gross: 0, deductions: 0, net: 0, pfEmployee: 0, pfEmployer: 0, esicEmployee: 0, esicEmployer: 0, pt: 0, employerCost: 0, reimbursements: 0, tds: 0 };
-  for (const l of lines) {
-    t.gross += l.gross; t.deductions += l.totalDeductions; t.net += l.net; t.employerCost += l.employerCost;
-    t.reimbursements += l.reimbursementTotal || 0; t.tds += l.tds || 0;
-    t.pfEmployee += l.statutory.pfEmployee; t.pfEmployer += l.statutory.pfEmployer;
-    t.esicEmployee += l.statutory.esicEmployee; t.esicEmployer += l.statutory.esicEmployer; t.pt += l.statutory.pt;
-    if (l.statutory.lwfEmployee || l.statutory.lwfEmployer) {
-      t.lwfEmployee = (t.lwfEmployee || 0) + (l.statutory.lwfEmployee || 0);
-      t.lwfEmployer = (t.lwfEmployer || 0) + (l.statutory.lwfEmployer || 0);
-    }
-  }
-  (Object.keys(t) as (keyof RunTotals)[]).forEach((k) => { t[k] = r2(t[k]); });
-  return t;
+  const total = (amount: (line: (typeof lines)[number]) => number) => round(sum(lines.map(amount)), 2);
+  const hasLwf = lines.some((line) => line.statutory.lwfEmployee || line.statutory.lwfEmployer);
+  return {
+    headcount: lines.length,
+    gross: total((line) => line.gross),
+    deductions: total((line) => line.totalDeductions),
+    net: total((line) => line.net),
+    employerCost: total((line) => line.employerCost),
+    reimbursements: total((line) => line.reimbursementTotal || 0),
+    tds: total((line) => line.tds || 0),
+    pfEmployee: total((line) => line.statutory.pfEmployee),
+    pfEmployer: total((line) => line.statutory.pfEmployer),
+    esicEmployee: total((line) => line.statutory.esicEmployee),
+    esicEmployer: total((line) => line.statutory.esicEmployer),
+    pt: total((line) => line.statutory.pt),
+    ...(hasLwf ? {
+      lwfEmployee: total((line) => line.statutory.lwfEmployee || 0),
+      lwfEmployer: total((line) => line.statutory.lwfEmployer || 0),
+    } : {}),
+  };
 }
 
 export const maskAccount = (v: string) => (v.length <= 4 ? v : `${'X'.repeat(Math.max(0, v.length - 4))}${v.slice(-4)}`);
@@ -498,9 +513,9 @@ export const maskAccount = (v: string) => (v.length <= 4 ? v : `${'X'.repeat(Mat
 /** What a finished line contributes to the year's tax picture. */
 export function lineFacts(line: Pick<PayrollLine, 'gross' | 'earnings' | 'statutory' | 'tds' | 'deductions'>, components: PayComponent[]) {
   const comp = (id: string) => components.find((c) => c.id === id);
-  const basic = r2(line.earnings.filter((e) => { const c = comp(e.id); return !!c && (c.isBasic || c.pfWage); }).reduce((n, e) => n + e.amount, 0));
-  const hra = r2(line.earnings.filter((e) => { const c = comp(e.id); return !!c && isHraComponent(c); }).reduce((n, e) => n + e.amount, 0));
+  const basic = round(sum(line.earnings.filter((e) => { const c = comp(e.id); return !!c && (c.isBasic || c.pfWage); }).map((row) => row.amount)), 2);
+  const hra = round(sum(line.earnings.filter((e) => { const c = comp(e.id); return !!c && isHraComponent(c); }).map((row) => row.amount)), 2);
   // old lines have no tds field: fall back to the TDS deduction
-  const tds = line.tds !== undefined ? line.tds : r2(line.deductions.filter((d) => d.code.toUpperCase() === 'TDS').reduce((n, d) => n + d.amount, 0));
+  const tds = line.tds !== undefined ? line.tds : round(sum(line.deductions.filter((d) => d.code.toUpperCase() === 'TDS').map((row) => row.amount)), 2);
   return { gross: line.gross, basic, hra, epf: line.statutory.pfEmployee, pt: line.statutory.pt, tds };
 }

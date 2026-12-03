@@ -3,6 +3,7 @@ import { collection, defineSchema, oneOf, reqNum, reqStr, tenant, Mixed } from '
 
 export const payroll = {
   payrollGovernance: collection('Payroll policy versions, profile verification, operation locks, evidence tasks and append-only audit events.', defineSchema({ ...tenant, kind: reqStr, status: String, month: String, uid: String, at: String })),
+  payrollEmployeeQueries: collection('Payroll questions and reply history, scoped to the employee and the payroll inbox.', defineSchema({ ...tenant, uid: reqStr, employeeName: reqStr, month: reqStr, subject: reqStr, status: oneOf(['OPEN', 'RESOLVED'], true), messages: [Mixed], updatedAt: reqStr }, [[{ companyId: 1, uid: 1 }]])),
   payrollSettings: collection('Company payroll setup (components, CTC template, PF / ESIC / PT, tax, claim categories). Document id = companyId. Shape: shared/payrollEngine.ts (PayrollSettings).', defineSchema({ companyId: String, daysBasis: oneOf(['CALENDAR', 'FIXED_30']), attendanceMode: oneOf(['ATTENDANCE', 'LEAVE_ONLY']), components: [Mixed], ctcTemplate: [Mixed], pf: Mixed, esic: Mixed, pt: Mixed, tax: Mixed, claims: Mixed, updatedAt: String })),
   payrollStructures: collection('Salary structure of a person: full-month amount per component. Document id = employee uid (per company).', defineSchema({ ...tenant, uid: String, amounts: Mixed, state: String, gender: oneOf(['F', 'M', 'O', '']), pfApplicable: Boolean, esicApplicable: Boolean, pfOnActualWage: Boolean, updatedAt: String })),
   payrollRevisions: collection('History of salary revisions (increments).', defineSchema({ ...tenant, uid: String, createdAt: String })),
@@ -14,6 +15,8 @@ export const payroll = {
         month: reqStr, // YYYY-MM
         status: oneOf(['DRAFT', 'APPROVED', 'LOCKED', 'PAID'], true),
         totals: Mixed,
+        policyHash: String,
+        calculationRules: Mixed,
         warnings: [String],
         skipped: [Mixed],
         overrides: Mixed,
@@ -21,6 +24,9 @@ export const payroll = {
         calculatedBy: String,
         approvedAt: String,
         approvedBy: String,
+        closedAt: String,
+        closedByUid: String,
+        closureEvidence: [Mixed],
         lockedAt: String,
         lockedBy: String,
         paidAt: String,
@@ -32,7 +38,7 @@ export const payroll = {
       [[{ companyId: 1, month: 1 }]],
     ),
   ),
-  payrollRunLines: collection('One payslip line per person per run (earnings, deductions, loans, reimbursements, net pay).', defineSchema({ ...tenant, month: reqStr, uid: reqStr, employee: Mixed }, [[{ companyId: 1, month: 1 }], [{ companyId: 1, uid: 1 }]])),
+  payrollRunLines: collection('One payslip line per person per run (earnings, deductions, loans, reimbursements, net pay).', defineSchema({ ...tenant, month: reqStr, uid: reqStr, employee: Mixed, calculationSnapshot: Mixed }, [[{ companyId: 1, month: 1 }], [{ companyId: 1, uid: 1 }]])),
   payrollAdjustments: collection('One-off earnings / deductions added to a month.', defineSchema({ ...tenant, uid: String, month: String, kind: oneOf(['EARNING', 'DEDUCTION']), label: String, amount: reqNum }, [[{ companyId: 1, month: 1 }]])),
   payrollControls: collection('Payroll controls for one company: approval chain, separation of duties, calendar, company registrations and bank, cost centres, month freeze log. Document id = companyId.', defineSchema({ ...tenant, chain: Mixed, sod: Mixed, calendar: Mixed, entity: Mixed, costCentres: Mixed, periods: Mixed, updatedBy: String, updatedAt: String })),
   payrollPayments: collection('One bank payment batch per payroll month with a status line per person (ready, submitted, paid, failed, returned). Document id = companyId__month.', defineSchema({ ...tenant, month: reqStr, status: String, instructions: Mixed, debit: Mixed, events: Mixed, batchRef: String, createdAt: String, createdBy: String })),

@@ -521,6 +521,7 @@ service cloud.firestore {
     match /payrollAdjustments/{id} { allow read, write: if false; }
     match /payrollLoans/{id} { allow read, write: if false; }
     match /payrollRuns/{id} { allow read, write: if false; }
+    match /payrollEmployeeQueries/{id} { allow read, write: if false; }
     match /payrollRunLines/{id} { allow read, write: if false; }
     match /payrollRevisions/{id} { allow read, write: if false; }
     match /payrollClaims/{id} { allow read, write: if false; }
