@@ -13,6 +13,7 @@ import { MyPayslips } from './payroll/MyPayslips';
 import { QueriesTab } from './payroll/QueriesTab';
 import { PayrollSetup } from './payroll/PayrollSetup';
 import { GovernanceTab } from './payroll/GovernanceTab';
+import { PayrollAutomation } from './payroll/PayrollAutomation';
 import { PayrollAnalytics } from './payroll/PayrollAnalytics';
 import { MonthlyPayroll } from './payroll/MonthlyPayroll';
 import { RunTab } from './payroll/RunTab';
@@ -75,6 +76,7 @@ export const PayrollModule: React.FC<{ currentUser: User; inlineNav?: boolean }>
         {active === 'queryInbox' && <QueriesTab key="queue" queue />}
         {active === 'governance' && <GovernanceTab canManage={me.canManage} />}
         {active === 'monthly' && <MonthlyPayroll canManage={me.canManage} />}
+        {active === 'automation' && <PayrollAutomation />}
         {active === 'analytics' && <PayrollAnalytics />}
         {active === 'run' && <RunTab canManage={me.canManage} />}
         {active === 'inputs' && <InputsTab />}

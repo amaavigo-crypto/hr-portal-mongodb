@@ -84,7 +84,10 @@ export function checkControls(input: any, prev: Controls): { controls?: Controls
 
 // ------------------------------------------------------------------ approval chain
 
-export interface Approval { uid: string; name: string; at: string; hash: string; note?: string }
+export interface Approval {
+  uid: string; name: string; at: string; hash: string; note?: string;
+  funding?: { available: number; reference: string; debitAccountFingerprint: string };
+}
 export type Approvals = Partial<Record<Step, Approval>>;
 
 export const nextStep = (a: Approvals | undefined): Step | null => STEPS.find((s) => !a?.[s]) ?? null;

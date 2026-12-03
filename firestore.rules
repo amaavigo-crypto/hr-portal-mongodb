@@ -521,9 +521,11 @@ service cloud.firestore {
     match /payrollAdjustments/{id} { allow read, write: if false; }
     match /payrollLoans/{id} { allow read, write: if false; }
     match /payrollRuns/{id} { allow read, write: if false; }
+    match /payrollFilingRegister/{id} { allow read, write: if false; }
     match /payrollRemittanceReviews/{id} { allow read, write: if false; }
     match /payrollAccountingJournals/{id} { allow read, write: if false; }
     match /payrollEmployeeQueries/{id} { allow read, write: if false; }
+    match /payrollWorkflowReceipts/{id} { allow read, write: if false; }
     match /payrollHistoricalCorrections/{id} { allow read, write: if false; }
     match /payrollCalculationVersions/{id} { allow read, write: if false; }
     match /payrollCalculationVersionLines/{id} { allow read, write: if false; }

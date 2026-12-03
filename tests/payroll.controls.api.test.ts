@@ -226,6 +226,15 @@ assert.equal((await call(PM, 'POST', 'statutory-confirm-remittance', receipt)).s
 const reviewed = await ok(FIN, 'POST', 'statutory-confirm-remittance', receipt);
 assert.equal(reviewed.record.amount, pf.amount);
 assert.equal((await call(PM, 'POST', 'delete-challan', { id: deposit.id })).status, 409);
+const filing = { authority: 'PF', periodStart: M1, periodEnd: M1, reference: 'Return-123', evidence: 'Official receipt', filedOn: istToday(), amount: pf.amount };
+assert.equal((await call(PM, 'POST', 'filing-register', { ...filing, status: 'FILED' })).status, 403);
+await ok(FIN, 'POST', 'filing-register', { ...filing, status: 'FAILED', evidence: 'Portal validation error' });
+assert.equal((await call(FIN, 'POST', 'filing-register', { ...filing, status: 'FILED', amount: pf.amount + 0.01 })).status, 409);
+await ok(FIN, 'POST', 'filing-register', { ...filing, status: 'FILED' });
+assert.equal((await call(FIN, 'POST', 'filing-register', { ...filing, status: 'FILED' })).status, 409);
+const filings = await ok(PV, 'GET', 'filing-register', {}, { month: M1 });
+assert.deepEqual(filings.records[0].attempts.map((attempt: any) => attempt.status), ['FAILED', 'FILED']);
+
 
 // Closure verifies the controlled policy and captured evidence beyond bank payment.
 assert.equal((await call(PM, 'POST', 'close-period', { month: M1 })).status, 403);

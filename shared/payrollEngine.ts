@@ -115,7 +115,15 @@ export interface Adjustment {
   amount: number;
 }
 
+export interface HistoricalMovement {
+  id: string;
+  sourceMonth: string;
+  hash: string;
+  amount: number;
+}
+
 export interface LineInput {
+  historicalMovements?: HistoricalMovement[];
   settings: PayrollSettings;
   structure: SalaryStructure;
   /** 1 to 12 and the year, so February can be recognised. */
@@ -141,6 +149,7 @@ export interface LineAmount {
 }
 
 export interface PayrollLine {
+  historicalMovements?: HistoricalMovement[];
   paidDays: number;
   payDays: number;
   earnings: LineAmount[];
@@ -443,7 +452,8 @@ export function calculateLine(i: LineInput): PayrollLine {
   });
   const tds = round(sum(tdsDeductions.map((row) => row.amount)), 2);
   const totalDeductions = round(sum([componentDed, pfEmployee, esicEmployee, pt, lwf.employee, loanTotal]).plus(adjDed), 2);
-  const rawNet = round(sum([gross, reimbursementTotal, -totalDeductions]), 2);
+  const historicalNet = sum((i.historicalMovements || []).map((movement) => movement.amount));
+  const rawNet = round(sum([gross, reimbursementTotal, -totalDeductions]).plus(historicalNet), 2);
   const net = Math.max(0, rawNet);
   const shortfall = rawNet < 0 ? r2(-rawNet) : 0;
 
@@ -458,6 +468,7 @@ export function calculateLine(i: LineInput): PayrollLine {
   }
 
   return {
+    ...(i.historicalMovements?.length ? { historicalMovements: i.historicalMovements } : {}),
     paidDays, payDays, earnings, deductions, adjustments: i.adjustments, encashment: encash, loans: i.loanRecoveries,
     reimbursements, reimbursementTotal, tds,
     statutory: { pfWage, pfEmployee, pfEmployer, edli, pfAdmin, esicWage, esicEmployee, esicEmployer, pt, ...(lwf.employee || lwf.employer ? { lwfEmployee: lwf.employee, lwfEmployer: lwf.employer } : {}) },

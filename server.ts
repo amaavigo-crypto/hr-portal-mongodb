@@ -16,6 +16,7 @@ import { routeTasks } from './api/_lib/taskApi.js';
 import { routeAssistant } from './api/_lib/assistantApi.js';
 import { routePm } from './api/_lib/pmApi.js';
 import { routeLeave } from './api/_lib/leaveApi';
+import { runPayrollCalendarAll } from './api/_lib/payrollAutomation';
 import { routePayroll } from './api/_lib/payrollApi';
 import { routeLifecycle } from './api/_lib/lifecycleApi';
 import { routeDashboard } from './api/_lib/dashboardApi';
@@ -1076,6 +1077,14 @@ async function startServer() {
         console.warn('[Scheduler] Daily re-review check error:', err);
       }
     }, 24 * 60 * 60 * 1000);
+
+    const runPayrollCalendar = () => {
+      runPayrollCalendarAll()
+        .then((result) => { if (result.failed) console.warn(`[Payroll scheduler] ${result.failed} calendar refresh(es) failed.`); })
+        .catch(() => console.warn('[Payroll scheduler] Calendar refresh failed.'));
+    };
+    setTimeout(runPayrollCalendar, 5000);
+    setInterval(runPayrollCalendar, 30 * 60 * 1000);
 
     // Interview booking links: one reminder to the candidate, expiry, and telling HR. Only does anything when links exist.
     setInterval(() => {

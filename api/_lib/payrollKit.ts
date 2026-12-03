@@ -24,6 +24,7 @@ void authErrorResponse;
 export interface PayrollRequestIn {
   method: string;
   action: string;
+  automated?: boolean;
   query: Record<string, any>;
   body: any;
   headers: Record<string, any>;
@@ -214,7 +215,7 @@ export async function loadInputs(cid: string, month: string, ps: PayrollSettings
     if (!recs.has(x.uid)) recs.set(x.uid, new Map());
     recs.get(x.uid)!.set(x.date, x);
   });
-  const fixes = await pendingCorrections(cid, month);
+  const fixes = (await pendingCorrections(cid, month)).filter((correction) => !correction.historicalProposalId);
   const unpaidTypes = new Set(ls.types.filter((t) => t.paid === false || t.isLop).map((t) => t.id));
 
   const exits = new Map<string,string>();
@@ -300,6 +301,7 @@ export interface RunDoc {
   /** Fingerprint of the calculated figures; the approvals below are valid only while it is unchanged. */
   contentHash?: string;
   policyVersionId?: string;
+  fundingRequired?: boolean;
   calculationVersionId?: string;
   policyHash?: string;
   /** Exact rules used by the calculation, retained alongside the locked lines. */
@@ -378,6 +380,7 @@ export interface LineDoc {
     manualAdjustments?: import('../../shared/payrollAttendance.js').DatedOverride[];
     engineVersion?: 'monthly-decimal-v1';
     salaryHasSegments?: boolean;
+    salarySegments?: import('./payrollGovernance.js').PayrollSalarySegment[];
     projectCostShares?: import('./payrollAnalytics.js').ProjectCostShare[];
     projectAllocationConflict?: boolean;
     structure?: Pick<SalaryStructure, 'state' | 'gender' | 'pfApplicable' | 'esicApplicable' | 'pfOnActualWage'>;

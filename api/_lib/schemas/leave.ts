@@ -143,7 +143,7 @@ export const leave = {
   leaveDocData: collection('File data (data URLs) of leave supporting documents.', defineSchema({ ...tenant, dataUrl: String })),
   leaveAudit: collection('Audit trail of leave setup changes.', defineSchema({ ...tenant, action: String, by: String, at: String })),
   leaveLocks: collection('Short-lived locks that stop two daily jobs running together.', defineSchema({ at: String })),
-  leavePayrollInputs: collection('Unpaid leave days handed to payroll for a month.', defineSchema({ ...tenant, uid: String, applyMonth: String })),
+  leavePayrollInputs: collection('Unpaid leave days handed to payroll for a month.', defineSchema({ ...tenant, uid: String, applyMonth: String, sourceMonth: String, affectedDates: [String], historicalProposalId: String })),
   leavePolicyDrafts: collection('Leave policy changes waiting to be published.', defineSchema({ ...tenant, updatedAt: String })),
   leavePolicyVersions: collection('Published versions of the leave policy (history stays traceable).', defineSchema({ ...tenant, version: Number, createdAt: String })),
   leaveYearClose: collection('Year-end carry-forward / lapse / encashment sign-off per leave year.', defineSchema({ ...tenant, status: String })),

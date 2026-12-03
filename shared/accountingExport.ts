@@ -13,19 +13,19 @@ import type { PayrollLine } from './payrollEngine.js';
 
 export const LEDGER_KEYS = [
   'salaryExpense', 'employerPfExpense', 'employerEsiExpense', 'employerLwfExpense',
-  'salaryPayable', 'pfPayable', 'esiPayable', 'ptPayable', 'tdsPayable', 'lwfPayable', 'otherDeductions',
+  'historicalPayrollClearing', 'salaryPayable', 'pfPayable', 'esiPayable', 'ptPayable', 'tdsPayable', 'lwfPayable', 'otherDeductions',
 ] as const;
 export type LedgerKey = (typeof LEDGER_KEYS)[number];
 export type LedgerMap = Record<LedgerKey, string>;
 
 export const LEDGER_LABELS: Record<LedgerKey, string> = {
   salaryExpense: 'Salary expense', employerPfExpense: 'Employer PF expense (incl. EDLI, admin)', employerEsiExpense: 'Employer ESI expense', employerLwfExpense: 'Employer LWF expense',
-  salaryPayable: 'Salary payable (net pay)', pfPayable: 'PF payable', esiPayable: 'ESI payable', ptPayable: 'Professional tax payable', tdsPayable: 'TDS on salary payable', lwfPayable: 'LWF payable', otherDeductions: 'Other deductions / recoveries',
+  historicalPayrollClearing: 'Historical payroll clearing', salaryPayable: 'Salary payable (net pay)', pfPayable: 'PF payable', esiPayable: 'ESI payable', ptPayable: 'Professional tax payable', tdsPayable: 'TDS on salary payable', lwfPayable: 'LWF payable', otherDeductions: 'Other deductions / recoveries',
 };
 
 export const defaultLedgers = (): LedgerMap => ({
   salaryExpense: 'Salaries and Wages', employerPfExpense: 'Employer PF Contribution', employerEsiExpense: 'Employer ESI Contribution', employerLwfExpense: 'Employer LWF Contribution',
-  salaryPayable: 'Salary Payable', pfPayable: 'PF Payable', esiPayable: 'ESI Payable', ptPayable: 'Professional Tax Payable', tdsPayable: 'TDS on Salary Payable', lwfPayable: 'LWF Payable', otherDeductions: 'Employee Recoveries',
+  historicalPayrollClearing: 'Historical Payroll Clearing', salaryPayable: 'Salary Payable', pfPayable: 'PF Payable', esiPayable: 'ESI Payable', ptPayable: 'Professional Tax Payable', tdsPayable: 'TDS on Salary Payable', lwfPayable: 'LWF Payable', otherDeductions: 'Employee Recoveries',
 });
 
 const r2 = (n: number) => Math.round((Number.isFinite(n) ? n : 0) * 100) / 100;
@@ -38,7 +38,7 @@ export const lastDayOf = (month: string) => {
   return `${month}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0')}`;
 };
 
-export function buildJournal(month: string, lines: Pick<PayrollLine, 'gross' | 'totalDeductions' | 'net' | 'tds' | 'reimbursementTotal' | 'statutory'>[], map: Partial<LedgerMap> = {}): Journal {
+export function buildJournal(month: string, lines: Pick<PayrollLine, 'gross' | 'totalDeductions' | 'net' | 'tds' | 'reimbursementTotal' | 'statutory' | 'historicalMovements'>[], map: Partial<LedgerMap> = {}): Journal {
   const L = { ...defaultLedgers(), ...Object.fromEntries(Object.entries(map).filter(([, v]) => typeof v === 'string' && v.trim())) } as LedgerMap;
   const sum = (f: (l: (typeof lines)[number]) => number) => r2(lines.reduce((n, l) => n + (f(l) || 0), 0));
   const gross = sum((l) => l.gross), reimb = sum((l) => l.reimbursementTotal || 0);
@@ -49,11 +49,13 @@ export function buildJournal(month: string, lines: Pick<PayrollLine, 'gross' | '
   const net = sum((l) => l.net), totalDed = sum((l) => l.totalDeductions);
   const other = r2(totalDed - pfEe - esiEe - pt - tds - lwfEe);
 
+  const historicalNet = sum((l) => (l.historicalMovements || []).reduce((n, correction) => n + correction.amount, 0));
   const raw: Entry[] = [
     { key: 'salaryExpense', ledger: L.salaryExpense, debit: r2(gross + reimb), credit: 0 },
     { key: 'employerPfExpense', ledger: L.employerPfExpense, debit: pfEr, credit: 0 },
     { key: 'employerEsiExpense', ledger: L.employerEsiExpense, debit: esiEr, credit: 0 },
     { key: 'employerLwfExpense', ledger: L.employerLwfExpense, debit: lwfEr, credit: 0 },
+    { key: 'historicalPayrollClearing', ledger: L.historicalPayrollClearing, debit: Math.max(0, historicalNet), credit: Math.max(0, -historicalNet) },
     { key: 'salaryPayable', ledger: L.salaryPayable, debit: 0, credit: net },
     { key: 'pfPayable', ledger: L.pfPayable, debit: 0, credit: r2(pfEe + pfEr) },
     { key: 'esiPayable', ledger: L.esiPayable, debit: 0, credit: r2(esiEe + esiEr) },

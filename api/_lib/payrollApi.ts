@@ -34,9 +34,11 @@ import {
 } from './payrollKit.js';
 import { createPayrollQuery, listPayrollQueries, replyToPayrollQuery } from './payrollQueriesApi.js';
 import { loadPayrollProjectSources, payrollAnalytics, projectCostShares } from './payrollAnalytics.js';
+import { routePayrollFiling } from './payrollFilingRegister.js';
+import { followPayrollEvent, runPayrollWorkflow } from './payrollAutomation.js';
 import { archiveOnLock, archivePayrollVersion } from './payrollArchive.js';
 import { routePayrollDocuments } from './payrollDocuments.js';
-import { routeHistoricalPayroll } from './payrollHistoricalApi.js';
+import { loadQueuedHistoricalMovements, routeHistoricalPayroll } from './payrollHistoricalApi.js';
 import { routeAccounting } from './accountingApi.js';
 import { approveProblem, guardFrozen, loadControls, noteChange, paymentBlocksPaid, recordVersion, releaseProblem, routeControls, runHash } from './payrollControlsApi.js';
 import { acquirePayrollWrite, applicablePolicy, auditPayroll, canReviewPayroll, fingerprint, newCalculationExceptions, readiness, requireControlledApproval, routeGovernance, salaryForPeriod, salaryVersionsFor, strictPayroll } from './payrollGovernance.js';
@@ -477,7 +479,7 @@ async function calculateRun(who: Who, month: string, overridePatch?: RunDoc['ove
   const overrides = overridePatch || existing?.overrides || {};
   const auto = ps.tax.mode === 'AUTO';
   const fy = fyStartYear(month);
-  const [{ rows, notes }, structures, adjSnap, loanList, by, claimList, settled, dueRevs, paidMap, decls, projectSources] = await Promise.all([
+  const [{ rows, notes }, structures, adjSnap, loanList, by, claimList, settled, dueRevs, paidMap, decls, projectSources, queuedMovements] = await Promise.all([
     loadInputs(who.cid, month, ps, overrides, [], strict),
     loadStructures(who.cid),
     db().collection('payrollAdjustments').where('companyId', '==', who.cid).where('month', '==', month).get(),
@@ -489,6 +491,7 @@ async function calculateRun(who: Who, month: string, overridePatch?: RunDoc['ove
     auto ? paidLinesInFy(who.cid, fy, month) : Promise.resolve(new Map()),
     auto ? loadDeclarations(who.cid, fy) : Promise.resolve(new Map()),
     loadPayrollProjectSources(who.cid),
+    loadQueuedHistoricalMovements(who.cid, month),
   ]);
   const reserved = await db().collection('payrollRuns').where('companyId','==',who.cid).where('status','==','LOCKED').get();
   if (reserved.docs.some(d=>d.get('month')!==month && d.get('deferredRecoveries')===true)) throw new PayrollError(409, 'Reconcile the existing locked payroll before calculating another period; its claims and loan recoveries are reserved.');
@@ -522,6 +525,7 @@ async function calculateRun(who: Who, month: string, overridePatch?: RunDoc['ove
       continue;
     }
     let salaryHasSegments = false;
+    let salarySegments: NonNullable<LineDoc['calculationSnapshot']>['salarySegments'];
     if (strict) {
       const check = verification.find(p=>p.uid===r.uid);
       if (!check?.verified || check.issues.length) validationErrors.push(r.name + ': payroll profile requires review.');
@@ -532,6 +536,7 @@ async function calculateRun(who: Who, month: string, overridePatch?: RunDoc['ove
         version.effectiveFrom > `${month}-01` && version.effectiveFrom <= to);
       const selected = salaryForPeriod(st, employeeVersions, r, month, ps);
       st = selected.structure;
+      salarySegments = selected.segments;
       validationErrors.push(...selected.errors.map(e=>r.name + ': ' + e));
     }
     const loanRecoveries = loanList
@@ -542,6 +547,7 @@ async function calculateRun(who: Who, month: string, overridePatch?: RunDoc['ove
     const reimbursements = claimList.filter((c) => c.uid === r.uid).map((c) => ({ id: c.id, label: `${c.category}: ${c.description}`.slice(0, 80), amount: c.approvedAmount }));
     const lineIn = {
       settings: ps, structure: { ...st, gender: (r.gender as any) || st.gender || '' },
+      historicalMovements: queuedMovements.filter((entry) => entry.uid === r.uid).map((entry) => entry.movement),
       month, paidDays: r.paidDays, payDays: r.payDays, encashDays: r.encashDays, adjustments: adjustmentsFor, loanRecoveries, reimbursements,
     };
     let line = calculateLine(lineIn);
@@ -563,7 +569,8 @@ async function calculateRun(who: Who, month: string, overridePatch?: RunDoc['ove
       if (ps.pt.enabled && !ps.pt.states[state]?.length) { line.blocking = true; line.warnings.push('Applicable professional tax rules are missing.'); }
       if (ps.lwf?.enabled && !ps.lwf.states[state]) { line.blocking = true; line.warnings.push('Applicable labour welfare rules are missing.'); }
       const recovery = line.loans.reduce((sum,l)=>sum+l.amount,0) + adjustmentsFor.filter(a=>a.kind==='DEDUCTION').reduce((sum,a)=>sum+a.amount,0);
-      if (policy && recovery > line.gross * policy.maxRecoveryPct / 100) { line.blocking = true; line.warnings.push('Authorized recovery limit exceeded.'); }
+      const historicalRecovery = lineIn.historicalMovements.reduce((total, movement) => total + Math.max(0, -movement.amount), 0);
+      if (policy && r2(recovery + historicalRecovery) > r2(line.gross * policy.maxRecoveryPct / 100)) { line.blocking = true; line.warnings.push('Authorized recovery limit exceeded.'); }
     }
     r.warnings.forEach((w) => line.warnings.push(w));
     if (r.incompleteDays > 0) line.blocking = true;
@@ -583,6 +590,7 @@ async function calculateRun(who: Who, month: string, overridePatch?: RunDoc['ove
       calculationSnapshot: {
         engineVersion: 'monthly-decimal-v1',
         salaryHasSegments,
+        ...(salarySegments ? { salarySegments } : {}),
         projectCostShares: projectCost.shares,
         projectAllocationConflict: projectCost.conflict,
         policyHash,
@@ -598,6 +606,10 @@ async function calculateRun(who: Who, month: string, overridePatch?: RunDoc['ove
         ...(autoTds === undefined ? {} : { autoTds, taxReplay }),
       },
     });
+  }
+  const includedMovements = new Set(lines.flatMap((entry) => (entry.line.historicalMovements || []).map((movement) => movement.id)));
+  if (queuedMovements.some((entry) => !includedMovements.has(entry.movement.id))) {
+    throw new PayrollError(409, 'A scheduled historical correction has no eligible employee in this run.');
   }
   if (auto && lines.some((l) => !decls.get(l.uid))) warnings.push('Some people have not submitted a tax declaration: they are taxed under the default regime with no deductions.');
   if (skipped.length) warnings.push(`${skipped.length} active employee(s) have no salary structure and are not in this run.`);
@@ -616,7 +628,7 @@ async function calculateRun(who: Who, month: string, overridePatch?: RunDoc['ove
   const dropped = !!existing?.approvals && Object.keys(existing.approvals).length > 0 && !keepApprovals;
   const c = await loadControls(who.cid);
   const run: RunDoc = {
-    policyVersionId: policy?.id || '', policyHash, calculationRules: ps, validationErrors,
+    policyVersionId: policy?.id || '', policyHash, calculationRules: ps, fundingRequired: strict, validationErrors,
     companySnapshot: { ...ps.company, pfRegNo: c.entity.pfRegNo, esiRegNo: c.entity.esiRegNo, ptRegNo: c.entity.ptRegNo, lwfRegNo: c.entity.lwfRegNo },
     companyId: who.cid, month, status: 'DRAFT', totals: totalsOf(lines.map((l) => l.line)), warnings, skipped, overrides,
     calculatedAt: now, calculatedBy: by, calculatedByUid: who.ctx.uid, touchedBy: [...new Set([...(existing?.touchedBy || []), who.ctx.uid])],
@@ -907,6 +919,7 @@ export async function routePayroll(r: PayrollRequestIn): Promise<Result> {
       if (known) return { status: known.status, json: known.json };
       throw err;
     }
+    if (r.action === 'automation') return await runPayrollWorkflow(who, r, routePayroll);
     const GET = r.method === 'GET';
     const POST = r.method === 'POST';
     const release = POST ? await acquirePayrollWrite(who, r.action) : null;
@@ -953,6 +966,8 @@ export async function routePayroll(r: PayrollRequestIn): Promise<Result> {
       case 'tax-statement': if (GET) return await taxStatement(who, r.query); break;
       case 'tds-register': if (GET) return await tdsRegister(who, r.query); break;
       default: {
+        const filing = await routePayrollFiling(r.action, r.method, who, body, r.query);
+        if (filing) return filing;
         const documents = await routePayrollDocuments(r.action, r.method, who, body);
         if (documents) return documents;
         const historical = await routeHistoricalPayroll(r.action, r.method, who, body, r.query);
@@ -972,14 +987,16 @@ export async function routePayroll(r: PayrollRequestIn): Promise<Result> {
     }
     return fail(405, 'Method not allowed.');
     };
+    let result: Result;
     try {
-      const result = await dispatch();
+      result = await dispatch();
       if (POST) await auditPayroll(who, r.action, String(result.status), typeof body.month === 'string' ? body.month.slice(0,7) : '', typeof body.uid === 'string' ? body.uid.slice(0,128) : '');
-      return result;
     } catch (err) {
       if (POST) await auditPayroll(who, r.action, err instanceof PayrollError ? String(err.status) : 'ERROR');
       throw err;
     } finally { if (release) await release(); }
+    if (POST) await followPayrollEvent(who, r, result, routePayroll).catch(() => undefined);
+    return result;
   } catch (err: any) {
     if (err instanceof PayrollError) return fail(err.status, err.message);
     const known = authErrorResponse(err);

@@ -69,6 +69,9 @@ export const PayslipViewer: React.FC<{ month: string; uid?: string; onClose?: ()
           Income tax: estimated tax for the year {inr(slip.tax.annualTax)} under the {slip.tax.regime === 'OLD' ? 'old' : 'new'} regime, {inr(slip.tax.taxDeductedSoFar)} already deducted, the rest spread over {slip.tax.monthsLeft} month(s).
         </div>
       )}
+      {(l.historicalMovements || []).map((entry: any) => <div key={entry.id} className="mt-2 flex justify-between text-sm">
+        <span>Historical correction · {monthLabel(entry.sourceMonth)}</span><span>{inr(entry.amount)}</span>
+      </div>)}
       <div className="mt-3 flex items-center justify-between rounded-lg bg-[#6d4cf0] text-white px-4 py-3">
         <span className="text-sm font-bold">Net pay</span>
         <span className="text-lg font-bold tabular-nums">{inr(l.net)}</span>
@@ -116,7 +119,10 @@ const PayslipPanel: React.FC<{ month: string }> = ({ month }) => {
       {table('Earnings', earn, l.gross, 'Total Earnings (A)', 'bg-violet-50 text-slate-950')}
       {table('Deductions', ded, l.totalDeductions, 'Total Deductions (B)', 'bg-violet-50 text-slate-950')}
       {reimb.length > 0 && table('Reimbursements (not taxed)', reimb, reimb.reduce((n, r) => n + r[1], 0), 'Total Reimbursements', 'bg-slate-50 text-slate-950')}
-      <div className="mt-4 flex items-center justify-between rounded-xl bg-emerald-50 px-4 py-3 text-emerald-800"><span className="font-bold">Net Pay (A – B)</span><span className="text-xl font-bold tabular-nums">{money(l.net)}</span></div>
+      {!!l.historicalMovements?.length && table('Historical payroll corrections', l.historicalMovements.map((entry: any) =>
+        [monthLabel(entry.sourceMonth), entry.amount]), l.historicalMovements.reduce((total: number, entry: any) => total + entry.amount, 0),
+        'Total historical corrections', 'bg-slate-50 text-slate-950')}
+      <div className="mt-4 flex items-center justify-between rounded-xl bg-emerald-50 px-4 py-3 text-emerald-800"><span className="font-bold">Net pay</span><span className="text-xl font-bold tabular-nums">{money(l.net)}</span></div>
       {slip.paidOn && <p className="mt-2 text-xs text-slate-600">Paid on {slip.paidOn}</p>}
     </>
   );

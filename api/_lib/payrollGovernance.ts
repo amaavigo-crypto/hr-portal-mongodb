@@ -115,23 +115,41 @@ export function salaryForPeriod(st: StructureDoc, versions: SalaryVersion[], inp
   }
   const byDate = new Map<string, SalaryVersion>([[start, first]]);
   for (const v of changes) byDate.set(v.effectiveFrom, v);
-  const segments = [...byDate.entries()];
-  const ids = new Set(segments.flatMap(([,v]) => Object.keys(v.amounts)));
+  const segments = [...byDate.entries()].map(([effectiveFrom, version]) => ({ effectiveFrom, amounts: version.amounts }));
+  const blended = blendSalarySegments(segments, input, settings, validDated ? dated : undefined);
+  return { structure: { ...st, amounts: blended.amounts, annualCtc: changes[changes.length - 1].annualCtc }, errors: blended.errors, segments };
+}
+
+export interface PayrollSalarySegment {
+  effectiveFrom: string;
+  amounts: Record<string, number>;
+}
+
+export function blendSalarySegments(
+  segments: PayrollSalarySegment[], input: Pick<InputRow, 'monthDays' | 'paidDays'>, settings: PayrollSettings,
+  payableByDate?: Record<string, number>,
+) {
+  const errors: string[] = [];
+  const totals = segments.map((segment, index) => {
+    const next = segments[index + 1]?.effectiveFrom;
+    if (payableByDate) return Object.entries(payableByDate)
+      .filter(([date]) => date >= segment.effectiveFrom && (!next || date < next)).reduce((units, [, value]) => units + value, 0);
+    return (next ? Number(next.slice(8)) : input.monthDays + 1) - Number(segment.effectiveFrom.slice(8));
+  });
   const amounts: Record<string, number> = {};
-  for (const id of ids) {
-    const component = settings.components.find(c => c.id === id);
-    const values = segments.map(([,v]) => v.amounts[id] || 0);
-    if ((!component || !component.prorate || component.kind !== 'EARNING') && values.some(v => v !== values[0])) {
+  for (const id of new Set(segments.flatMap((segment) => Object.keys(segment.amounts)))) {
+    const values = segments.map((segment) => segment.amounts[id] || 0);
+    if (values.every((value) => value === values[0])) {
+      amounts[id] = values[0];
+      continue;
+    }
+    const component = settings.components.find((candidate) => candidate.id === id);
+    if (!component || !component.prorate || component.kind !== 'EARNING') {
       errors.push('Mid-period change to a non-prorated component requires Finance review: ' + id);
     }
-    if (values.every(v=>v===values[0])) { amounts[id]=values[0]; continue; }
-    amounts[id] = r2(segments.reduce((sum, [d,v], i) => {
-      const next=i+1<segments.length?segments[i+1][0]:null;
-      const days = validDated ? Object.entries(dated!).filter(([date])=>date>=d&&(!next||date<next)).reduce((n,[,units])=>n+units,0) : (next ? Number(next.slice(8)) : input.monthDays+1) - Number(d.slice(8));
-      return sum + (v.amounts[id] || 0) * days / (input.paidDays || input.monthDays);
-    },0));
+    amounts[id] = r2(values.reduce((total, value, index) => total + value * totals[index] / (input.paidDays || input.monthDays), 0));
   }
-  return { structure: { ...st, amounts, annualCtc: changes[changes.length-1].annualCtc }, errors };
+  return { amounts, errors };
 }
 const checklist = [
   ['INPUTS','HR','Attendance and payroll inputs reconciled'],
