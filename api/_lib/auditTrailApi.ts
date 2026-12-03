@@ -1,9 +1,9 @@
 /**
- * POST /api/tenant/audit-trail: every module's history in one list, for Company Admins only. Read-only.
+ * POST /api/tenant/audit-trail: document and access history in one list, for Company Admins only. Read-only.
  * Lives under /api/tenant so it does not use another Vercel function. The shape and the filters are in shared/auditTrail.ts.
  *
- * Always limited to the caller's own company (from the verified token, never from the request). Account-level entries are
- * added only for group administrators. `platformAudit` belongs to the platform operator and is never read here.
+ * Always limited to the caller's own company (from the verified token, never from the request).
+ * `platformAudit` belongs to the platform operator and is never read here.
  */
 import { adminDb } from './firebaseAdmin.js';
 import { authErrorResponse, requireActiveTenant, AuthError, type AuthContext } from './authContext.js';
@@ -21,10 +21,7 @@ const PAGE_SIZE = 50;
 const clip = (v: unknown, max = 200) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 
 async function readSource(c: AuthContext, source: (typeof AUDIT_SOURCES)[number], fromIso: string, toIso: string, limit: number) {
-  const account = source.key === 'accountAudit';
-  if (account && !(c.isGroupAdmin && c.accountId)) return { rows: [] as AuditRow[], truncated: false };
-  let q: any = adminDb().collection(source.key).where(account ? 'accountId' : 'companyId', '==', account ? c.accountId : c.companyId);
-  if ('kind' in source) q = q.where('kind', '==', source.kind);
+  let q: any = adminDb().collection(source.key).where('companyId', '==', c.companyId);
   if (fromIso) q = q.where(source.timeField, '>=', fromIso);
   if (toIso) q = q.where(source.timeField, '<=', toIso);
   // One extra row tells us whether there was more than we are showing.
@@ -46,14 +43,6 @@ async function nameActors(companyId: string, rows: AuditRow[]): Promise<void> {
   for (const r of rows) r.actorName = byUid.get(r.actorUid) || r.actorName || r.actorUid || 'System';
 }
 
-/** Task entries store only the task id; show the task's title. */
-async function nameTasks(companyId: string, rows: AuditRow[]): Promise<void> {
-  if (!rows.some((r) => r.module === 'tasks')) return;
-  const snap = await adminDb().collection('taskItems').where('companyId', '==', companyId).get();
-  const titles = new Map<string, string>(snap.docs.map((d: any) => [d.id, String(d.data()?.title || '')]));
-  for (const r of rows) if (r.module === 'tasks') r.record = titles.get(r.record) || r.record;
-}
-
 export async function auditTrailRoute(headers: Record<string, any>, body: any, limit = PER_SOURCE_LIMIT): Promise<Result> {
   try {
     const c = await requireActiveTenant(headers);
@@ -69,7 +58,7 @@ export async function auditTrailRoute(headers: Record<string, any>, body: any, l
 
     const read = await Promise.all(AUDIT_SOURCES.map((s) => readSource(c, s, fromIso, toIso, limit)));
     const all = read.flatMap((r) => r.rows);
-    await Promise.all([nameActors(c.companyId, all), nameTasks(c.companyId, all)]);
+    await nameActors(c.companyId, all);
     all.sort((a, b2) => b2.at.localeCompare(a.at) || a.id.localeCompare(b2.id));
 
     const matched = all.filter((r) => matchesAuditFilters(r, filters));
@@ -91,7 +80,7 @@ export async function auditTrailRoute(headers: Record<string, any>, body: any, l
         page,
         pageSize: PAGE_SIZE,
         truncated: read.some((r) => r.truncated),
-        modules: AUDIT_MODULES.filter((m) => m.key !== 'organisations' || c.isGroupAdmin),
+        modules: AUDIT_MODULES,
         actions,
         people: Array.from(people, ([key, name]) => ({ key, name })).sort((a, b2) => a.name.localeCompare(b2.name)),
       },

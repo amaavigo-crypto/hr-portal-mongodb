@@ -6,7 +6,7 @@
  *     (that is all the app's own screens do), plain text only, with an hourly limit per person.
  *   - test: company admins or people who manage users, and the message only ever goes to the caller's own address.
  *   - config: everyone learns whether email is on; only administrators see the mailbox name.
- * Email the server itself sends (offers, interviews, hiring flow, reminders) calls dispatchLiveEmail directly.
+ * Email the server itself sends (invites, reminders) calls dispatchLiveEmail directly.
  */
 import { adminDb } from './firebaseAdmin.js';
 import { AuthError, authErrorResponse, requireActiveTenant, type AuthContext } from './authContext.js';
@@ -17,7 +17,7 @@ type Res = { status: number; json: any };
 
 /** Emails one person may send from the browser in an hour. Publishing a policy writes to every employee, so authors get more. */
 export const HOURLY_LIMIT = { author: 1000, member: 30 };
-const AUTHOR_PERMS = ['doc.create', 'doc.publish', 'doc.review', 'req.hr_decide', 'req.assign', 'req.founder_decide', 'users.manage'];
+const AUTHOR_PERMS = ['doc.create', 'doc.publish', 'doc.review', 'users.manage'];
 
 let mailer: typeof dispatchLiveEmail = dispatchLiveEmail;
 /** Tests swap the mailer so nothing leaves the machine. */

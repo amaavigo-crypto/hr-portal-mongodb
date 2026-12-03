@@ -13,18 +13,11 @@ import { auditService } from './services/audit';
 import { firestoreService } from './services/firestoreService';
 import { HRHeader } from './components/HRHeader';
 import { ApproverHeader } from './components/ApproverHeader';
-import { HomePage } from './components/home/HomePage';
-import { leaveNav } from './components/leave/leaveNav';
-import { payrollNav } from './components/payroll/payrollNav';
-import { QuickClaimLauncher } from './components/payroll/QuickClaimLauncher';
-import { ClaimApp, claimAppMode } from './components/claimapp/ClaimApp';
-import { peopleNav } from './components/lifecycle/peopleNav';
-import { EmployeeModule } from './components/employee/EmployeeModule';
-import type { WidgetTarget } from '../shared/dashboard';
 import { hasAnyPerm } from '../shared/permissions';
+import { attentionCount, documentAttention, type DocTarget } from '../shared/documentAttention';
+import { istDay } from '../shared/dates';
 import { AuthScreen } from './components/AuthScreen';
 import { PendingApprovalView } from './components/PendingApprovalView';
-import { ServiceEndedView } from './components/billing/ServiceEndedView';
 import { onSession, reloadSession, signOutUser, type SessionState } from './services/authService';
 import { CreatorDashboard } from './components/CreatorDashboard';
 import { ReviewerDashboard } from './components/ReviewerDashboard';
@@ -35,24 +28,16 @@ import { CreateVersionModal } from './components/CreateVersionModal';
 import { ReviewDocumentModal } from './components/ReviewDocumentModal';
 import { DocumentDetailModal } from './components/DocumentDetailModal';
 import { NotificationCenter } from './components/NotificationCenter';
-import { useAttention } from './components/useAttention';
+import { DocumentHome } from './components/DocumentHome';
 import { DocumentViewer } from './components/DocumentViewer';
 import { formatDDMMYYYY } from './utils/documentHeaderFooter';
 import { downloadDocumentWithIntactFormat } from './utils/documentStamper';
-import { FileText, X, Download, ExternalLink, Users, FileSpreadsheet, UserCheck } from 'lucide-react';
-import { StatusBadge } from './components/StatusBadge';
+import { FileText, X, Download } from 'lucide-react';
 import { HRAgentShell, HRAgentModule } from './components/HRAgentShell';
-import { pipelineService } from './services/pipelineService';
-import { HiringShell } from './components/hiring/shell/HiringShell';
-import { HiringHome } from './components/hiring/shell/HiringHome';
-import { HiringOnboarding } from './components/hiring/shell/HiringOnboarding';
-import { FLOW_MANAGE_PERMS, isHiringModule, type HiringAccess } from './components/hiring/shell/hiringNav';
 import { lazyPage } from './utils/lazyPage';
-import { hasModulePermission, normalizeAuthorizedModules } from './utils/authorization';
-import { planAllows } from './utils/planAccess';
+import { hasModulePermission } from './utils/authorization';
 import { DocumentSuggestion } from './types';
 import { LandingPage } from './components/LandingPage';
-import { isMarketingPath } from './landing/routes';
 
 // Big screens load when first opened, so the first page load stays small.
 const PlatformAdminView = lazyPage(() => import('./components/PlatformAdminView').then((m) => m.PlatformAdminView));
@@ -60,24 +45,8 @@ const AdminModule = lazyPage(() => import('./components/AdminModule').then((m) =
 const PolicySuggestionsDashboard = lazyPage(() => import('./components/PolicySuggestionsDashboard').then((m) => m.PolicySuggestionsDashboard));
 const AuditLogView = lazyPage(() => import('./components/AuditLogView').then((m) => m.AuditLogView));
 const AuditTrailModule = lazyPage(() => import('./components/AuditTrailModule').then((m) => m.AuditTrailModule));
-const TalentAcquisitionOverview = lazyPage(() => import('./components/TalentAcquisitionOverview').then((m) => m.TalentAcquisitionOverview));
-const RequisitionsModule = lazyPage(() => import('./components/RequisitionsModule').then((m) => m.RequisitionsModule));
-const OnboardingModule = lazyPage(() => import('./components/OnboardingModule').then((m) => m.OnboardingModule));
-const HiringPipelineModule = lazyPage(() => import('./components/HiringPipelineModule').then((m) => m.HiringPipelineModule));
-const CareersAdmin = lazyPage(() => import('./components/hiring/CareersAdmin').then((m) => m.CareersAdmin));
-const MyHiringModule = lazyPage(() => import('./components/MyHiringModule').then((m) => m.MyHiringModule));
-const HiringAutomationModule = lazyPage(() => import('./components/HiringAutomationModule').then((m) => m.HiringAutomationModule));
-const PerformanceModule = lazyPage(() => import('./components/PerformanceModule').then((m) => m.PerformanceModule));
-const TasksModule = lazyPage(() => import('./components/TasksModule').then((m) => m.TasksModule));
-const WellbeingModule = lazyPage(() => import('./components/WellbeingModule').then((m) => m.WellbeingModule));
-const HrbpModule = lazyPage(() => import('./components/HrbpModule').then((m) => m.HrbpModule));
-const ApplicationsModule = lazyPage(() => import('./components/ApplicationsModule').then((m) => m.ApplicationsModule));
-const LeaveModule = lazyPage(() => import('./components/LeaveModule').then((m) => m.LeaveModule));
-const PayrollModule = lazyPage(() => import('./components/PayrollModule').then((m) => m.PayrollModule));
-const PeopleModule = lazyPage(() => import('./components/PeopleModule').then((m) => m.PeopleModule));
 
 const ACTIVE_TAB_STORAGE_KEY = 'amaavigo_active_tab';
-const HR_AGENT_MODULE_STORAGE_KEY = 'amaavigo_hr_agent_module';
 
 export default function App() {
   // Who is signed in comes from Firebase Authentication (see authService.ts). Nothing about the user is
@@ -118,68 +87,9 @@ export default function App() {
   };
 
   const handleSelectHRAgentModule = (module: HRAgentModule) => {
-    const isTalentModule =
-      module === 'talent-acquisition' ||
-      module === 'talent-acquisition-overview' ||
-      module === 'talent-acquisition-requisitions' ||
-      module === 'talent-acquisition-applications' ||
-      module === 'talent-acquisition-pipeline' ||
-      module === 'talent-acquisition-onboarding' ||
-      module === 'talent-acquisition-careers';
-    const hasTalent = hasModulePermission(currentUser, 'talent-acquisition');
-    const hasDocGov = hasModulePermission(currentUser, 'document-version-control');
-    // A department head (an employee who may raise hiring requests) gets only the requisitions screen of Talent Acquisition.
-    const requestOnlyHiring = module === 'talent-acquisition-requisitions' && hasAnyPerm(currentUser?.perms, ['req.create']);
-
-    // If user is not authorized for Talent Acquisition
-    if (isTalentModule && !hasTalent && !requestOnlyHiring) {
-      if (hasDocGov) {
-        setHrAgentModule('document-version-control');
-        try {
-          localStorage.setItem(HR_AGENT_MODULE_STORAGE_KEY, 'document-version-control');
-        } catch (e) {}
-      }
-      return;
-    }
-
-    // If user is not authorized for Document Version Control
-    if (module === 'document-version-control' && !hasDocGov) {
-      if (hasTalent) {
-        setHrAgentModule('talent-acquisition-overview');
-        try {
-          localStorage.setItem(HR_AGENT_MODULE_STORAGE_KEY, 'talent-acquisition-overview');
-        } catch (e) {}
-      }
-      return;
-    }
-
-    if (!planAllows(currentUser?.planFeatures, module)) return;
-
+    if (module === 'document-version-control' && !hasModulePermission(currentUser, 'document-version-control')) return;
     setHrAgentModule(module);
-    try {
-      localStorage.setItem(HR_AGENT_MODULE_STORAGE_KEY, module);
-    } catch (e) {}
   };
-
-  // Google sends the browser back to /?google=connected (or =error&reason=...) after the Calendar connect screen: remember the
-  // result for the Administration > Integrations tab, tidy the address and open Administration.
-  useEffect(() => {
-    if (!currentUser) return;
-    try {
-      const q = new URLSearchParams(window.location.search);
-      const result = q.get('google');
-      if (!result) return;
-      sessionStorage.setItem('googleFlash', JSON.stringify({ result, reason: q.get('reason') || '' }));
-      window.history.replaceState({}, '', window.location.pathname);
-      setHrAgentModule('administration');
-    } catch { /* nothing to remember */ }
-  }, [currentUser]);
-
-  // Arriving from the "Give feedback" link in an email (main.tsx remembered which interview): open My interviews.
-  useEffect(() => {
-    if (!currentUser) return;
-    try { if (sessionStorage.getItem('amaavigo_open_interview')) setHrAgentModule('my-hiring'); } catch { /* nothing to open */ }
-  }, [currentUser]);
 
   // URL Routing synchronization to maintain clean URLs across roles
   useEffect(() => {
@@ -188,15 +98,15 @@ export default function App() {
       let targetPath = currentPath;
 
       if (!currentUser) {
-        if (currentPath !== '/login' && !isMarketingPath(currentPath)) {
+        if (currentPath !== '/login' && currentPath !== '/') {
           targetPath = '/login';
         }
       } else if (currentUser.role === UserRole.EMPLOYEE) {
         targetPath = '/employee';
       } else if (currentUser.role === UserRole.CREATOR) {
-        targetPath = `/hr/${hrAgentModule === 'talent-acquisition' || hrAgentModule.startsWith('talent-acquisition') ? 'talent-acquisition' : hrAgentModule}`;
+        targetPath = `/hr/${hrAgentModule}`;
       } else if (currentUser.role === UserRole.REVIEWER) {
-        targetPath = `/approver/${hrAgentModule.startsWith('talent-acquisition') ? 'talent-acquisition' : hrAgentModule}`;
+        targetPath = `/approver/${hrAgentModule}`;
       }
 
       if (targetPath && targetPath !== currentPath) {
@@ -210,20 +120,11 @@ export default function App() {
   // Browser navigation popstate listener
   useEffect(() => {
     const handlePopState = () => {
-      const path = window.location.pathname;
-      if (path.includes('/talent-acquisition')) {
-        if (currentUser?.role === UserRole.CREATOR) {
-          setHrAgentModule('talent-acquisition');
-        } else {
-          setHrAgentModule('document-version-control');
-        }
-      } else if (path.includes('/document-version-control')) {
-        setHrAgentModule('document-version-control');
-      }
+      if (window.location.pathname.includes('/document-version-control')) setHrAgentModule('document-version-control');
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
-  }, [currentUser]);
+  }, []);
 
   // Governance Data State
   const [allUsers, setAllUsers] = useState<User[]>([]);
@@ -235,8 +136,6 @@ export default function App() {
   const [suggestions, setSuggestions] = useState<DocumentSuggestion[]>(() =>
     governanceEngine.getDocumentSuggestions()
   );
-  const [hiringUnread, setHiringUnread] = useState(0);
-  const [hiringOpenKey, setHiringOpenKey] = useState(0);
   const [pendingComplianceCount, setPendingComplianceCount] = useState(0);
 
   // Modals
@@ -246,14 +145,12 @@ export default function App() {
   const [reviewVersion, setReviewVersion] = useState<DocumentVersion | null>(null);
   const [detailDocument, setDetailDocument] = useState<DocumentMaster | null>(null);
   const [isNotifDrawerOpen, setIsNotifDrawerOpen] = useState(false);
-  const attention = useAttention(session.kind === 'ready' && !!currentUser);
-  const notificationCount = attention.badge;
   const [readerVersion, setReaderVersion] = useState<DocumentVersion | null>(null);
   const [employeeTab, setEmployeeTab] = useState<'acknowledgements' | 'all-documents'>('acknowledgements');
 
-  // Pending compliance documents count for logged in Employee
-  const employeePendingCount = useMemo(() => {
-    if (!currentUser || !hasAnyPerm(currentUser.perms, ['doc.acknowledge'])) return 0;
+  // Published policies the signed-in person still has to acknowledge
+  const pendingPolicies = useMemo(() => {
+    if (!currentUser || !hasAnyPerm(currentUser.perms, ['doc.acknowledge'])) return [];
     const userIdentifiers = [currentUser.id, currentUser.empId, currentUser.loginId, currentUser.email]
       .filter(Boolean)
       .map((s) => s!.toLowerCase());
@@ -295,8 +192,18 @@ export default function App() {
           a.status === 'ACKNOWLEDGED'
       );
       return !ack;
-    }).length;
+    }).map((doc) => ({ documentId: doc.documentId, title: doc.title, versionNumber: doc.currentPublishedVersionNumber || '1.0' }));
   }, [currentUser, documents, acknowledgements]);
+  const employeePendingCount = pendingPolicies.length;
+
+  const attentionGroups = useMemo(() => (currentUser ? documentAttention({
+    today: istDay(),
+    who: { uid: currentUser.id, perms: currentUser.perms, isCompanyAdmin: currentUser.isCompanyAdmin },
+    pending: pendingPolicies,
+    versions,
+    documents,
+  }) : []), [currentUser, pendingPolicies, versions, documents]);
+  const publishedCount = useMemo(() => documents.filter((d) => d.active && d.currentStatus === VersionStatus.PUBLISHED).length, [documents]);
 
   // Published document identifiers (strictly for published policies authorized and published by Approver)
   const publishedDocIdentifiers = useMemo(() => {
@@ -373,15 +280,6 @@ export default function App() {
   // Company data is only loaded once the person is signed in AND their company is approved.
   const sessionReady = session.kind === 'ready';
 
-  // The dot on the bell also counts unread interview updates. Checked on sign-in, when the panel closes, and every 2 minutes.
-  useEffect(() => {
-    if (!sessionReady || isNotifDrawerOpen) return;
-    let live = true;
-    const check = () => pipelineService.updates().then((r: any) => { if (live) setHiringUnread(Number(r.unread) || 0); }).catch(() => undefined);
-    check();
-    const t = setInterval(check, 120_000);
-    return () => { live = false; clearInterval(t); };
-  }, [sessionReady, isNotifDrawerOpen]);
   useEffect(() => {
     if (!sessionReady) return;
     refreshData();
@@ -571,22 +469,20 @@ export default function App() {
     }
   };
 
-  // "Open" on a Home card: go to the module, and to the section or tab inside it.
-  const openDashboardTarget = (t: WidgetTarget) => {
-    if (t.module === 'document-version-control') {
-      if (t.docTab === 'employee') {
-        setEmployeeTab('acknowledgements');
-        handleSelectHRAgentModule('policies');
-        return;
-      }
-      if (t.docTab === 'compliance') setActiveTab('compliance');
-      else if (t.docTab) setActiveTab(currentUser?.role === UserRole.REVIEWER ? 'reviewer' : 'creator');
-    } else if (t.section) {
-      if (t.module === 'leave-management') leaveNav.setSection(t.section as Parameters<typeof leaveNav.setSection>[0]);
-      else if (t.module === 'payroll') payrollNav.setSection(t.section);
-      else if (t.module === 'people') peopleNav.setSection(t.section);
+  // "Open" on the dashboard or the bell: go to the screen that handles it.
+  const openTarget = (target: DocTarget) => {
+    if (target === 'employee') {
+      setEmployeeTab('acknowledgements');
+      handleSelectHRAgentModule('policies');
+      return;
     }
-    handleSelectHRAgentModule(t.module);
+    if (target === 'compliance') setActiveTab('compliance');
+    else if (currentUser?.role === UserRole.REVIEWER) setActiveTab('reviewer');
+    else {
+      setDocView(target === 'reviewer' && currentUser?.isCompanyAdmin ? 'approver' : 'creator');
+      setActiveTab(target === 'reviewer' && currentUser?.isCompanyAdmin ? 'reviewer' : 'creator');
+    }
+    handleSelectHRAgentModule('document-version-control');
   };
 
   return (
@@ -608,31 +504,15 @@ export default function App() {
             if (next.kind === 'ready') applySessionUser(next.user);
           }}
         />
-      ) : session.kind === 'ended' ? (
-        <ServiceEndedView
-          company={session.company}
-          email={session.email}
-          isCompanyAdmin={session.isCompanyAdmin}
-          ended={session.ended}
-          onLogout={handleLogout}
-          onCheckAgain={async () => {
-            const next = await reloadSession();
-            setSession(next);
-            if (next.kind === 'ready') applySessionUser(next.user);
-          }}
-        />
       ) : session.kind === 'error' ? (
         <div className="h-screen flex flex-col items-center justify-center gap-4 bg-[#F8FAFC] px-6 text-center">
           <p className="max-w-md text-sm font-bold text-slate-700">{session.message}</p>
           <button onClick={handleLogout} className="rounded-xl bg-slate-900 px-5 py-2 text-xs font-black text-white">Sign out</button>
         </div>
-      ) : (!currentUser || session.kind === 'signedOut') && isMarketingPath(window.location.pathname) && !claimAppMode() ? (
+      ) : (!currentUser || session.kind === 'signedOut') && window.location.pathname === '/' ? (
         <LandingPage />
       ) : !currentUser || session.kind === 'signedOut' ? (
         <AuthScreen />
-      ) : session.kind === 'ready' && claimAppMode() ? (
-        /* The installed phone app: claims, plus hiring for those who have hiring work. */
-        <ClaimApp onLogout={handleLogout} currentUser={currentUser!} users={allUsers} />
       ) : (
         /* Every signed-in person uses the same shell; what it shows follows their permissions. */
         <HRAgentShell
@@ -645,11 +525,17 @@ export default function App() {
           onRefreshData={refreshData}
           pendingPolicyCount={employeePendingCount}
           onOpenNotifications={() => setIsNotifDrawerOpen(true)}
-          notificationCount={notificationCount + hiringUnread}
+          notificationCount={attentionCount(attentionGroups)}
         >
           {hrAgentModule === 'home' && (
             <div className="flex-1 min-w-0 overflow-y-auto">
-              <HomePage fallbackName={currentUser.name} onOpen={openDashboardTarget} isAdmin={!!currentUser.isCompanyAdmin} features={currentUser.planFeatures} />
+              <DocumentHome
+                name={currentUser.name}
+                groups={attentionGroups}
+                publishedCount={publishedCount}
+                onOpen={openTarget}
+                onOpenAuditTrail={currentUser.isCompanyAdmin ? () => handleSelectHRAgentModule('audit-trail') : undefined}
+              />
             </div>
           )}
 
@@ -661,7 +547,7 @@ export default function App() {
             </div>
           )}
 
-          {hrAgentModule === 'policies' && planAllows(currentUser?.planFeatures, hrAgentModule) && (
+          {hrAgentModule === 'policies' && (
             <div className="flex-1 min-w-0 overflow-y-auto">
               <div className="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
                 <div className="mb-5 inline-flex rounded-xl border border-slate-200 bg-white p-1 text-xs font-bold">
@@ -682,36 +568,12 @@ export default function App() {
             </div>
           )}
 
-          {hrAgentModule === 'leave-management' && planAllows(currentUser?.planFeatures, hrAgentModule) && currentUser && (
-            <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-              <LeaveModule currentUser={currentUser} />
-            </div>
-          )}
-
-          {hrAgentModule === 'payroll' && planAllows(currentUser?.planFeatures, hrAgentModule) && currentUser && (
-            <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-              <PayrollModule currentUser={currentUser} />
-            </div>
-          )}
-
-          {hrAgentModule === 'people' && planAllows(currentUser?.planFeatures, hrAgentModule) && currentUser && (
-            <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-              <PeopleModule currentUser={currentUser} />
-            </div>
-          )}
-
-          {hrAgentModule === 'employee' && currentUser && (
-            <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-              <EmployeeModule currentUser={currentUser} canPick={!!currentUser.isCompanyAdmin || hasAnyPerm(currentUser.perms, ['lifecycle.manage', 'leave.manage'])} onOpenModule={handleSelectHRAgentModule} />
-            </div>
-          )}
-
           {hrAgentModule === 'administration' && (
             <AdminModule currentUser={currentUser} company={session.kind === 'ready' ? session.company : (null as any)} />
           )}
 
           {/* Selected Module: Document Version Control (Default) */}
-          {hrAgentModule === 'document-version-control' && planAllows(currentUser?.planFeatures, hrAgentModule) && (() => {
+          {hrAgentModule === 'document-version-control' && (() => {
             const canSwitchDocView = !!currentUser.isCompanyAdmin && currentUser.role === UserRole.CREATOR;
             const approverScreen = currentUser.role !== UserRole.CREATOR || (canSwitchDocView && docView === 'approver');
             const chooseDocView = (v: 'creator' | 'approver') => {
@@ -857,66 +719,6 @@ export default function App() {
             </div>
             );
           })()}
-
-          {/* Hiring: one section for jobs, candidates, onboarding and automation */}
-          {isHiringModule(hrAgentModule) && planAllows(currentUser?.planFeatures, hrAgentModule) && currentUser && (() => {
-            const access: HiringAccess = {
-              talent: hasModulePermission(currentUser, 'talent-acquisition'),
-              canRequest: hasAnyPerm(currentUser.perms, ['req.create']),
-              manageFlows: !!currentUser.isCompanyAdmin || hasAnyPerm(currentUser.perms, FLOW_MANAGE_PERMS),
-            };
-            const home = <HiringHome currentUser={currentUser} access={access} onNavigate={handleSelectHRAgentModule} />;
-            const m = hrAgentModule;
-            return (
-              <HiringShell active={m} access={access} onNavigate={handleSelectHRAgentModule}>
-                {m === 'talent-hiring' && home}
-                {(m === 'talent-acquisition' || m === 'talent-acquisition-overview') && (access.talent ? (
-                  <TalentAcquisitionOverview
-                    currentUser={currentUser}
-                    onLogout={handleLogout}
-                    onOpenRequisitions={() => handleSelectHRAgentModule('talent-acquisition-requisitions')}
-                    onOpenOnboarding={() => handleSelectHRAgentModule('talent-acquisition-onboarding')}
-                  />
-                ) : home)}
-                {m === 'talent-acquisition-requisitions' && (
-                  access.talent
-                    ? <RequisitionsModule currentUser={currentUser} users={allUsers} />
-                    : <div className="flex-1 overflow-y-auto"><RequisitionsModule currentUser={currentUser} users={allUsers} embedded /></div>
-                )}
-                {(m === 'talent-acquisition-pipeline' || m === 'talent-acquisition-applications') && (access.talent ? (
-                  <HiringPipelineModule currentUser={currentUser} users={allUsers} showApplications={m === 'talent-acquisition-applications'} onShowApplications={(on) => handleSelectHRAgentModule(on ? 'talent-acquisition-applications' : 'talent-acquisition-pipeline')} />
-                ) : home)}
-                {m === 'talent-acquisition-onboarding' && (access.talent ? <HiringOnboarding currentUser={currentUser} /> : home)}
-                {m === 'talent-acquisition-careers' && (access.talent && access.manageFlows ? <CareersAdmin /> : home)}
-                {m === 'my-hiring' && <MyHiringModule key={hiringOpenKey} currentUser={currentUser} />}
-                {m === 'hiring-automation' && (access.manageFlows ? <HiringAutomationModule currentUser={currentUser} users={allUsers} /> : home)}
-              </HiringShell>
-            );
-          })()}
-
-          {hrAgentModule === 'performance' && planAllows(currentUser?.planFeatures, hrAgentModule) && currentUser && (
-            <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-              <PerformanceModule currentUser={currentUser} users={allUsers} />
-            </div>
-          )}
-
-          {hrAgentModule === 'tasks' && planAllows(currentUser?.planFeatures, hrAgentModule) && currentUser && (
-            <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-              <TasksModule currentUser={currentUser} users={allUsers} />
-            </div>
-          )}
-
-          {hrAgentModule === 'wellbeing' && planAllows(currentUser?.planFeatures, hrAgentModule) && currentUser && (
-            <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-              <WellbeingModule currentUser={currentUser} />
-            </div>
-          )}
-
-          {hrAgentModule === 'hrbp' && planAllows(currentUser?.planFeatures, hrAgentModule) && currentUser && (
-            <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-              <HrbpModule currentUser={currentUser} users={allUsers} />
-            </div>
-          )}
         </HRAgentShell>
       )}
 
@@ -1072,24 +874,14 @@ export default function App() {
         </div>
       )}
 
-      {/* NOTIFICATION CENTER: what needs attention, and updates */}
+      {/* NOTIFICATION CENTER: what needs attention */}
       <NotificationCenter
         isOpen={isNotifDrawerOpen}
-        onOpenUpdate={(link) => {
-          const interview = link.startsWith('hiring-interview:') ? link.slice('hiring-interview:'.length) : '';
-          if (interview) {
-            try { sessionStorage.setItem('amaavigo_open_interview', interview); } catch { /* opens the list */ }
-            setHiringOpenKey((k) => k + 1);
-            handleSelectHRAgentModule('my-hiring');
-          } else if (link === 'hiring-candidates') handleSelectHRAgentModule('talent-acquisition-pipeline');
-        }}
         onClose={() => setIsNotifDrawerOpen(false)}
-        state={attention}
-        hiringUnread={hiringUnread}
-        onHiringRead={setHiringUnread}
-        onOpen={openDashboardTarget}
+        groups={attentionGroups}
+        onRefresh={refreshData}
+        onOpen={openTarget}
       />
-      {session.kind === 'ready' && currentUser && !claimAppMode() && <QuickClaimLauncher />}
     </>
   );
 }

@@ -1,4 +1,4 @@
-/** Document governance (policies, SOPs, versions, acknowledgements) and company-wide Home content. */
+/** Document governance: policies, SOPs, versions, acknowledgements, suggestions and the audit trail. */
 import { collection, defineSchema, oneOf, reqStr, stamps, tenant, Mixed } from './helpers.js';
 
 const VERSION_STATUS = ['DRAFT', 'IN_REVIEW', 'REVISION_REQUIRED', 'REJECTED', 'PUBLISHED', 'SUPERSEDED', 'ARCHIVED', 'WITHDRAWN', 'EXPIRED'] as const;
@@ -125,34 +125,4 @@ export const documents = {
   ),
 
   notifications: collection('In-app notifications for one person.', defineSchema({ ...tenant, userId: String, title: String, message: String, read: Boolean, createdAt: String })),
-
-  announcements: collection(
-    'Announcements and CEO-speak posts shown on Home. Empty `departmentIds` means everyone.',
-    defineSchema(
-      {
-        id: String,
-        ...tenant,
-        kind: oneOf(['ANNOUNCEMENT', 'CEO_SPEAK'], true),
-        title: reqStr,
-        body: String,
-        authorName: String,
-        authorTitle: String,
-        departmentIds: [String],
-        pinned: Boolean,
-        publishAt: String, // YYYY-MM-DD
-        expireAt: String, // YYYY-MM-DD or empty
-        active: Boolean,
-        createdBy: String,
-        ...stamps,
-      },
-      [[{ companyId: 1, kind: 1 }]],
-    ),
-  ),
-
-  homeSettings: collection('Per-company Home configuration (quick links, quick reports, widgets). Document id = companyId.', defineSchema({ companyId: String, updatedAt: String })),
-  moodCheckins: collection('Daily mood check-in, one per person per day. Only company-wide counts are ever shown.', defineSchema({ ...tenant, uid: reqStr, date: String, mood: oneOf(['UNHAPPY', 'SAD', 'OK', 'EXCITED', 'SATISFIED']) }, [[{ companyId: 1, uid: 1 }]])),
-  loginDaily: collection('Sign-ins per day split web / mobile, for the Home login chart.', defineSchema({ ...tenant, date: String, web: Number, mobile: Number })),
-  personalDates: collection('Birth and marriage dates, kept apart from the employee record on purpose. Document id = employee id.', defineSchema({ ...tenant, uid: String, birthDate: String, marriageDate: String, showMarriage: Boolean })),
-  flagSettings: collection('Thresholds for payroll / late-mark / leave-pattern flags. Document id = companyId.', defineSchema({ companyId: String })),
 };
-

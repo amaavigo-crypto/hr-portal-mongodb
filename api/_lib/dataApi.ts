@@ -18,8 +18,6 @@
  */
 import { adminDb } from './firebaseAdmin.js';
 import { AuthError, authenticate, authErrorResponse, type AuthContext } from './authContext.js';
-import { SERVICE_ENDED, featureMessage, hasFeature, serviceHasEnded } from './access.js';
-import type { FeatureKey } from '../../shared/billing.js';
 
 export interface DataRequest {
   method: string;
@@ -63,32 +61,12 @@ const POLICIES: Record<string, Policy> = {
   },
   notifications: { create: 'member', update: 'member', delete: 'member' },
   documentSuggestions: { create: ['doc.suggest'], update: ['doc.review', 'doc.create', 'doc.publish'], delete: ['doc.review', 'doc.create', 'doc.delete'] },
-  requisitions: {
-    read: ['req.create', 'req.view_all', 'req.assign', 'req.hr_decide', 'req.founder_decide', 'req.manage_jd'],
-    create: ['req.create'],
-    update: ['req.create', 'req.assign', 'req.hr_decide', 'req.founder_decide', 'req.manage_jd'],
-    delete: false,
-    immutable: ['id'],
-  },
   // Read-only for the browser: the server writes these (users, departments, roles).
   employees: { create: false, update: false, delete: false },
   departments: { create: false, update: false, delete: false },
   roles: { create: false, update: false, delete: false },
 };
 // `companies` is handled separately: a member reads their own company, a platform admin any, nobody writes.
-
-/** Collections that belong to one module of a plan. Everything else is shared by all plans. */
-const COLLECTION_FEATURE: Record<string, FeatureKey> = {
-  documents: 'documents', versions: 'documents', acknowledgments: 'documents', documentSuggestions: 'documents', requisitions: 'hiring',
-};
-
-/** Once the subscription has ended only the company record can be read; a module outside the plan cannot be read or written. */
-async function checkPlan(c: AuthContext, collection: string): Promise<void> {
-  if (c.isPlatformAdmin || !c.companyId || collection === 'companies') return;
-  if (await serviceHasEnded(c.companyId)) throw new AuthError(402, SERVICE_ENDED);
-  const feature = COLLECTION_FEATURE[collection];
-  if (feature && !(await hasFeature(c.companyId, feature))) throw new AuthError(403, featureMessage(feature));
-}
 
 const isActive = (c: AuthContext) => !!c.companyId && c.companyStatus === 'ACTIVE';
 const holdsAny = (c: AuthContext, perms: string[]) => isActive(c) && perms.some((p) => c.perms.includes(p));
@@ -268,7 +246,6 @@ export async function routeData(r: DataRequest): Promise<DataResult> {
     if (r.method !== 'POST') return fail(405, 'Method not allowed.');
     const b = r.body && typeof r.body === 'object' ? r.body : {};
     const c = await authenticate(r.headers);
-    await checkPlan(c, String(b.collection || ''));
     switch (r.action) {
       case 'data-get': return await get(b, c);
       case 'data-list': return await list(b, c);

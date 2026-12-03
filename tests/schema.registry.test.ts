@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { MongoFirestore, MongoFieldValues as FV } from '../api/_lib/mongoFirestore.ts';
-import { SCHEMAS, validateDoc, indexesFor, HIRING_KINDS, HRBP_KINDS } from '../api/_lib/schemas/index.ts';
+import { SCHEMAS, validateDoc, indexesFor } from '../api/_lib/schemas/index.ts';
 import { StubMongoDb } from './mongoStub.ts';
 
 async function main() {
@@ -19,7 +19,7 @@ async function main() {
   scan('api');
   const missing = [...used].filter((n) => !SCHEMAS[n] && n !== 'things');
   assert.deepEqual(missing, [], `collections without a schema: ${missing.join(', ')}`);
-  assert.ok(Object.keys(SCHEMAS).length >= 105);
+  for (const n of ['documents', 'versions', 'acknowledgments', 'documentSuggestions', 'auditLogs']) assert.ok(SCHEMAS[n], n);
 
   // 2. Valid documents pass
   const company = { id: 'cmp_1', name: 'Acme', slug: 'acme', status: 'ACTIVE', modules: ['talent-acquisition'], plan: 'trial', adminEmail: 'a@acme.com', employeeIdPrefix: 'ACM', nextEmployeeNumber: 2, createdAt: '2026-11-24T00:00:00.000Z', updatedAt: '2026-11-24T00:00:00.000Z' };
@@ -31,27 +31,13 @@ async function main() {
   // 3. Problems are found: missing required field, wrong enum, wrong type
   const bad = await validateDoc('employees', { id: 'u2', name: 'No company', email: 'x@y.z', active: true, role: 'BOSS' }, 'full');
   assert.deepEqual(bad.map((p) => p.path).sort(), ['companyId', 'role']);
-  assert.ok((await validateDoc('leaveLedger', { companyId: 'c', uid: 'u', typeId: 't', delta: 'abc', kind: 'USED' }, 'full')).some((p) => p.path === 'delta'));
-  assert.deepEqual(await validateDoc('leaveLedger', { companyId: 'c', uid: 'u', typeId: 't', delta: -1, kind: 'USED', cycle: '2026' }, 'full'), []);
+  assert.ok((await validateDoc('versions', { companyId: 'c', status: 'NOPE' }, 'full')).some((p) => p.path === 'status'));
 
   // 4. Partial writes only check the fields that are present; dotted keys and sentinels are skipped
   assert.deepEqual(await validateDoc('employees', { title: 'Lead' }, 'partial'), []);
   assert.ok((await validateDoc('employees', { role: 'BOSS' }, 'partial')).length === 1);
-  assert.deepEqual(await validateDoc('payrollRuns', { 'totals.net': 5, status: 'PAID' }, 'partial'), []);
-  assert.deepEqual(await validateDoc('leaveLedger', { delta: FV.increment(1) }, 'partial'), []);
-
-  // 5. Mixed collections: base rules plus kind-specific rules
-  assert.deepEqual(await validateDoc('hiringItems', { id: 'i1', companyId: 'c', kind: 'posting', anything: 1 }, 'full'), []);
-  assert.ok((await validateDoc('hiringItems', { id: 'i1', companyId: 'c' }, 'full')).some((p) => p.path === 'kind'));
-  assert.ok((await validateDoc('hiringItems', { id: 'r', companyId: 'c', kind: 'flowRun', applicationId: 'a', status: 'DANCING' }, 'full')).some((p) => p.path === 'status'));
-  assert.deepEqual(await validateDoc('hiringItems', { id: 'r', companyId: 'c', kind: 'flowRun', applicationId: 'a', status: 'RUNNING' }, 'full'), []);
-  assert.ok(HIRING_KINDS.includes('flowRun') && HRBP_KINDS.includes('pip'));
-
-  // 5b. Account-level collections have no companyId and get no companyId index
-  assert.deepEqual(await validateDoc('accounts', { id: 'acc_c', name: 'Acme Group', orgLimit: 3, groupAdminUids: ['u1'] }, 'full'), []);
-  assert.ok((await validateDoc('accounts', { id: 'acc_c', name: 'No limit' }, 'full')).some((p) => p.path === 'orgLimit'));
-  assert.ok(!indexesFor('accounts').some(([f]) => 'companyId' in f));
-  assert.ok(indexesFor('employmentHistory').some(([f]) => 'uid' in f));
+  assert.deepEqual(await validateDoc('companyProfiles', { 'headOffice.city': 'Pune' }, 'partial'), []);
+  assert.deepEqual(await validateDoc('assistantUsage', { count: FV.increment(1) }, 'partial'), []);
 
   // 6. Unknown collections are never blocked
   assert.deepEqual(await validateDoc('things', { whatever: true }, 'full'), []);

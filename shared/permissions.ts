@@ -3,7 +3,7 @@
  * Pure TypeScript - no browser or Node imports - so it can be imported from anywhere.
  */
 
-export type ModuleKey = 'document-version-control' | 'talent-acquisition';
+export type ModuleKey = 'document-version-control';
 
 /** Legacy portal each role opens in. Keeps the existing HR / Approver / Employee screens working. */
 export type Portal = 'CREATOR' | 'REVIEWER' | 'EMPLOYEE';
@@ -27,53 +27,6 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: 'compliance.view', label: 'View compliance tracking', group: 'Documents', module: 'document-version-control' },
   { key: 'audit.view', label: 'View audit log', group: 'Documents', module: 'document-version-control' },
 
-  // Hiring
-  { key: 'req.create', label: 'Raise hiring requisitions', group: 'Hiring', module: 'talent-acquisition' },
-  { key: 'req.view_all', label: 'View all requisitions', group: 'Hiring', module: 'talent-acquisition' },
-  { key: 'req.assign', label: 'Assign requisitions to an HR owner', group: 'Hiring', module: 'talent-acquisition' },
-  { key: 'req.hr_decide', label: 'Approve or reject requisitions as HR', group: 'Hiring', module: 'talent-acquisition' },
-  { key: 'req.founder_decide', label: 'Give final approval on requisitions', group: 'Hiring', module: 'talent-acquisition' },
-  { key: 'req.manage_jd', label: 'Edit, publish and close job descriptions', group: 'Hiring', module: 'talent-acquisition' },
-  { key: 'talent.view', label: 'View talent acquisition overview', group: 'Hiring', module: 'talent-acquisition' },
-  { key: 'candidate.evaluate', label: 'Run AI candidate evaluation', group: 'Hiring', module: 'talent-acquisition' },
-  { key: 'onboarding.manage', label: 'Run candidate onboarding', group: 'Hiring', module: 'talent-acquisition' },
-  { key: 'app.manage', label: 'Manage candidate applications and the application webhook', group: 'Hiring', module: 'talent-acquisition' },
-  { key: 'hiring.budget.manage', label: 'Set department hiring budgets (approved headcount and CTC limit)', group: 'Hiring', module: 'talent-acquisition' },
-
-  // HR Business Partner (manage = run the HRBP modules; view = leadership dashboard only)
-  { key: 'hrbp.manage', label: 'Run HR Business Partner modules: org structure, talent review, PIPs, engagement, learning, succession', group: 'HRBP' },
-  { key: 'hrbp.view', label: 'View the HR Business Partner leadership dashboard', group: 'HRBP' },
-
-  // Performance Management (everyone sees their own; managers see their team automatically)
-  { key: 'pm.manage', label: 'Run Performance Management: framework, SOPs, KRA/KPI templates, plans, review cycles, evidence, audit and exceptions', group: 'Performance' },
-  { key: 'pm.approve', label: 'Approve performance frameworks, KRA/KPI templates and final reviews; amend a final review', group: 'Performance' },
-  { key: 'pm.view', label: 'View company-wide Performance dashboards (grouped, never individual scores)', group: 'Performance' },
-
-  // Task Management (everyone sees and works on their own tasks; managers assign to their reports automatically)
-  { key: 'task.manage', label: 'Manage all tasks and boards: see, edit and reassign any task, create company-wide boards', group: 'Tasks' },
-  { key: 'task.view_all', label: 'View every task and the company-wide Tasks dashboard (read-only)', group: 'Tasks' },
-
-  // Leave and attendance (everyone can apply for leave and mark attendance; managers approve their own team)
-  { key: 'leave.manage', label: 'Manage leave and attendance: policies, holidays, balances, all requests', group: 'Leave & Attendance' },
-  { key: 'leave.report', label: 'View leave and attendance reports for everyone', group: 'Leave & Attendance' },
-
-  // Payroll (everyone can see their own payslips). Not part of any default role except Company Admin:
-  // give these to a role or a person on purpose, because they expose everyone's salary.
-  { key: 'payroll.manage', label: 'Run payroll: salary structures, statutory setup, payroll runs, approve and lock', group: 'Payroll' },
-  { key: 'payroll.view', label: 'View payroll runs, salaries and payslips for everyone (read-only)', group: 'Payroll' },
-
-  // People lifecycle (everyone sees the directory, their own tasks, exit and letters; managers handle their team's exits)
-  { key: 'lifecycle.manage', label: 'Run onboarding tasks, exits and no-dues clearance, and issue letters', group: 'People' },
-
-  // Home page (everyone sees Home; these two let someone fill it)
-  { key: 'announce.manage', label: 'Post announcements and the leadership message on Home', group: 'Home' },
-  { key: 'home.manage', label: 'Set up Home: quick links and which cards show', group: 'Home' },
-
-  // Wellbeing games (everyone can play; these are for the people who read the results)
-  { key: 'wellbeing.view', label: 'View Wellbeing results for groups of 5 or more people (never one person)', group: 'Wellbeing' },
-  { key: 'wellbeing.view_individual', label: 'Open one person\'s Wellbeing skill picture (every open is written to an audit log)', group: 'Wellbeing' },
-  { key: 'wellbeing.manage', label: 'Set up Wellbeing: which games are on, the daily limit and the skills that matter for each role', group: 'Wellbeing' },
-
   // Administration
   { key: 'users.manage', label: 'Add, edit and deactivate users', group: 'Administration' },
   { key: 'departments.manage', label: 'Manage departments', group: 'Administration' },
@@ -84,7 +37,6 @@ export const ALL_PERMISSION_KEYS: string[] = PERMISSIONS.map((p) => p.key);
 
 export const MODULES: { key: ModuleKey; label: string }[] = [
   { key: 'document-version-control', label: 'Document Version Control' },
-  { key: 'talent-acquisition', label: 'Talent Acquisition' },
 ];
 
 export const ALL_MODULE_KEYS: ModuleKey[] = MODULES.map((m) => m.key);
@@ -126,48 +78,30 @@ export const DEFAULT_ROLE_TEMPLATES: RoleTemplate[] = [
   {
     slug: 'hr-head',
     name: 'Head HR',
-    description: 'Leads HR: assigns requisitions and manages people.',
+    description: 'Leads HR: publishes policies and manages people.',
     portal: 'CREATOR',
-    permissions: [
-      'doc.create', 'doc.publish', 'doc.delete', 'compliance.view', 'audit.view',
-      'req.create', 'req.view_all', 'req.assign', 'req.hr_decide', 'req.manage_jd',
-      'talent.view', 'candidate.evaluate', 'onboarding.manage', 'app.manage',
-      'users.manage', 'departments.manage', 'doc.acknowledge', 'doc.suggest',
-      'leave.manage', 'leave.report', 'lifecycle.manage', 'announce.manage', 'home.manage',
-      'hiring.budget.manage', 'hrbp.manage', 'hrbp.view', 'pm.manage', 'pm.approve', 'pm.view', 'task.manage',
-      'wellbeing.view', 'wellbeing.manage',
-    ],
+    permissions: ['doc.create', 'doc.publish', 'doc.delete', 'compliance.view', 'audit.view', 'users.manage', 'departments.manage', 'doc.acknowledge', 'doc.suggest'],
   },
   {
     slug: 'hr',
     name: 'HR',
-    description: 'Handles documents, hiring and onboarding.',
+    description: 'Writes documents and tracks compliance.',
     portal: 'CREATOR',
-    permissions: [
-      'doc.create', 'compliance.view',
-      'req.create', 'req.hr_decide', 'req.manage_jd',
-      'talent.view', 'candidate.evaluate', 'onboarding.manage', 'app.manage',
-      'doc.acknowledge', 'doc.suggest', 'leave.manage', 'leave.report', 'lifecycle.manage', 'announce.manage', 'pm.manage',
-    ],
+    permissions: ['doc.create', 'compliance.view', 'doc.acknowledge', 'doc.suggest'],
   },
   {
     slug: 'approver',
     name: 'Approver / Founder',
-    description: 'Reviews and publishes policies, gives final hiring approval.',
+    description: 'Reviews and publishes policies.',
     portal: 'REVIEWER',
-    permissions: [
-      'doc.review', 'doc.publish', 'compliance.view', 'audit.view',
-      'req.view_all', 'req.assign', 'req.founder_decide', 'talent.view',
-      'doc.acknowledge', 'doc.suggest', 'leave.report', 'announce.manage',
-      'hiring.budget.manage', 'hrbp.view', 'pm.approve', 'pm.view', 'task.view_all',
-    ],
+    permissions: ['doc.review', 'doc.publish', 'compliance.view', 'audit.view', 'doc.acknowledge', 'doc.suggest'],
   },
   {
     slug: 'department-head',
     name: 'Department Head',
-    description: 'Can raise hiring requisitions for their team.',
+    description: 'Reads and acknowledges policies.',
     portal: 'EMPLOYEE',
-    permissions: ['req.create', 'doc.acknowledge', 'doc.suggest'],
+    permissions: ['doc.acknowledge', 'doc.suggest'],
   },
   {
     slug: 'employee',
@@ -181,7 +115,12 @@ export const DEFAULT_ROLE_TEMPLATES: RoleTemplate[] = [
 const PORTAL_RANK: Record<Portal, number> = { CREATOR: 3, REVIEWER: 2, EMPLOYEE: 1 };
 
 /** Permissions of removed features. Roles saved earlier may still list them; they grant nothing and are dropped when the role is saved. */
-export const RETIRED_PERMISSIONS = ['perf.manage', 'perf.approve', 'perf.view'];
+export const RETIRED_PERMISSIONS = [
+  'perf.manage', 'perf.approve', 'perf.view',
+  'req.create', 'req.view_all', 'req.assign', 'req.hr_decide', 'req.founder_decide', 'req.manage_jd', 'talent.view', 'candidate.evaluate', 'onboarding.manage', 'app.manage', 'hiring.budget.manage',
+  'hrbp.manage', 'hrbp.view', 'pm.manage', 'pm.approve', 'pm.view', 'task.manage', 'task.view_all', 'leave.manage', 'leave.report', 'payroll.manage', 'payroll.view',
+  'lifecycle.manage', 'announce.manage', 'home.manage', 'wellbeing.view', 'wellbeing.view_individual', 'wellbeing.manage',
+];
 
 export function isKnownPermission(key: string): boolean {
   return ALL_PERMISSION_KEYS.includes(key);
@@ -235,7 +174,6 @@ export function modulesForPerms(perms: string[] | undefined | null): ModuleKey[]
   const out: ModuleKey[] = [];
   const list = perms || [];
   if (list.some((p) => permissionModule(p) === 'document-version-control')) out.push('document-version-control');
-  if (list.some((p) => permissionModule(p) === 'talent-acquisition')) out.push('talent-acquisition');
   return out;
 }
 

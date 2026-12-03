@@ -1,29 +1,26 @@
 /**
- * Company registration in steps: your account, head office, branches and (once plans are published) a plan.
+ * Company registration in steps: your account, head office and branches.
  * Everything typed stays while moving between the steps.
  */
 import React, { useEffect, useRef, useState } from 'react';
 import { AlertCircle, ArrowLeft, ArrowRight, Building2, Eye, EyeOff, Loader2, Lock, Mail, Plus, User as UserIcon } from 'lucide-react';
-import { registerCompany, loadPublicPlans } from '../../services/authService';
+import { registerCompany } from '../../services/authService';
 import { toNameCase } from '../../../shared/nameCase';
 import {
   EMAIL_PATTERN, MAX_BRANCHES, addressProblems, branchNameCase, branchProblems, cleanBranch, emptyAddress, gstinProblem, phoneProblem,
   type Address, type Branch, type Phone, type Problems,
 } from '../../../shared/companyProfile';
-import type { PublicPlan } from '../../../shared/billing';
 import { AddressFields, BranchCard, Labelled, PhoneField, blankBranch, box } from './CompanyFields';
-import { PlanPicker, planChoiceProblems, type PlanChoice } from '../billing/PlanCards';
 
-type StepKey = 'account' | 'office' | 'branches' | 'plan';
+type StepKey = 'account' | 'office' | 'branches';
 const TITLES: Record<StepKey, [string, string]> = {
   account: ['Register your company', 'Create your company workspace. We review new companies before activating them.'],
   office: ['Head office details', 'Where your company is based.'],
   branches: ['Branch details', 'Add each branch you have. No branches? Just carry on.'],
-  plan: ['Choose your plan', 'We confirm your plan when we approve your company.'],
 };
 
 const firstStep = (key: string): StepKey =>
-  key.startsWith('headOffice') || key === 'gstin' ? 'office' : key.startsWith('branches') ? 'branches' : key === 'planId' || key === 'seats' ? 'plan' : 'account';
+  key.startsWith('headOffice') || key === 'gstin' ? 'office' : key.startsWith('branches') ? 'branches' : 'account';
 
 const WithIcon: React.FC<{ icon: React.ReactNode; children: React.ReactNode }> = ({ icon, children }) => (
   <div className="relative">
@@ -42,8 +39,6 @@ export const RegisterCompany: React.FC<{ onBackToSignIn: () => void }> = ({ onBa
   const [headOffice, setHeadOffice] = useState<Address>(emptyAddress());
   const [gstin, setGstin] = useState('');
   const [branches, setBranches] = useState<Branch[]>([]);
-  const [plans, setPlans] = useState<PublicPlan[]>([]);
-  const [choice, setChoice] = useState<PlanChoice>({ planId: '', cycle: '', seats: '' });
   const [step, setStep] = useState<StepKey>('account');
   // One branch is shown at a time, so the step stays short.
   const [openBranch, setOpenBranch] = useState('');
@@ -52,9 +47,7 @@ export const RegisterCompany: React.FC<{ onBackToSignIn: () => void }> = ({ onBa
   const [busy, setBusy] = useState(false);
   const top = useRef<HTMLFormElement>(null);
 
-  // A plan step appears only when there are plans to choose from.
-  useEffect(() => { loadPublicPlans().then(setPlans).catch(() => setPlans([])); }, []);
-  const steps: StepKey[] = plans.length ? ['account', 'office', 'branches', 'plan'] : ['account', 'office', 'branches'];
+  const steps: StepKey[] = ['account', 'office', 'branches'];
   const index = steps.indexOf(step);
   const last = index === steps.length - 1;
 
@@ -76,8 +69,7 @@ export const RegisterCompany: React.FC<{ onBackToSignIn: () => void }> = ({ onBa
       if (g) out.gstin = g;
       return out;
     }
-    if (k === 'branches') return branchProblems(branches.map((b) => cleanBranch(b, b.id)));
-    return planChoiceProblems(plans, choice);
+    return branchProblems(branches.map((b) => cleanBranch(b, b.id)));
   };
 
   const show = (next: StepKey, found: Problems = {}) => {
@@ -107,7 +99,6 @@ export const RegisterCompany: React.FC<{ onBackToSignIn: () => void }> = ({ onBa
     try {
       await registerCompany({
         companyName: companyName.trim(), adminName, email: email.trim(), password, mobile, headOffice, branches, gstin: gstin.trim(),
-        ...(plans.length ? { planId: choice.planId, cycle: choice.cycle, seats: Number(choice.seats) } : {}),
       });
     } catch (err: any) {
       const server: Problems = err?.data?.problems || {};
@@ -171,7 +162,7 @@ export const RegisterCompany: React.FC<{ onBackToSignIn: () => void }> = ({ onBa
       {step === 'office' && (
         <>
           <AddressFields value={headOffice} prefix="headOffice" problems={problems} onChange={setHeadOffice} />
-          <Labelled label="GSTIN" error={problems.gstin} hint="Optional. Shown on your invoices.">
+          <Labelled label="GSTIN" error={problems.gstin} hint="Optional.">
             {(id) => <input id={id} className={`${box(!!problems.gstin)} uppercase`} maxLength={15} value={gstin} onChange={(e) => setGstin(e.target.value.toUpperCase().replace(/\s/g, ''))} />}
           </Labelled>
         </>
@@ -212,8 +203,6 @@ export const RegisterCompany: React.FC<{ onBackToSignIn: () => void }> = ({ onBa
           {problems.branches && <p role="alert" className="text-xs font-medium text-rose-600">{problems.branches}</p>}
         </>
       )}
-
-      {step === 'plan' && <PlanPicker sideBySide plans={plans} value={choice} onChange={setChoice} problems={problems} />}
 
       {last && (
         <button type="submit" disabled={busy} className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#6050D0] py-2.5 text-sm font-bold text-white transition hover:bg-[#5243BE] disabled:opacity-60">

@@ -12,7 +12,7 @@ import { AT_RISK_DAYS, LIMITS, buildMetrics, lastActiveText, type FounderInput }
 
 const NOW = new Date('2026-11-26T10:00:00Z');
 const ago = (days: number, hours = 0) => new Date(NOW.getTime() - days * 86_400_000 - hours * 3_600_000).toISOString();
-const MODULE_LABELS = { 'document-version-control': 'Document Version Control', 'talent-acquisition': 'Talent Acquisition' };
+const MODULE_LABELS = { 'document-version-control': 'Document Version Control' };
 
 // ------------------------------------------------------------------ the pure builder
 const input: FounderInput = {
@@ -66,7 +66,7 @@ assert.deepEqual(m.panel?.rows, [
   { label: 'Trial plan', value: '2 of 3', pct: 67 },
   { label: 'Growth plan', value: '1 of 3', pct: 33 },
   { label: 'Document Version Control', value: '2 of 3', pct: 67 },
-  { label: 'Talent Acquisition', value: '1 of 3', pct: 33 },
+  { label: 'talent-acquisition', value: '1 of 3', pct: 33 }, // a module key left on an older company has no label
 ]);
 
 // a company that has been silent for 14+ days is flagged once there is enough history to say so

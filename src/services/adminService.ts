@@ -63,7 +63,6 @@ export const adminApi = {
 
   saveDepartment: (input: { departmentId?: string; name: string; headUserId?: string }) => apiJson('/api/tenant/save-department', input),
   deleteDepartment: (departmentId: string) => apiJson('/api/tenant/delete-department', { departmentId }),
-  syncManagers: () => apiJson<{ success: true; updated: number }>('/api/tenant/sync-managers', {}),
 
   saveRole: (input: { roleId?: string; name: string; description?: string; permissions: string[]; portal: string }) =>
     apiJson('/api/tenant/save-role', input),
@@ -72,30 +71,11 @@ export const adminApi = {
 
 export const platformApi = {
   listCompanies: async (): Promise<Company[]> => (await apiJson<{ companies: Company[] }>('/api/tenant/companies')).companies,
-  approve: (companyId: string, modules: string[], plan?: string, subscription?: Record<string, unknown>) =>
-    apiJson('/api/tenant/approve-company', { companyId, modules, plan, subscription }),
+  approve: (companyId: string) => apiJson('/api/tenant/approve-company', { companyId }),
   suspend: (companyId: string) => apiJson('/api/tenant/suspend-company', { companyId }),
-  updateModules: (companyId: string, modules: string[], plan?: string) =>
-    apiJson('/api/tenant/update-company-modules', { companyId, modules, plan }),
   /** Permanently deletes a company and all its data. Call again while `done` is false (the server works in time-limited chunks). */
   deleteCompany: (companyId: string, confirmName: string) =>
     apiJson<{ success: true; done: boolean; deleted: Record<string, number> }>('/api/tenant/delete-company', { companyId, confirmName }),
-};
-
-/** Landing-page wording and search-engine text (platform administrators save; reading is public). */
-export interface LandingContentState {
-  text: Record<string, string>;
-  seo: Record<string, Partial<{ title: string; description: string; ogTitle: string; ogDescription: string; ogImage: string; noindex: boolean }>>;
-  updatedAt?: string | null;
-  updatedBy?: string | null;
-  canUndo?: boolean;
-}
-
-export const landingApi = {
-  get: () => apiJson<LandingContentState & { success: true }>('/api/tenant/landing-content'),
-  save: (body: { text: Record<string, string>; seo: LandingContentState['seo'] }) =>
-    apiJson<LandingContentState & { success: true }>('/api/tenant/landing-content-save', body),
-  undo: () => apiJson<LandingContentState & { success: true }>('/api/tenant/landing-content-undo', {}),
 };
 
 /** Minimal CSV parser (quoted fields, commas, newlines). Header names are matched case-insensitively. */

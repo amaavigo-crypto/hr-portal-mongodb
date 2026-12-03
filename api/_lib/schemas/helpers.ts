@@ -45,11 +45,8 @@ const OPTIONS: SchemaOptions = {
   validateBeforeSave: true,
 };
 
-/** `kinds` documents the `kind` values a mixed collection (hiringItems, hrbpItems) holds. */
 export interface Def {
   schema: Schema;
-  /** Extra schemas applied on top when a document's `kind` matches (mixed collections only). */
-  kinds?: Record<string, Schema>;
   /** What the collection is for, shown in docs/DATABASE_SCHEMA.md. */
   about: string;
 }
@@ -60,4 +57,4 @@ export function defineSchema(definition: SchemaDefinition, indexes: IndexSpec[] 
   return s;
 }
 
-export const collection = (about: string, schema: Schema, kinds?: Record<string, Schema>): Def => ({ about, schema, kinds });
+export const collection = (about: string, schema: Schema): Def => ({ about, schema });

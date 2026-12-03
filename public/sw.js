@@ -1,5 +1,5 @@
-// Keeps the app opening with no signal. Data (API calls) is never cached, so nobody sees stale HR information.
-const CACHE = 'amaavigo-shell-v1';
+// Keeps the app opening with no signal. Data (API calls) is never cached, so nobody sees stale information.
+const CACHE = 'amaavigo-docs-v1';
 self.addEventListener('install', (e) => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['/', '/manifest.webmanifest', '/favicon.svg']).catch(() => undefined))); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', (e) => {

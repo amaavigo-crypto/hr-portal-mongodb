@@ -6,7 +6,7 @@
  * check of their own, so the agent does not do them. What it keeps from the module's rules:
  *   - an employee only ever sees PUBLISHED text of documents they may read; drafts and documents in review never reach them
  *   - people who only create documents see their own queue; reviewers and publishers see all of it
- *   - acknowledging stays a click by the person on Home; the agent never does it for anyone
+ *   - acknowledging stays a click by the person on My policies; the agent never does it for anyone
  *
  * `access`:  all         every signed-in person (the data is limited to what they may read)
  *            review      doc.create / doc.review / doc.publish (or company admin)
@@ -15,7 +15,7 @@
  * company and permission again on every call.
  */
 import { hasAnyPerm } from './permissions.js';
-import { addDays, cleanText, daysBetween } from './leaveAgentTools.js';
+import { addDays, cleanText, daysBetween } from './dates.js';
 
 export type DocumentToolAccess = 'all' | 'review' | 'compliance';
 export interface DocumentAgentTool { name: string; kind: 'read'; access: DocumentToolAccess; description: string; parameters: Record<string, any> }
@@ -25,7 +25,7 @@ const none = { type: 'object', properties: {}, additionalProperties: false };
 export const DOCUMENT_AGENT_TOOLS: DocumentAgentTool[] = [
   {
     name: 'get_my_acknowledgements', kind: 'read', access: 'all',
-    description: 'The policies the signed-in person still has to acknowledge, and the ones they have already acknowledged. Use it for "what do I need to acknowledge" or "did I acknowledge the leave policy". The person acknowledges on the Home page; you cannot do it for them.',
+    description: 'The policies the signed-in person still has to acknowledge, and the ones they have already acknowledged. Use it for "what do I need to acknowledge" or "did I acknowledge the leave policy". The person acknowledges on the My policies screen; you cannot do it for them.',
     parameters: none,
   },
   {
@@ -67,7 +67,7 @@ export function documentRoleLine(w: DocumentWho): string {
 
 /** Rules the model must follow whenever it talks about documents. Added to the system prompt. */
 export const DOCUMENT_RULES = [
-  '- Documents: answer policy questions only from published text the tools return, and name the document and version. If the text does not cover the question, say so; do not guess, and do not give legal advice. You cannot acknowledge, approve, publish, reject or send reminders: acknowledging is done by the person on the Home page, and the rest on the Documents screens. Never describe the content of a draft or a document in review.',
+  '- Documents: answer policy questions only from published text the tools return, and name the document and version. If the text does not cover the question, say so; do not guess, and do not give legal advice. You cannot acknowledge, approve, publish, reject or send reminders: acknowledging is done by the person on the My policies screen, and the rest on the Documents screens. Never describe the content of a draft or a document in review.',
 ].join('\n');
 
 // ------------------------------------------------------------------ rows as the data layer returns them (only the fields used)

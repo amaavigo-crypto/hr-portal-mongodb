@@ -104,13 +104,7 @@ export interface User {
   perms?: string[];
   /** True when the user holds the Company Admin role (full access, from the sign-in token). */
   isCompanyAdmin?: boolean;
-  /** Modules the company's plan includes; null or missing means all of them. */
-  planFeatures?: string[] | null;
-  /** True for group administrators (they can switch between their account's organisations). */
-  isGroupAdmin?: boolean;
-  /** The organisation this person's own employee record belongs to. */
-  homeCompanyId?: string;
-  authorizedModules?: string | string[]; // 'ALL' | 'TALENT_ACQUISITION' | 'DOCUMENT_VERSION_CONTROL'
+  authorizedModules?: string | string[];
   /** @deprecated replaced by permissions; kept so old records still type-check */
   hrLevel?: HrLevel;
   /** @deprecated replaced by permissions; kept so old records still type-check */
@@ -400,114 +394,4 @@ export interface DocumentSuggestion {
   reviewedAt?: string;
   createdAt: string;
   updatedAt?: string;
-}
-
-
-// ---------------------------------------------------------------------------
-// Hiring Requisitions (Talent Acquisition)
-// ---------------------------------------------------------------------------
-
-export type RequisitionStatus =
-  | 'PENDING_ASSIGNMENT' // Raised, waiting for Head HR to assign an HR owner
-  | 'PENDING_HR' // Assigned HR must approve / reject
-  | 'PENDING_FOUNDER' // HR approved + attached document, founder must decide
-  | 'JD_DRAFT' // Founder approved; HR prepares the JD
-  | 'JOB_OPEN' // JD published as a job
-  | 'REJECTED' // Rejected by HR or founder
-  | 'CLOSED'; // Hiring finished / cancelled
-
-export type RequisitionUrgency = 'LOW' | 'MEDIUM' | 'HIGH';
-
-export interface RequisitionPerson {
-  id: string;
-  name: string;
-  email: string;
-  title?: string;
-}
-
-export interface RequisitionDecision {
-  decision: 'APPROVED' | 'REJECTED';
-  byId: string;
-  byName: string;
-  at: string;
-  comments: string;
-}
-
-export interface RequisitionAttachment {
-  fileName: string;
-  mimeType: string;
-  sizeBytes: number;
-  fileUrl: string; // server URL or inline data URL
-}
-
-export interface RequisitionEvent {
-  at: string;
-  action: string; // human readable e.g. "Assigned to Priya"
-  byId: string;
-  byName: string;
-  note?: string;
-}
-
-export interface RequisitionJD {
-  text: string; // Full editable JD (markdown-ish plain text)
-  generatedBy: 'AI' | 'TEMPLATE' | 'MANUAL';
-  updatedAt: string;
-  updatedByName: string;
-}
-
-export interface RequisitionBudgetCheck {
-  status: 'OK' | 'OVER_HEADCOUNT' | 'OVER_BUDGET' | 'OVER_BOTH' | 'NO_BUDGET_SET';
-  overrideRequired: boolean;
-  messages: string[];
-  approvedHeadcount: number | null;
-  maxCtcLpa: number | null;
-  currentHeadcount: number;
-  committedVacancies: number;
-  requestedVacancies: number;
-  requestedCtcMaxLpa: number | null;
-  headcountAfter: number;
-  overrideReason?: string;
-}
-
-export interface Requisition {
-  id: string;
-  reqNo: string; // e.g. REQ-2026-001
-  positionTitle: string;
-  departmentName: string;
-  vacancies: number;
-  employmentType: 'Full-time' | 'Part-time' | 'Contract' | 'Internship';
-  location: string;
-  minExperienceYears: number;
-  maxExperienceYears: number;
-  urgency: RequisitionUrgency;
-  expectedJoiningDate?: string;
-  budgetRange?: string;
-  workMode?: 'Office' | 'Remote' | 'Hybrid';
-  reportingManager?: RequisitionPerson;
-  ctcMinLpa?: number; // proposed CTC band in lakhs per annum
-  ctcMaxLpa?: number;
-  positionId?: string; // POS-<COMPANY>-<YEAR>-<NNN>, issued at founder approval
-  budgetCheck?: RequisitionBudgetCheck;
-  justification: string;
-  keySkills: string; // free text, comma separated; seeds the JD
-  status: RequisitionStatus;
-  requestedBy: RequisitionPerson; // department head / manager the request is for
-  raisedBy: RequisitionPerson; // who actually submitted it (may be HR on behalf)
-  ownerHr?: RequisitionPerson;
-  assignedById?: string;
-  assignedByName?: string;
-  assignedAt?: string;
-  hrDecision?: RequisitionDecision;
-  hrAttachment?: RequisitionAttachment;
-  founderDecision?: RequisitionDecision;
-  jd?: RequisitionJD;
-  jobId?: string;
-  careersPostingId?: string; // id returned by the public careers API when the job was posted
-  flowFamilyId?: string; // the hiring flow attached to this job ('default' or a designation flow id). Empty = pick automatically.
-  flowFamilyName?: string; // name of that flow, kept for display
-  publishedAt?: string;
-  closedReason?: string;
-  events: RequisitionEvent[];
-  createdAt: string;
-  updatedAt: string;
 }

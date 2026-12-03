@@ -1,26 +1,17 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, Building2, CalendarDays, CheckCircle2, Copy, History, Loader2, Mail, Network, Pencil, Plus, ShieldCheck, Trash2, Upload, UserPlus, Users, X, Info, MapPin } from 'lucide-react';
+import { AlertCircle, Building2, CheckCircle2, Copy, History, Loader2, Mail, Pencil, Plus, ShieldCheck, Trash2, Upload, UserPlus, Users, X, MapPin } from 'lucide-react';
 import { CompanyDetails } from './company/CompanyDetails';
-import { ProductInfo } from './billing/ProductInfo';
 import type { Company, Department, User } from '../types';
 import { adminApi, parseCsv, subscribeToDepartments, subscribeToRoles } from '../services/adminService';
-import { pipelineService } from '../services/pipelineService';
 import { firestoreService } from '../services/firestoreService';
 import { PERMISSIONS, hasPerm, type RoleDef } from '../../shared/permissions';
-import { ToastProvider, useToast } from './leave/ui';
-import { DirectoryTab } from './lifecycle/DirectoryTab';
+import { ToastProvider, useToast } from './toast';
 import { AuditTrailModule } from './AuditTrailModule';
 
-import { OrganisationsTab } from './OrganisationsTab';
 import { NotificationDrawer } from './NotificationDrawer';
 import { toNameCase } from '../../shared/nameCase';
 
-type Tab = 'users' | 'departments' | 'roles' | 'integrations' | 'orgchart' | 'company' | 'audit' | 'product' | 'organisations';
-
-/** Set by App.tsx when Google sends the browser back to /?google=... after the connect screen. */
-const readGoogleFlash = (): { result: string; reason: string } | null => {
-  try { const v = sessionStorage.getItem('googleFlash'); return v ? JSON.parse(v) : null; } catch { return null; }
-};
+type Tab = 'users' | 'departments' | 'roles' | 'company' | 'audit';
 
 const input =
   'w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#6050D0] focus:outline-none focus:ring-2 focus:ring-[#6050D0]/20';
@@ -31,7 +22,7 @@ const ghostBtn =
 
 const PORTALS = [
   { value: 'EMPLOYEE', label: 'Employee portal', hint: 'Reads and acknowledges documents' },
-  { value: 'CREATOR', label: 'HR portal', hint: 'Creates documents, runs hiring' },
+  { value: 'CREATOR', label: 'HR portal', hint: 'Creates documents' },
   { value: 'REVIEWER', label: 'Approver portal', hint: 'Reviews and approves' },
 ];
 
@@ -76,15 +67,8 @@ export const AdminModule: React.FC<Props> = ({ currentUser, company }) => {
   const canUsers = hasPerm(perms, 'users.manage');
   const canDepts = hasPerm(perms, 'departments.manage');
   const canRoles = hasPerm(perms, 'roles.manage');
-  const canIntegrations = !!currentUser.isCompanyAdmin;
-  const canOrgs = !!currentUser.isGroupAdmin;
-
-  // The chart is read-only company structure, so it comes with any other admin tab; it does not open Administration by itself.
-  const canOrgChart = canUsers || canDepts || canRoles || canIntegrations;
-  // Company details: the company admin edits them; HR chooses which branches are leave locations.
-  const canCompany = !!currentUser.isCompanyAdmin || (canOrgChart && hasPerm(perms, 'leave.manage'));
-  // Plan and billing information is for the company administrator only (the server checks too).
-  const canProduct = !!currentUser.isCompanyAdmin;
+  // Company details: for the company administrator.
+  const canCompany = !!currentUser.isCompanyAdmin;
   // The server only gives the audit trail to company administrators.
   const canAudit = !!currentUser.isCompanyAdmin;
 
@@ -93,16 +77,12 @@ export const AdminModule: React.FC<Props> = ({ currentUser, company }) => {
       canUsers && { key: 'users' as Tab, label: 'People', icon: <Users className="h-3.5 w-3.5" /> },
       canDepts && { key: 'departments' as Tab, label: 'Departments', icon: <Building2 className="h-3.5 w-3.5" /> },
       canRoles && { key: 'roles' as Tab, label: 'Roles & permissions', icon: <ShieldCheck className="h-3.5 w-3.5" /> },
-      canIntegrations && { key: 'integrations' as Tab, label: 'Integrations', icon: <CalendarDays className="h-3.5 w-3.5" /> },
-      canOrgChart && { key: 'orgchart' as Tab, label: 'Org chart', icon: <Network className="h-3.5 w-3.5" /> },
       canCompany && { key: 'company' as Tab, label: 'Company details', icon: <MapPin className="h-3.5 w-3.5" /> },
       canAudit && { key: 'audit' as Tab, label: 'Audit trail', icon: <History className="h-3.5 w-3.5" /> },
-      canProduct && { key: 'product' as Tab, label: 'Product info', icon: <Info className="h-3.5 w-3.5" /> },
-      canOrgs && { key: 'organisations' as Tab, label: 'Organisations', icon: <Building2 className="h-3.5 w-3.5" /> },
     ].filter(Boolean) as { key: Tab; label: string; icon: React.ReactNode }[],
-    [canUsers, canDepts, canRoles, canIntegrations, canOrgChart, canCompany, canAudit, canProduct, canOrgs]
+    [canUsers, canDepts, canRoles, canCompany, canAudit]
   );
-  const [tab, setTab] = useState<Tab>(() => (readGoogleFlash() && canIntegrations ? 'integrations' : tabs[0]?.key || 'users'));
+  const [tab, setTab] = useState<Tab>(() => tabs[0]?.key || 'users');
 
   const [users, setUsers] = useState<User[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
@@ -152,122 +132,10 @@ export const AdminModule: React.FC<Props> = ({ currentUser, company }) => {
       {tab === 'users' && canUsers && <PeopleTab users={users} departments={departments} roles={roles} currentUser={currentUser} />}
       {tab === 'departments' && canDepts && <DepartmentsTab users={users} departments={departments} />}
       {tab === 'roles' && canRoles && <RolesTab roles={roles} users={users} company={company} currentUser={currentUser} />}
-      {tab === 'integrations' && canIntegrations && <IntegrationsTab />}
-      {tab === 'orgchart' && canOrgChart && <DirectoryTab chartOnly canManage={currentUser.isCompanyAdmin || hasPerm(perms, 'lifecycle.manage')} />}
       {tab === 'company' && canCompany && <CompanyDetails />}
       {tab === 'audit' && canAudit && <AuditTrailModule />}
-      {tab === 'product' && canProduct && <ProductInfo />}
-      {tab === 'organisations' && canOrgs && <OrganisationsTab />}
     </div>
     </ToastProvider>
-  );
-};
-
-// ----------------------------------------------------------------------------- Integrations
-
-const GOOGLE_REASONS: Record<string, string> = {
-  access_denied: 'Google sign-in was cancelled.',
-  expired: 'The sign-in took too long. Please press Connect again.',
-  scope: 'The calendar permission was not granted. When Google asks, tick the box that lets this app manage calendar events.',
-  norefresh: 'Google did not give a lasting connection. Press Connect again and accept every permission.',
-  notready: 'Google is not set up on this deployment yet. The platform owner must add the Google settings first.',
-  company: 'Your company is not active.',
-};
-
-/** One meeting room for the whole company, until Google or Teams makes a new link for every interview. */
-export const DefaultMeetingLink: React.FC = () => {
-  const [st, setSt] = useState<{ link: string; automatic: '' | 'google' | 'teams'; gapMinutes: number } | null>(null);
-  const [value, setValue] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [flash, setFlash] = useState<{ kind: 'error' | 'success'; text: string } | null>(null);
-  useEffect(() => { pipelineService.meetLink().then((r: any) => { setSt(r); setValue(r.link || ''); }).catch((e) => setFlash({ kind: 'error', text: message(e) })); }, []);
-  const save = async (link: string) => {
-    setBusy(true); setFlash(null);
-    try {
-      const r: any = await pipelineService.meetLinkSave(link);
-      setSt(r); setValue(r.link || '');
-      setFlash({ kind: 'success', text: r.link ? 'Saved. New video interviews can use this link.' : 'The default meeting link was removed.' });
-    } catch (e) { setFlash({ kind: 'error', text: message(e) }); } finally { setBusy(false); }
-  };
-  return (
-    <>
-      {flash && <Banner kind={flash.kind}>{flash.text}</Banner>}
-      <div className="rounded-2xl border border-slate-200 bg-white p-4">
-        <div className="text-sm font-black text-slate-900">Default meeting link</div>
-        <p className="mt-1 max-w-2xl text-xs text-slate-500">
-          Paste one Google Meet, Zoom or Teams link. A video interview uses it when no other link is typed, so you do not have to make a link each time.
-        </p>
-        {st?.automatic && <p className="mt-2 text-xs font-semibold text-amber-700">Not in use now: {st.automatic === 'google' ? 'Google Calendar' : 'Teams'} is set up, so the app does not fill in this link.</p>}
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <input className={`${input} max-w-md flex-1`} aria-label="Default meeting link" placeholder="https://meet.google.com/abc-defg-hij" value={value} maxLength={300} disabled={!st} onChange={(e) => setValue(e.target.value)} />
-          <button className={primaryBtn} disabled={busy || !st || !value.trim() || value.trim() === st.link} onClick={() => save(value.trim())}>Save link</button>
-          {st?.link && <a className={ghostBtn} href={st.link} target="_blank" rel="noreferrer">Test saved link</a>}
-          {st?.link && <button className={ghostBtn} disabled={busy} onClick={() => { if (window.confirm('Remove the default meeting link? Invites already sent keep it. Booking links that have no other link will ask HR for one.')) void save(''); }}>Remove</button>}
-        </div>
-        <p className="mt-3 max-w-2xl text-[11px] text-amber-700">
-          Everyone shares this one room. Turn on the waiting room (or "ask to join") in your meeting app, and check that interviewers can let people in. The app keeps {st?.gapMinutes ?? 15} minutes between interviews that use this link, but it cannot see other meetings in the room or interviews that run late.
-        </p>
-      </div>
-    </>
-  );
-};
-
-const IntegrationsTab: React.FC = () => {
-  const [st, setSt] = useState<{ platformReady: boolean; connected: boolean; needsReconnect: boolean; email: string; connectedAt: string } | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [flash, setFlash] = useState<{ kind: 'error' | 'success'; text: string } | null>(null);
-  const load = async () => { try { setSt(await pipelineService.googleStatus()); } catch (e) { setFlash({ kind: 'error', text: message(e) }); } };
-  useEffect(() => {
-    const f = readGoogleFlash();
-    if (f) {
-      try { sessionStorage.removeItem('googleFlash'); } catch { /* nothing to clear */ }
-      setFlash(f.result === 'connected' ? { kind: 'success', text: 'Google Calendar is connected. Video interviews now get a Google Meet link automatically.' } : { kind: 'error', text: GOOGLE_REASONS[f.reason] || 'Google Calendar could not be connected. Please try again.' });
-    }
-    load();
-  }, []);
-  const connect = async () => {
-    setBusy(true); setFlash(null);
-    try { const r = await pipelineService.googleConnect(); window.location.href = r.url; } catch (e) { setFlash({ kind: 'error', text: message(e) }); setBusy(false); }
-  };
-  const disconnect = async () => {
-    if (!window.confirm('Disconnect Google Calendar? New interviews will go back to pasted meeting links. Existing events stay in Google.')) return;
-    setBusy(true); setFlash(null);
-    try { await pipelineService.googleDisconnect(); await load(); setFlash({ kind: 'success', text: 'Google Calendar is disconnected.' }); } catch (e) { setFlash({ kind: 'error', text: message(e) }); } finally { setBusy(false); }
-  };
-  return (
-    <div className="space-y-3">
-      {flash && <Banner kind={flash.kind}>{flash.text}</Banner>}
-      <div className="rounded-2xl border border-slate-200 bg-white p-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0">
-            <div className="text-sm font-black text-slate-900">Google Calendar and Google Meet</div>
-            <p className="mt-1 max-w-xl text-xs text-slate-500">
-              Connect the Google account that should own your interviews (for example hr@yourcompany.com). When HR schedules a video interview, a calendar event with a
-              Google Meet link is created on that account, and the candidate, interviewers and guests get the schedule email. Without it, HR pastes a meeting link as before.
-            </p>
-            {st && (
-              <p className="mt-2 text-xs font-semibold">
-                {st.connected ? <span className="text-emerald-700">Connected as {st.email || 'a Google account'}</span>
-                  : st.needsReconnect ? <span className="text-amber-700">The connection stopped working. Connect again.</span>
-                  : !st.platformReady ? <span className="text-slate-500">Not available yet: the platform owner has not set up Google for this deployment.</span>
-                  : <span className="text-slate-500">Not connected</span>}
-              </p>
-            )}
-          </div>
-          <div className="flex gap-2">
-            {st?.connected ? (
-              <button className={ghostBtn} disabled={busy} onClick={disconnect}>Disconnect</button>
-            ) : (
-              <button className={primaryBtn} disabled={busy || !st?.platformReady} onClick={connect}>
-                {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CalendarDays className="h-3.5 w-3.5" />} {st?.needsReconnect ? 'Connect again' : 'Connect Google Calendar'}
-              </button>
-            )}
-          </div>
-        </div>
-        <p className="mt-3 text-[11px] text-slate-400">We ask Google only for permission to create and change calendar events. The connection can be removed here at any time, or from your Google account's security page.</p>
-      </div>
-      <DefaultMeetingLink />
-    </div>
   );
 };
 
@@ -610,15 +478,6 @@ const ImportModal: React.FC<{ onClose: () => void; onDone: (msg: string) => void
 const DepartmentsTab: React.FC<{ users: User[]; departments: Department[] }> = ({ users, departments }) => {
   const [editing, setEditing] = useState<Department | 'new' | null>(null);
   const [flash, setFlash] = useState<{ kind: 'error' | 'success'; text: string } | null>(null);
-  const toast = useToast();
-  const [applying, setApplying] = useState(false);
-  const applyHeads = async () => {
-    setApplying(true);
-    try {
-      const r = await adminApi.syncManagers();
-      toast?.(r.updated ? `Updated the manager of ${r.updated} ${r.updated === 1 ? 'person' : 'people'}.` : 'Everyone already reports to their department head.');
-    } catch (e) { toast?.(message(e), 'error'); } finally { setApplying(false); }
-  };
   const counts = useMemo(() => {
     const m = new Map<string, number>();
     users.forEach((u) => u.departmentId && m.set(u.departmentId, (m.get(u.departmentId) || 0) + 1));
@@ -638,9 +497,6 @@ const DepartmentsTab: React.FC<{ users: User[]; departments: Department[] }> = (
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-end gap-2">
-        <button className={ghostBtn} disabled={applying} onClick={applyHeads} title="Make every person report to the head of their department. Managers picked by hand are kept.">
-          {applying && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Apply department heads
-        </button>
         <button className={primaryBtn} onClick={() => setEditing('new')}><Plus className="h-3.5 w-3.5" /> Add department</button>
       </div>
       {flash && <Banner kind={flash.kind}>{flash.text}</Banner>}

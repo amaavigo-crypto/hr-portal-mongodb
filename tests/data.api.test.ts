@@ -92,12 +92,8 @@ async function main() {
   assert.equal(await code(call('data-set', ack, { collection: 'acknowledgments', id: 'k1', data: { status: 'ACKNOWLEDGED' } })), 200);
   assert.equal(await code(call('data-set', ack, { collection: 'acknowledgments', id: 'k1', data: { status: 'PENDING' } })), 403);
 
-  // requisitions: need hiring permissions to read, and can never be deleted
-  const hr = tok('e1', ['req.create', 'req.hr_decide']);
+  // collections from removed modules are not reachable
   assert.equal(await code(call('data-list', eve, { collection: 'requisitions' })), 403);
-  assert.equal(await code(call('data-set', hr, { collection: 'requisitions', id: 'r1', data: { id: 'r1', status: 'REQUESTED' } })), 200);
-  assert.equal((await call('data-list', hr, { collection: 'requisitions' })).json.docs.length, 1);
-  assert.equal(await code(call('data-delete', hr, { collection: 'requisitions', id: 'r1' })), 403);
 
   // a pending / suspended company can write nothing
   assert.equal(await code(call('data-set', tok('e1', ['doc.create'], 'c1', 'PENDING'), { collection: 'documents', id: 'd9', data: { id: 'd9' } })), 403);

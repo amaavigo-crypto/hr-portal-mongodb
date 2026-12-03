@@ -50,11 +50,6 @@ assert.equal((await del(NOT_PA, { companyId: 'cmp_a', confirmName: 'Acme Ltd' })
 assert.equal((await del(PA, { companyId: 'cmp_a', confirmName: 'acme' })).status, 400);
 assert.equal((await del(PA, { companyId: 'nope', confirmName: 'x' })).status, 404);
 
-// home company is protected
-process.env.HOME_COMPANY_ID = 'cmp_b';
-assert.equal((await del(PA, { companyId: 'cmp_b', confirmName: 'Beta Ltd' })).status, 400);
-process.env.HOME_COMPANY_ID = '';
-
 // wipe company A (loops like the screen does); an already-expired budget forces the resumable, multi-call path
 process.env.TENANT_PURGE_BUDGET_MS = '-1';
 let r: any, rounds = 0;

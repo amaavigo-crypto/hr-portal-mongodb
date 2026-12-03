@@ -16,11 +16,10 @@ export const core = {
       adminEmail: String,
       employeeIdPrefix: String,
       nextEmployeeNumber: Number,
-      accountId: String, // the account (customer) this organisation belongs to; see accounts.ts
       approvedAt: String,
       approvedBy: String,
       ...stamps,
-    }, [[{ accountId: 1 }, { sparse: true }]]),
+    }),
   ),
 
   departments: collection(
@@ -76,9 +75,9 @@ export const core = {
     ),
   ),
 
-  counters: collection('Running numbers (employee ids, document ids, requisition numbers). One document per counter.', defineSchema({ companyId: String, value: Number })),
+  counters: collection('Running numbers (employee ids, document ids). One document per counter.', defineSchema({ companyId: String, value: Number })),
 
-  platformAudit: collection('Platform-admin actions (company approval, landing-page edits).', defineSchema({ action: String, by: String, at: String, detail: Mixed })),
+  platformAudit: collection('Platform-admin actions (company approval and deletion).', defineSchema({ action: String, by: String, at: String, detail: Mixed })),
 
   profilePhotos: collection('Employee profile photos as small data URLs. Document id = companyId__uid.', defineSchema({ companyId: String, uid: String, photo: String, updatedAt: String })),
 

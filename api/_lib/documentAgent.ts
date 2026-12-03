@@ -1,17 +1,17 @@
 /**
  * Document Version Control tool pack for the Ask HR agent. Registry, rules and counting: shared/documentAgentTools.ts.
  *
- * Read only. The document module has no server routes of its own (its screens use the generic data layer), so two tools reuse the
- * Home routes that already filter by person (`files`, `acks`) and the three manager tools read the collections here, after checking
- * company and permission again. Version text is read only for policies the person may open (published, via Home `files`);
+ * Read only. The document screens use the generic data layer, so this file reads the collections itself, after checking
+ * company and permission again. Version text is read only for policies the person may open (documentAccess.ts);
  * the manager tools never select the text at all.
  */
-import { db, give, route, str, type Run } from './agentKit.js';
+import { db, give, str, type Run } from './agentKit.js';
+import { myAcknowledgements, readableDocuments } from './documentAccess.js';
 import {
   DOCUMENT_AGENT_TOOLS, canSeeAllDrafts, diffText, findDocument, mayUseDocumentTool, summarizeAcknowledgements, summarizeChanges,
   summarizeHealth, summarizeReviewQueue, type DocAck, type DocMaster, type DocVersion,
 } from '../../shared/documentAgentTools.js';
-import { istDay } from './agentKit.js';
+import { istDay } from '../../shared/dates.js';
 
 const slim = (q: any, ...fields: string[]) => (typeof q.select === 'function' ? q.select(...fields) : q);
 const VERSION_FIELDS = [
@@ -48,18 +48,15 @@ export async function runDocumentAgentTool(r: Run, name: string, args: any): Pro
   if (!mayUseDocumentTool(r.ctx, def)) return give(r, name, null, { error: 'Not available for your role.' });
   switch (name) {
     case 'get_my_acknowledgements': {
-      const j = await route(r, 'home', 'GET', 'acks');
-      if (j.error) return give(r, name, null, j);
-      if (j.allowed === false) return give(r, name, null, { error: 'Acknowledgements are not turned on for this person.' });
+      const mine = await myAcknowledgements(r.ctx);
+      if (!mine) return give(r, name, null, { error: 'Acknowledgements are not turned on for this person.' });
       return give(r, name, { kind: 'data', label: 'Your acknowledgements' }, {
-        pendingCount: j.active?.count ?? 0, pending: j.active?.items ?? [], acknowledgedCount: j.completed?.count ?? 0, acknowledged: j.completed?.items ?? [],
-        note: 'The person acknowledges on the Home page.',
+        pendingCount: mine.active.length, pending: mine.active.slice(0, 8), acknowledgedCount: mine.completed.length, acknowledged: mine.completed.slice(0, 8),
+        note: 'The person acknowledges on the My policies screen.',
       });
     }
     case 'get_policy_changes': {
-      const files = await route(r, 'home', 'GET', 'files', undefined, { tab: 'org' });
-      if (files.error) return give(r, name, null, files);
-      const hit = findDocument<any>(Array.isArray(files.items) ? files.items : [], args?.document);
+      const hit = findDocument<any>(await readableDocuments(r.ctx), args?.document);
       if (!hit) return give(r, name, null, { error: 'No published document this person may read matches that name.' });
       const cur = await versionWithText(r.cid, str(hit.id, 200));
       if (!cur || cur.status !== 'PUBLISHED') return give(r, name, null, { error: 'That document is not available.' });

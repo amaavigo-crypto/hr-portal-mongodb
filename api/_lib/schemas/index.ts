@@ -12,18 +12,10 @@
 import mongoose, { type Model } from 'mongoose';
 import type { Def, IndexSpec } from './helpers.js';
 import { core } from './core.js';
-import { accounts } from './accounts.js';
 import { documents } from './documents.js';
-import { employee } from './employee.js';
-import { leave } from './leave.js';
-import { payroll } from './payroll.js';
-import { hiring } from './hiring.js';
-import { people } from './people.js';
-import { billing } from './billing.js';
+import { support } from './support.js';
 
-export { HIRING_KINDS, HRBP_KINDS } from './hiring.js';
-
-export const SCHEMAS: Record<string, Def> = { ...core, ...accounts, ...documents, ...employee, ...leave, ...payroll, ...hiring, ...people, ...billing };
+export const SCHEMAS: Record<string, Def> = { ...core, ...documents, ...support };
 
 export type ValidationMode = 'off' | 'warn' | 'enforce';
 export function validationMode(): ValidationMode {
@@ -91,9 +83,6 @@ export async function validateDoc(collection: string, data: Record<string, any>,
     if (fields.length === 0) return [];
   }
   const problems = await check(collection, def.schema, body, fields);
-  const kind = body.kind;
-  const extra = def.kinds && typeof kind === 'string' ? def.kinds[kind] : undefined;
-  if (extra && mode === 'full') problems.push(...(await check(`${collection}.${kind}`, extra, body)));
   return problems;
 }
 
@@ -131,7 +120,7 @@ export async function checkWrite(collection: string, id: string, data: Record<st
 /** The indexes a collection should have: `companyId` first (every query filters on it), then those in its schema. Never unique. */
 export function indexesFor(collection: string): IndexSpec[] {
   const def = SCHEMAS[collection];
-  // Account-level collections (accounts, transferRequests ...) have no companyId, so they get no companyId index.
+  // A collection whose schema has no companyId gets no companyId index.
   const out: IndexSpec[] = !def || def.schema.path('companyId') ? [[{ companyId: 1 }, { name: 'companyId_1' }]] : [];
   if (!def) return out;
   for (const [fields, options] of def.schema.indexes() as any[]) {

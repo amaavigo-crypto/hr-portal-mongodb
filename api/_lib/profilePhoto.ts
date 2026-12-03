@@ -1,8 +1,7 @@
 /**
  * One profile photo per person, whichever screen it was uploaded on (account menu or employee profile page).
  *
- * It is kept in two places, `profilePhotos` and `employeeProfiles.photo`. Every change is written to both. Photos saved
- * before that may be in only one, so reading checks `profilePhotos` first and then the employee profile.
+ * Kept in `profilePhotos`. Photos saved earlier may be only in `employeeProfiles.photo`, so reading checks both.
  */
 import { adminDb } from './firebaseAdmin.js';
 
@@ -22,10 +21,10 @@ export async function writeProfilePhoto(cid: string, uid: string, photo: string,
   const stamp = { companyId: cid, uid, updatedAt: new Date().toISOString() };
   const db = adminDb();
   const own = db.collection('profilePhotos').doc(key(cid, uid));
-  const profile = db.collection('employeeProfiles').doc(key(cid, uid));
+  const old = db.collection('employeeProfiles').doc(key(cid, uid));
   const batch = db.batch();
   if (photo) batch.set(own, { ...stamp, photo });
   else batch.delete(own);
-  batch.set(profile, { ...stamp, photo, updatedBy: by }, { merge: true });
+  if (!photo && (await old.get()).exists) batch.set(old, { ...stamp, photo, updatedBy: by }, { merge: true });
   await batch.commit();
 }

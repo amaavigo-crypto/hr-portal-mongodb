@@ -1,10 +1,10 @@
 /**
- * The details given at registration, to view and edit: Administration > Company details (company admin edits, HR can
- * choose which branches are leave locations) and the platform admin's company review.
+ * The details given at registration, to view and edit: Administration > Company details (company admin) and the
+ * platform admin's company review.
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle2, Loader2, Plus } from 'lucide-react';
-import { companyApi, type ProfileResponse } from '../../services/billingService';
+import { companyApi, type ProfileResponse } from '../../services/companyService';
 import { MAX_BRANCHES, branchNameCase, checkProfile, type CompanyProfile, type Problems } from '../../../shared/companyProfile';
 import { AddressFields, BranchCard, Labelled, PhoneField, blankBranch, box } from './CompanyFields';
 
@@ -48,22 +48,10 @@ export const CompanyDetails: React.FC<{ companyId?: string; onSaved?: () => void
     } finally { setBusy(''); }
   };
 
-  const useForLeave = async (branchId: string, use: boolean) => {
-    setBusy(branchId); setError(''); setNotice('');
-    try {
-      const r = await companyApi.branchLeave(branchId, use);
-      const links = new Map(r.profile.branches.map((b) => [b.id, b.leaveLocationId]));
-      const apply = (p: CompanyProfile): CompanyProfile => ({ ...p, branches: p.branches.map((b) => ({ ...b, leaveLocationId: links.get(b.id) })) });
-      setData({ ...data, profile: apply(data.profile) });
-      setDraft(apply(draft));
-      setNotice(use ? 'This branch is now a leave location. Set its holidays and weekly offs under Leave & Attendance.' : 'The branch is no longer linked. The leave location and its holidays have been kept.');
-    } catch (err) { setError(message(err)); } finally { setBusy(''); }
-  };
-
   const section = 'space-y-3 rounded-2xl border border-slate-200 bg-white p-4';
   return (
     <form onSubmit={save} noValidate className="max-w-3xl space-y-3">
-      {!data.saved && <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs font-medium text-amber-800">No company details have been saved yet.{data.canEdit ? ' Fill them in and save. Invoices need the head office address.' : ''}</p>}
+      {!data.saved && <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs font-medium text-amber-800">No company details have been saved yet.{data.canEdit ? ' Fill them in and save.' : ''}</p>}
       <section className={section}>
         <h2 className="text-sm font-black text-slate-900">Contact</h2>
         <PhoneField label="Mobile number" required disabled={readOnly} value={draft.mobile} onChange={(mobile) => change({ mobile })} error={problems.mobile} />
@@ -71,25 +59,18 @@ export const CompanyDetails: React.FC<{ companyId?: string; onSaved?: () => void
       <section className={section}>
         <h2 className="text-sm font-black text-slate-900">Head office</h2>
         <AddressFields value={draft.headOffice} prefix="headOffice" disabled={readOnly} problems={problems} onChange={(headOffice) => change({ headOffice })} />
-        <Labelled label="GSTIN" error={problems.gstin} hint="Optional. Shown on your invoices.">
+        <Labelled label="GSTIN" error={problems.gstin} hint="Optional.">
           {(id) => <input id={id} className={`${box(!!problems.gstin)} uppercase`} disabled={readOnly} maxLength={15} value={draft.gstin} onChange={(e) => change({ gstin: e.target.value.toUpperCase().replace(/\s/g, '') })} />}
         </Labelled>
       </section>
       <section className={section}>
         <h2 className="text-sm font-black text-slate-900">Branches</h2>
         {draft.branches.map((b, i) => {
-          const stored = data.profile.branches.find((x) => x.id === b.id);
           return (
             <div key={b.id} onBlur={(e) => { if ((e.target as HTMLInputElement).dataset.branchName !== undefined && !readOnly && branchNameCase(b.name) !== b.name) change({ branches: draft.branches.map((x) => (x.id === b.id ? { ...x, name: branchNameCase(x.name) } : x)) }); }}>
               <BranchCard index={i} value={b} problems={problems} disabled={readOnly}
                 onChange={(next) => change({ branches: draft.branches.map((x) => (x.id === b.id ? next : x)) })}
-                onRemove={() => { change({ branches: draft.branches.filter((x) => x.id !== b.id) }); setProblems({}); }}
-                footer={data.canUseForLeave && stored && data.saved ? (
-                  <label className="flex items-start gap-2 rounded-xl border border-slate-200 bg-white p-2.5 text-xs text-slate-700">
-                    <input type="checkbox" className="mt-0.5" checked={!!b.leaveLocationId} disabled={busy === b.id || dirty} onChange={(e) => useForLeave(b.id, e.target.checked)} />
-                    <span><b className="block">Use as leave location</b>{dirty ? 'Save your changes before changing this.' : 'Lets this branch have its own holidays and weekly offs.'}</span>
-                  </label>
-                ) : undefined} />
+                onRemove={() => { change({ branches: draft.branches.filter((x) => x.id !== b.id) }); setProblems({}); }} />
             </div>
           );
         })}

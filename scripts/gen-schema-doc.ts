@@ -4,7 +4,7 @@
  *   npm run schema:doc -- --check exit with an error if the file is out of date (used by tests/schema.doc.test.ts)
  */
 import { readFileSync, writeFileSync } from 'node:fs';
-import { SCHEMAS, indexesFor, HIRING_KINDS, HRBP_KINDS } from '../api/_lib/schemas/index.ts';
+import { SCHEMAS, indexesFor } from '../api/_lib/schemas/index.ts';
 
 const OUT = 'docs/DATABASE_SCHEMA.md';
 
@@ -40,9 +40,6 @@ export function render(): string {
     if (rows.length) lines.push('| Field | Type | | Allowed values |', '| --- | --- | --- | --- |', ...rows, '');
     const idx = indexesFor(n).map(([f]) => `\`{ ${Object.entries(f).map(([k, v]) => `${k}: ${v}`).join(', ')} }\``);
     lines.push(`Indexes: ${idx.join(', ')}`, '');
-    if (def.kinds) lines.push(`Extra rules by \`kind\`: ${Object.keys(def.kinds).map((k) => `\`${k}\``).join(', ')}`, '');
-    if (n === 'hiringItems') lines.push(`Known \`kind\` values: ${HIRING_KINDS.map((k) => `\`${k}\``).join(', ')}`, '');
-    if (n === 'hrbpItems') lines.push(`Known \`kind\` values: ${HRBP_KINDS.map((k) => `\`${k}\``).join(', ')}`, '');
   }
   return lines.join('\n').replace(/\n{3,}/g, '\n\n').trimEnd() + '\n';
 }
