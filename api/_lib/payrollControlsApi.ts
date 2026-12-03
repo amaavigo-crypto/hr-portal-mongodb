@@ -28,7 +28,7 @@ import {
 import {
   STEPS, STEP_LABEL, allocationProblem, applyBankRows, buildInstructions, checkControls, defaultControls, dutyProblem, nextStep, paymentSummary,
   parseBankResponse, parseStatus, periodDates, periodOf, readControls, slugId, splitByAllocation, stageOf, stepProblem, versionAsOf,
-  type AllocRow, type Controls, type Instruction, type SalaryVersion, type Step,
+  type AllocRow, type Approval, type Controls, type Instruction, type SalaryVersion, type Step,
 } from '../../shared/payrollControls.js';
 
 // ------------------------------------------------------------------ loading and guards
@@ -180,7 +180,7 @@ async function approvalStep(who: Who, body: any, deps: Deps): Promise<Result> {
   const stale = STEPS.filter((s) => run!.approvals?.[s] && run!.approvals[s]!.hash !== hash);
   if (stale.length) throw new PayrollError(409, 'An earlier approval no longer matches this run. Approvals must be repeated.');
 
-  let funding: NonNullable<Approvals['FINANCE']>['funding'];
+  let funding: Approval['funding'];
   if (run.fundingRequired) {
     if (step === 'FINANCE') {
       const reference = str(body?.fundingReference, 500);
