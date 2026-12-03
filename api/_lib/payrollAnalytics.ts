@@ -1,5 +1,7 @@
 import { isIsoDate } from '../../shared/leaveEngine.js';
 import { PayrollDecimal, r2, sum } from '../../shared/payrollDecimal.js';
+import { nextMonthOf } from '../../shared/payrollControls.js';
+import { duesFor } from '../../shared/statutoryFiles.js';
 import { totalsOf } from '../../shared/payrollEngine.js';
 import { db } from './leaveCore.js';
 import { canViewPayrollAnalytics, fail, loadLines, needMonth, ok, runOf, type InputRow, type LineDoc, type Result, type Who } from './payrollKit.js';
@@ -106,8 +108,31 @@ export async function payrollAnalytics(who: Who, monthValue: unknown): Promise<R
     // Suppress the breakdown as a whole so a small group cannot be recovered by subtraction.
     return suppressed || rows.some((row) => row.people < minimum) ? [] : rows;
   };
+  const historyMonths = Array.from({ length: 6 }, (_, index) =>
+    new Date(Date.UTC(year, period - 1 - index, 1)).toISOString().slice(0, 7));
+  const historyRuns = await Promise.all(historyMonths.map((key) => key === month ? run : key === previous ? previousRun : runOf(who.cid, key)));
+  const trend = historyRuns.flatMap((entry) => entry?.status === 'PAID' && entry.totals.headcount >= minimum
+    ? [{ month: entry.month, headcount: entry.totals.headcount, gross: entry.totals.gross, employerCost: entry.totals.employerCost }]
+    : []);
+  const forecast = trend.length >= 3 && trend.slice(0, 3).every((entry, index) => entry.month === historyMonths[index])
+    ? { month: nextMonthOf(month), periods: trend.slice(0, 3).map((entry) => entry.month),
+        gross: r2(sum(trend.slice(0, 3).map((entry) => entry.gross)).div(3)),
+        employerCost: r2(sum(trend.slice(0, 3).map((entry) => entry.employerCost)).div(3)) }
+    : null;
+  const operational = who.canView && isPaid(run?.status) ? {
+    unpaidDays: r2(sum(current.map((line) => line.inputs.lopDays))),
+    reimbursements: r2(sum(current.map((line) => line.line.reimbursementTotal || 0))),
+    variableEarnings: r2(sum(current.flatMap((line) => line.line.adjustments.filter((entry) => entry.kind === 'EARNING').map((entry) => entry.amount)))),
+    loanRecoveries: r2(sum(current.flatMap((line) => line.line.loans.map((entry) => entry.amount)))),
+  } : null;
+  const due = operational ? duesFor(current, month).filter((entry) => entry.amount > 0) : [];
+  const remittances = operational ? (await db().collection('payrollRemittanceReviews').where('companyId', '==', who.cid).where('month', '==', month).get()).docs : [];
+  const liabilities = due.map((entry) => ({
+    ...entry,
+    confirmed: remittances.some((review) => review.get('authority') === entry.authority && review.get('runHash') === run?.contentHash),
+  }));
   return ok({
-    month, previous, status: run?.status || 'NOT_RUN', hasComparison, suppressed,
+    month, previous, status: run?.status || 'NOT_RUN', hasComparison, suppressed, trend, forecast, operational, liabilities,
     totals: summarize(suppressed ? [] : current), prior: summarize(hasComparison ? prior : []),
     departments: breakdown('department'), projects: breakdown('project'),
     projectCoverage: suppressed ? 0 : current.filter((line) => line.calculationSnapshot?.projectCostShares).length,

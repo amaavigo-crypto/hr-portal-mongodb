@@ -104,9 +104,10 @@ export async function salaryVersionsFor(cid: string) {
 export function salaryForPeriod(st: StructureDoc, versions: SalaryVersion[], input: InputRow, month: string, settings: PayrollSettings) {
   const errors: string[] = [];
   const start = month + '-01', end = month + '-' + String(input.monthDays).padStart(2,'0');
-  const first = versionAsOf(versions, start);
-  const changes = versions.filter(v => v.effectiveFrom > start && v.effectiveFrom <= end).sort((a,b) => a.effectiveFrom.localeCompare(b.effectiveFrom) || a.at.localeCompare(b.at));
-  if (!first) { errors.push('No salary version effective on the first day of the payroll period'); return { structure: st, errors }; }
+  const employmentStart = isIsoDate(input.joinDate) && input.joinDate > start && input.joinDate <= end ? input.joinDate : start;
+  const first = versionAsOf(versions, employmentStart);
+  const changes = versions.filter(v => v.effectiveFrom > employmentStart && v.effectiveFrom <= end).sort((a,b) => a.effectiveFrom.localeCompare(b.effectiveFrom) || a.at.localeCompare(b.at));
+  if (!first) { errors.push('No salary version effective on the first eligible day of payroll'); return { structure: st, errors }; }
   if (!changes.length) return { structure: { ...st, amounts: first.amounts, annualCtc: first.annualCtc }, errors };
   const dated=input.payableByDate;
   const validDated=dated && Object.keys(dated).length===input.monthDays && Object.entries(dated).every(([d,v])=>isIsoDate(d)&&d>=start&&d<=end&&Number.isFinite(v)&&v>=0&&v<=(input.payDays||input.monthDays)/input.monthDays+1e-9) && r2(Object.values(dated).reduce((a,b)=>a+b,0))===input.paidDays;

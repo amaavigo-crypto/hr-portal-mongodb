@@ -6,6 +6,7 @@ const fields: Record<string, readonly string[]> = {
   payrollSalaryVersions: ['amounts', 'annualCtc'],
   payrollRevisions: ['amounts', 'annualCtc', 'previousAmounts', 'arrears', 'arrearsTotal'],
   payrollRunLines: ['bank.account', 'employee.pan', 'employee.uan', 'employee.esicNo', 'line', 'tax', 'calculationSnapshot.salaryAmounts', 'calculationSnapshot.annualCtc', 'calculationSnapshot.taxReplay', 'calculationSnapshot.salarySegments'],
+  payrollParallelReviews: ['report', 'resolutions', 'hrReview', 'financeReview', 'reference'],
   payrollFilingRegister: ['liabilities', 'attempts'],
   payrollHistoricalCorrections: ['change', 'original', 'corrected', 'report', 'evidence', 'note', 'accountingReference', 'statutoryReference', 'recoveryReference'],
   payrollCalculationVersions: ['snapshot'],

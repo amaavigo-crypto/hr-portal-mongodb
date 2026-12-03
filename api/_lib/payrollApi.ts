@@ -34,6 +34,7 @@ import {
 } from './payrollKit.js';
 import { createPayrollQuery, listPayrollQueries, replyToPayrollQuery } from './payrollQueriesApi.js';
 import { loadPayrollProjectSources, payrollAnalytics, projectCostShares } from './payrollAnalytics.js';
+import { routePayrollParity } from './payrollParityApi.js';
 import { routePayrollFiling } from './payrollFilingRegister.js';
 import { followPayrollEvent, runPayrollWorkflow } from './payrollAutomation.js';
 import { archiveOnLock, archivePayrollVersion } from './payrollArchive.js';
@@ -218,7 +219,7 @@ function buildStructure(cid: string, uid: string, b: any, s: PayrollSettings, pr
  * Gives a new joiner a salary structure from the approved offer CTC (lakhs per year), unless they already have one.
  * Used by the automatic joining step. Never throws; the note says what happened.
  */
-export async function createStructureFromOffer(cid: string, uid: string, ctcLpa: number, by: string): Promise<{ done: boolean; note: string }> {
+export async function createStructureFromOffer(cid: string, uid: string, ctcLpa: number, by: string, source: { offerId: string; joiningDate: string }): Promise<{ done: boolean; note: string }> {
   try {
     const { settings, configured } = await loadPayrollSettings(cid);
     if (!configured) return { done: false, note: 'Payroll is not set up yet, so no salary structure was created. Add it in Payroll > Salary structures.' };
@@ -229,9 +230,29 @@ export async function createStructureFromOffer(cid: string, uid: string, ctcLpa:
     const split = splitCtc(annual, settings.ctcTemplate, settings.components);
     if (split.warnings.length) return { done: false, note: `Salary structure not created: ${split.warnings[0]} Set it up in Payroll > Salary structures.` };
     const built = buildStructure(cid, uid, { amounts: split.amounts, annualCtc: annual }, settings, undefined, by);
-    await ref.set(built);
-    await recordVersion(cid, uid, { effectiveFrom: istToday(), amounts: built.amounts, annualCtc: built.annualCtc, source: 'OFFER', by });
-    return { done: true, note: `Salary structure created from the offer (${ctcLpa} LPA). Bank and PAN details are still to be added.` };
+    if (!isIsoDate(source.joiningDate)) return { done: false, note: 'The approved offer needs a valid joining date.' };
+    const at = nowIso();
+    const sourceHash = fingerprint([cid, uid, source.offerId, source.joiningDate, annual]);
+    const version = db().collection('payrollSalaryVersions').doc(`${structureId(cid, uid)}__${sourceHash}`);
+    const receipt = db().collection('payrollWorkflowReceipts').doc(sourceHash);
+    const created = await runPayrollTransaction(async (tx) => {
+      if ((await tx.get(ref)).exists) return false;
+      if ((await tx.get(version)).exists) throw new PayrollError(409, 'A salary version already exists for this accepted offer.');
+      tx.set(ref, clean({ ...built, sourceOfferId: source.offerId }));
+      tx.set(version, {
+        companyId: cid, uid, effectiveFrom: source.joiningDate, amounts: built.amounts, annualCtc: built.annualCtc,
+        source: 'OFFER', offerId: source.offerId, by, at,
+      });
+      tx.set(receipt, {
+        companyId: cid, month: source.joiningDate.slice(0, 7), workflow: 'PAY-WF-003', eventId: sourceHash,
+        requestHash: sourceHash, status: 'COMPLETED', actorUid: 'payroll-onboarding',
+        createdAt: at, completedAt: at, result: ok({ outcome: { salaryAssigned: true } }),
+      });
+      return true;
+    });
+    return { done: true, note: created
+      ? `Salary structure created from the offer (${ctcLpa} LPA). Add bank and statutory information for independent profile verification.`
+      : 'Salary structure already existed.' };
   } catch (e: any) {
     return { done: false, note: `Salary structure not created: ${e?.message || 'unknown problem'}.` };
   }
@@ -532,11 +553,10 @@ async function calculateRun(who: Who, month: string, overridePatch?: RunDoc['ove
       if (r.lop.corrections !== 0) validationErrors.push(r.name + ': historical leave correction requires Finance review using original salary.');
       validationErrors.push(...(r.attendanceErrors||[]).map(e=>r.name+': '+e));
       const employeeVersions = versions.get(r.uid) || [];
-      salaryHasSegments = employeeVersions.some((version: { effectiveFrom: string }) =>
-        version.effectiveFrom > `${month}-01` && version.effectiveFrom <= to);
       const selected = salaryForPeriod(st, employeeVersions, r, month, ps);
       st = selected.structure;
       salarySegments = selected.segments;
+      salaryHasSegments = !!salarySegments?.length;
       validationErrors.push(...selected.errors.map(e=>r.name + ': ' + e));
     }
     const loanRecoveries = loanList
@@ -841,11 +861,33 @@ async function myPayslips(who: Who): Promise<Result> {
   return ok({ items });
 }
 
+async function mySalaryHistory(who: Who): Promise<Result> {
+  const [runs, lines, versions] = await Promise.all([
+    db().collection('payrollRuns').where('companyId', '==', who.cid).where('status', '==', 'PAID').get(),
+    db().collection('payrollRunLines').where('companyId', '==', who.cid).where('uid', '==', who.ctx.uid).get(),
+    db().collection('payrollSalaryVersions').where('companyId', '==', who.cid).where('uid', '==', who.ctx.uid).get(),
+  ]);
+  const months = new Set(lines.docs.map((line) => line.get('month')));
+  const paid = runs.docs.filter((run) => months.has(run.get('month')) && run.get('lockedAt')).map((run) => ({
+    end: monthRange(run.get('month')).to, lockedAt: run.get('lockedAt'),
+  }));
+  const records = versions.docs.flatMap((record) => {
+    const version = record.data();
+    if (!paid.some((run) => version.effectiveFrom <= run.end && version.at <= run.lockedAt)) return [];
+    return [{ effectiveFrom: version.effectiveFrom === '2000-01-01' ? '' : version.effectiveFrom,
+      recordedAt: version.at, annualCtc: version.annualCtc, source: version.source }];
+  }).sort((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom) || b.recordedAt.localeCompare(a.recordedAt));
+  return ok({ records });
+}
+
 async function payslip(who: Who, q: any): Promise<Result> {
   const month = needMonth(q.month);
   const uid = str(q.uid, 128) || who.ctx.uid;
   const own = uid === who.ctx.uid;
-  if (!own) needView(who);
+  if (!own && !who.canView) {
+    await auditPayroll(who, 'payslip-access', '403', month, uid);
+    return fail(403, 'You do not have access to payroll.');
+  }
   const [lineSnap, run, { settings }] = await Promise.all([
     db().collection('payrollRunLines').doc(lineId(who.cid, month, uid)).get(), runOf(who.cid, month), loadPayrollSettings(who.cid),
   ]);
@@ -854,6 +896,7 @@ async function payslip(who: Who, q: any): Promise<Result> {
   const l = lineSnap.data() as LineDoc;
   const ctl = await loadControls(who.cid);
   const { pfRegNo, esiRegNo, ptRegNo, lwfRegNo } = ctl.entity;
+  await auditPayroll(who, 'payslip-access', '200', month, uid);
   return ok({ month, status: run.status, paidOn: run.paidOn || '', company: run.companySnapshot || { ...settings.company, pfRegNo, esiRegNo, ptRegNo, lwfRegNo }, employee: l.employee, inputs: l.inputs, line: l.line, tax: l.tax || null });
 }
 
@@ -929,6 +972,7 @@ export async function routePayroll(r: PayrollRequestIn): Promise<Result> {
       case 'queries': if (GET) return await listPayrollQueries(who, r.query.scope === 'queue'); break;
       case 'query-create': if (POST) return await createPayrollQuery(who, body); break;
       case 'query-reply': if (POST) return await replyToPayrollQuery(who, body); break;
+      case 'my-salary-history': if (GET) return await mySalaryHistory(who); break;
       case 'my-payslips': if (GET) return await myPayslips(who); break;
       case 'payslip': if (GET) return await payslip(who, r.query); break;
       case 'settings': if (GET) return await getSettings(who); break;
@@ -966,6 +1010,8 @@ export async function routePayroll(r: PayrollRequestIn): Promise<Result> {
       case 'tax-statement': if (GET) return await taxStatement(who, r.query); break;
       case 'tds-register': if (GET) return await tdsRegister(who, r.query); break;
       default: {
+        const parity = await routePayrollParity(r.action, r.method, who, body, r.query);
+        if (parity) return parity;
         const filing = await routePayrollFiling(r.action, r.method, who, body, r.query);
         if (filing) return filing;
         const documents = await routePayrollDocuments(r.action, r.method, who, body);

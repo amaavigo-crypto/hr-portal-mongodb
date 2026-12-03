@@ -425,4 +425,18 @@ assert.equal(receiptList.filter((entry: any) => entry.eventId === event.eventId)
 assert.equal(receiptList.filter((entry: any) => entry.eventId === `calendar-${istToday()}`).length, 1);
 assert.equal(receiptList.find((entry: any) => entry.eventId === `calendar-${istToday()}`).outcome.stage, 'PAID');
 
+const ownHistory = await ok(EMP, 'GET', 'my-salary-history', {}, { uid: 'u_other' });
+assert.ok(ownHistory.records.length > 0);
+assert.ok(ownHistory.records.every((entry: any) => !('uid' in entry) && !('note' in entry)));
+assert.ok(fdb.all('payrollGovernance').some((entry: any) => entry.action === 'payslip-access' && entry.actorUid === 'u_emp' && entry.outcome === '200'));
+assert.ok(fdb.all('payrollGovernance').some((entry: any) => entry.action === 'payslip-access' && entry.actorUid === 'u_emp' && entry.outcome === '403'));
+
+const olderPeriod = addDays(`${MONTH}-01`, -1).slice(0, 7);
+fdb.seed('payrollRuns', `${CID}__${olderPeriod}`, { ...paid.run, month: olderPeriod, totals: { ...paid.run.totals, gross: 100000 } });
+const forecastReport = await ok(PV, 'GET', 'analytics', {}, { month: NEXT });
+assert.equal(forecastReport.forecast.periods.length, 3);
+assert.equal(forecastReport.forecast.gross, r2((forecastReport.totals.gross + paid.run.totals.gross + 100000) / 3));
+assert.ok(forecastReport.operational);
+assert.equal((await ok(analyst, 'GET', 'analytics', {}, { month: NEXT })).operational, null);
+
 console.log('payroll api tests passed');

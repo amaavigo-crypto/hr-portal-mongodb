@@ -25,6 +25,8 @@ export const payrollService = {
   replyToQuery: (body: { id: string; message: string; fromPayroll: boolean; resolve: boolean }) => post<{ item: PayrollQuery }>('query-reply', body),
   payrollDocuments: () => get('payroll-documents'),
   createPayrollDocuments: (effective: string, reviewDue: string) => post('payroll-documents', { effective, reviewDue }),
+  parallelPayroll: (month: string) => get('parallel-payroll', { month }),
+  reviewParallelPayroll: (body: unknown) => post('parallel-payroll', body),
   payrollAutomation: (month: string) => get('automation', { month }),
   runPayrollAutomation: (month: string, workflow: string, eventId: string, input: unknown = {}) =>
     post('automation', { month, workflow, eventId, input }),
@@ -35,6 +37,7 @@ export const payrollService = {
   scheduleHistoricalPayroll: (body: unknown) => post('historical-post', body),
   unscheduleHistoricalPayroll: (body: unknown) => post('historical-unschedule', body),
   reviewHistoricalPayroll: (body: unknown) => post('historical-review', body),
+  mySalaryHistory: () => get<{ records: { effectiveFrom: string; recordedAt: string; annualCtc: number; source: string }[] }>('my-salary-history'),
   myPayslips: () => get('my-payslips'),
   payslip: (month: string, uid?: string) => get('payslip', { month, uid }),
   settings: () => get('settings'),

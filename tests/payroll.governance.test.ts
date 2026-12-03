@@ -21,6 +21,10 @@ const partial=salaryForPeriod(st,versions,{...row,paidDays:28.5,payableByDate:da
 assert.equal(partial.errors.length,0);
 assert.equal(Math.round(partial.structure.amounts[id]*28.5/30*100)/100,35750);
 assert.ok(salaryForPeriod(st,versions,{...row,paidDays:29,payableByDate:dated},'2026-06',settings).errors.length);
+const joining = { ...row, joinDate: '2026-06-16', paidDays: 15 };
+const joinSalary = salaryForPeriod(st, [v('2026-06-16', 45000)], joining, '2026-06', settings);
+assert.equal(joinSalary.errors.length, 0);
+assert.equal(joinSalary.structure.amounts[id], 45000);
 assert.ok(salaryForPeriod(st,[],row,'2026-06',settings).errors.length);
 assert.deepEqual(partial.segments?.map((segment) => segment.effectiveFrom), ['2026-06-01', '2026-06-16']);
 const modified = { ...dated, '2026-06-21': 1 };

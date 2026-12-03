@@ -4,6 +4,7 @@ import { FakeFirestore } from './fakeFirestore.ts';
 import { routeLeave } from '../api/_lib/leaveApi.ts';
 import { routePayroll } from '../api/_lib/payrollApi.ts';
 import { addDays, istToday } from '../shared/leaveEngine.ts';
+import { PARITY_FIELDS, payrollParityRow } from '../shared/payrollParity.ts';
 import { r2 } from '../shared/payrollEngine.ts';
 
 const fdb = new FakeFirestore();
@@ -268,5 +269,18 @@ assert.equal(closedPeriod.closureEvidence.length, 6);
 assert.equal((await call(FIN, 'POST', 'governance-exception', { ...resolveException, status: 'OPEN' })).status, 409);
 assert.equal((await call(PM, 'POST', 'governance-task', { ...evidence, code: 'BANK' })).status, 409);
 assert.equal((await call(PM, 'POST', 'save-challan', { month: M1, authority: 'PF', amount: 10 })).status, 409);
+
+const baseline = ['employeeId', ...PARITY_FIELDS].join(',') + '\n' + lines.map((entry: any) => {
+  const row = payrollParityRow(entry.employee.empId, entry.line);
+  if (entry.uid === 'u_emp') row.amounts.gross += 1;
+  return [row.employeeId, ...PARITY_FIELDS.map((field) => row.amounts[field])].join(',');
+}).join('\n');
+const comparison = await ok(PM, 'POST', 'parallel-payroll', { month: M1, operation: 'compare', csv: baseline, reference: 'Approved calculation register' });
+const verification = { month: M1, hash: comparison.hash, note: 'Verified baseline and differences' };
+assert.equal((await call(FIN, 'POST', 'parallel-payroll', { ...verification, operation: 'sign-off' })).status, 409);
+assert.equal((await call(H2, 'POST', 'parallel-payroll', { ...verification, operation: 'review-hr', explanations: {} })).status, 400);
+await ok(H2, 'POST', 'parallel-payroll', { ...verification, operation: 'review-hr', explanations: { U_EMP: 'Approved rounding adjustment' } });
+await ok(FIN, 'POST', 'parallel-payroll', { ...verification, operation: 'sign-off' });
+assert.deepEqual((await ok(PV, 'GET', 'parallel-payroll', {}, { month: M1 })).signedPeriods, [M1]);
 
 console.log('payroll controls api tests passed');
