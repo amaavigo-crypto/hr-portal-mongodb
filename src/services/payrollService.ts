@@ -29,6 +29,7 @@ export const payrollService = {
   importStructures: (rows: unknown[]) => post('import-structures', { rows }),
   inputs: (month: string) => get('inputs', { month }),
   adjustments: (month: string) => get('adjustments', { month }),
+  decideAdjustment: (b:unknown) => post('decide-adjustment',b),
   saveAdjustment: (b: unknown) => post('save-adjustment', b),
   deleteAdjustment: (id: string) => post('delete-adjustment', { id }),
   loans: () => get('loans'),
@@ -57,6 +58,7 @@ export const payrollService = {
   deleteChallan: (id: string) => post('delete-challan', { id }),
   // salary revisions
   revisions: (uid?: string) => get('revisions', { uid }),
+  decideRevision: (b:unknown) => post('decide-revision',b),
   saveRevision: (b: unknown) => post('save-revision', b),
   cancelRevision: (id: string) => post('cancel-revision', { id }),
   applyRevisions: (month: string, dryRun: boolean) => post('apply-revisions', { month, dryRun }),

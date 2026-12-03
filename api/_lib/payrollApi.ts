@@ -33,7 +33,7 @@ import {
 } from './payrollKit.js';
 import { routeAccounting } from './accountingApi.js';
 import { approveProblem, guardFrozen, loadControls, noteChange, paymentBlocksPaid, recordVersion, releaseProblem, routeControls, runHash } from './payrollControlsApi.js';
-import { acquirePayrollWrite, applicablePolicy, auditPayroll, fingerprint, readiness, requireControlledApproval, routeGovernance, salaryForPeriod, salaryVersionsFor, strictPayroll } from './payrollGovernance.js';
+import { acquirePayrollWrite, applicablePolicy, auditPayroll, canReviewPayroll, fingerprint, readiness, requireControlledApproval, routeGovernance, salaryForPeriod, salaryVersionsFor, strictPayroll } from './payrollGovernance.js';
 import { routeStatutory } from './statutoryApi.js';
 import { payrollChecks } from './flagsApi.js';
 import { dueRevisionCount, isLineManager, loadApprovedClaims, routeExtras, settledMap } from './payrollExtras.js';
@@ -365,7 +365,7 @@ async function adjustments(who: Who, q: any): Promise<Result> {
   const snap = await db().collection('payrollAdjustments').where('companyId', '==', who.cid).where('month', '==', month).get();
   const people = await loadPeople(who.cid);
   const items = snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })).map((a) => ({ ...a, name: people.find((p) => p.uid === a.uid)?.name || '' }));
-  return ok({ month, items: items.sort((a, b) => String(a.name).localeCompare(String(b.name))) });
+  return ok({ month, items: items.sort((a, b) => String(a.name).localeCompare(String(b.name))), canReview: await canReviewPayroll(who) });
 }
 
 async function saveAdjustment(who: Who, body: any): Promise<Result> {
@@ -379,13 +379,30 @@ async function saveAdjustment(who: Who, body: any): Promise<Result> {
   if (amount <= 0) return fail(400, 'Enter an amount above zero.');
   await needOpenMonth(who.cid, month);
   await guardFrozen(who.cid, month);
+  const strict=await strictPayroll(who.cid);
+  const evidence=str(body?.note,300);
+  if(strict && !evidence) return fail(400,'Enter an authorization reference for this earning or deduction.');
   const id = db().collection('payrollAdjustments').doc().id;
   await db().collection('payrollAdjustments').doc(id).set({
+    approvalStatus: strict?'PENDING':'APPROVED', proposedByUid:who.ctx.uid,
     companyId: who.cid, uid: person.uid, month, kind: body?.kind === 'DEDUCTION' ? 'DEDUCTION' : 'EARNING', label, amount,
     note: str(body?.note, 300), by: await actorName(who), createdAt: nowIso(),
   });
   await noteChange(who, month, 'An adjustment was added');
   return ok({ id });
+}
+
+async function decideAdjustment(who:Who,body:any):Promise<Result>{
+  needView(who);
+  if(!await canReviewPayroll(who))return fail(403,'Finance or signatory approval is required.');
+  const ref=db().collection('payrollAdjustments').doc(str(body?.id,128)),snap=await ref.get();
+  if(!snap.exists||snap.get('companyId')!==who.cid)return fail(404,'Adjustment not found.');
+  if(snap.get('approvalStatus')!=='PENDING'||snap.get('proposedByUid')===who.ctx.uid||snap.get('uid')===who.ctx.uid)return fail(409,'Independent review is required.');
+  const month=needMonth(snap.get('month')),note=str(body?.note,300);
+  if(!note||!['APPROVE','REJECT'].includes(body?.decision))return fail(400,'Decision and evidence required.');
+  await needOpenMonth(who.cid,month);await guardFrozen(who.cid,month);
+  await ref.update({approvalStatus:body.decision==='APPROVE'?'APPROVED':'REJECTED',reviewedByUid:who.ctx.uid,reviewNote:note,reviewedAt:nowIso()});
+  await noteChange(who,month,'An adjustment was reviewed');return ok({});
 }
 
 async function deleteAdjustment(who: Who, body: any): Promise<Result> {
@@ -467,7 +484,9 @@ async function calculateRun(who: Who, month: string): Promise<{ run: RunDoc; lin
   ]);
   const reserved = await db().collection('payrollRuns').where('companyId','==',who.cid).where('status','==','LOCKED').get();
   if (reserved.docs.some(d=>d.get('month')!==month && d.get('deferredRecoveries')===true)) throw new PayrollError(409, 'Reconcile the existing locked payroll before calculating another period; its claims and loan recoveries are reserved.');
-  const adj = adjSnap.docs.map((d) => d.data() as any);
+  const rawAdj = adjSnap.docs.map((d) => d.data() as any);
+  if(strict && rawAdj.some(a=>a.approvalStatus!=='REJECTED' && (a.approvalStatus!=='APPROVED'||!a.reviewedByUid))) validationErrors.push('Review all proposed earnings and deductions before approving payroll.');
+  const adj=rawAdj.filter(a=>a.approvalStatus!=='REJECTED' && (!strict || (a.approvalStatus==='APPROVED'&&a.reviewedByUid)));
   const lines: LineDoc[] = [];
   const skipped: RunDoc['skipped'] = [];
   const warnings: string[] = [...notes];
@@ -829,6 +848,7 @@ export async function routePayroll(r: PayrollRequestIn): Promise<Result> {
       case 'inputs': if (GET) return await inputs(who, r.query); break;
       case 'adjustments': if (GET) return await adjustments(who, r.query); break;
       case 'save-adjustment': if (POST) return await saveAdjustment(who, body); break;
+      case 'decide-adjustment': if (POST) return await decideAdjustment(who,body); break;
       case 'delete-adjustment': if (POST) return await deleteAdjustment(who, body); break;
       case 'loans': if (GET) return await loans(who); break;
       case 'save-loan': if (POST) return await saveLoan(who, body); break;

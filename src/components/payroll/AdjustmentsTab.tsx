@@ -7,6 +7,7 @@ export const AdjustmentsTab: React.FC<{ canManage: boolean }> = ({ canManage }) 
   const [month, setMonth] = useState(previousMonth());
   const [people, setPeople] = useState<any[]>([]);
   const [items, setItems] = useState<any[]>([]);
+  const [canReview,setCanReview]=useState(false);
   const [loans, setLoans] = useState<any[]>([]);
   const [adj, setAdj] = useState({ uid: '', kind: 'EARNING', label: '', amount: '', note: '' });
   const [loan, setLoan] = useState({ uid: '', label: '', principal: '', installment: '', note: '' });
@@ -14,7 +15,7 @@ export const AdjustmentsTab: React.FC<{ canManage: boolean }> = ({ canManage }) 
 
   const load = useCallback(async () => {
     const [p, a, l] = await Promise.all([payrollService.structures(), payrollService.adjustments(month), payrollService.loans()]);
-    setPeople(p.rows); setItems(a.items); setLoans(l.items);
+    setPeople(p.rows); setItems(a.items); setCanReview(!!a.canReview); setLoans(l.items);
   }, [month]);
   useEffect(() => { load().catch(() => undefined); }, [load]);
 
@@ -49,8 +50,8 @@ export const AdjustmentsTab: React.FC<{ canManage: boolean }> = ({ canManage }) 
             {items.map((a) => (
               <tr key={a.id} className="border-t border-slate-100">
                 <td className="p-1.5 font-semibold text-slate-800">{a.name}</td><td className="p-1.5">{a.label}{a.note ? <span className="text-slate-400"> · {a.note}</span> : null}</td>
-                <td className="p-1.5">{a.kind === 'EARNING' ? 'Earning' : 'Deduction'}</td><td className="p-1.5 text-right tabular-nums">{inr(a.amount)}</td><td className="p-1.5 text-slate-400">{a.by}</td>
-                <td className="p-1.5 text-right">{canManage && <button className={btnDanger} disabled={busy} onClick={() => run(async () => { await payrollService.deleteAdjustment(a.id); await load(); })}>Delete</button>}</td>
+                <td className="p-1.5">{a.kind === 'EARNING' ? 'Earning' : 'Deduction'}</td><td className="p-1.5 text-right tabular-nums">{inr(a.amount)}</td><td className="p-1.5 text-slate-400">{a.by}<div>{a.approvalStatus||'Legacy'}</div></td>
+                <td className="p-1.5 text-right">{canReview && a.approvalStatus==='PENDING' && ['APPROVE','REJECT'].map(decision=><button key={decision} className={btnGhost} disabled={busy} onClick={()=>{const note=window.prompt('Review evidence / reason');if(note?.trim())run(async()=>{await payrollService.decideAdjustment({id:a.id,decision,note});await load();},'Decision recorded.');}}>{decision==='APPROVE'?'Approve':'Reject'}</button>)}{canManage && <button className={btnDanger} disabled={busy} onClick={() => run(async () => { await payrollService.deleteAdjustment(a.id); await load(); })}>Delete</button>}</td>
               </tr>
             ))}
             {items.length === 0 && <tr><td colSpan={6} className="p-3 text-slate-400">Nothing added for {monthLabel(month)}.</td></tr>}
@@ -59,7 +60,7 @@ export const AdjustmentsTab: React.FC<{ canManage: boolean }> = ({ canManage }) 
       </Card>
 
       <Card title="Loans and advances">
-        <p className="text-[11px] text-slate-400 mb-3">Each month's payroll takes one instalment until the balance is zero. The balance only reduces when that month's payroll is locked.</p>
+        <p className="text-[11px] text-slate-400 mb-3">Each month's payroll takes one instalment until the balance is zero. The balance only reduces after payment reconciliation.</p>
         {canManage && (
           <div className="grid md:grid-cols-6 gap-2 items-end mb-3">
             <Field label="Person">{personSelect(loan.uid, (v) => setLoan({ ...loan, uid: v }))}</Field>

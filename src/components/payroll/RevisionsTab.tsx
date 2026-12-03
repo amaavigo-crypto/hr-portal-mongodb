@@ -3,6 +3,7 @@ import { inr, monthLabel, payrollService, shiftMonth } from '../../services/payr
 import { Card, Field, Notice, btnDanger, btnGhost, btnPrimary, input, niceDate, thisMonth, useRunner } from '../leave/ui';
 
 const STATUS: Record<string, string> = {
+  PENDING_REVIEW:'bg-amber-50 text-amber-700', REJECTED:'bg-rose-50 text-rose-700',
   SCHEDULED: 'bg-amber-50 text-amber-700 border-amber-200',
   APPLIED: 'bg-emerald-50 text-emerald-700 border-emerald-200',
   CANCELLED: 'bg-slate-100 text-slate-500 border-slate-200',
@@ -13,6 +14,8 @@ export const RevisionsTab: React.FC<{ canManage: boolean }> = ({ canManage }) =>
   const [people, setPeople] = useState<any[]>([]);
   const [settings, setSettings] = useState<any | null>(null);
   const [items, setItems] = useState<any[]>([]);
+  const [strict,setStrict]=useState(false);
+  const [canReview,setCanReview]=useState(false);
   const [uid, setUid] = useState('');
   const [current, setCurrent] = useState<any | null>(null);
   const [effective, setEffective] = useState(shiftMonth(thisMonth(), 0));
@@ -25,7 +28,7 @@ export const RevisionsTab: React.FC<{ canManage: boolean }> = ({ canManage }) =>
 
   const load = useCallback(async () => {
     const [p, s, r] = await Promise.all([payrollService.structures(), payrollService.settings(), payrollService.revisions()]);
-    setPeople(p.rows.filter((x: any) => x.hasStructure)); setSettings(s.settings); setItems(r.items);
+    setPeople(p.rows.filter((x: any) => x.hasStructure)); setSettings(s.settings); setItems(r.items); setStrict(!!r.strict); setCanReview(!!r.canReview);
   }, []);
   useEffect(() => { load().catch(() => undefined); }, [load]);
 
@@ -53,10 +56,10 @@ export const RevisionsTab: React.FC<{ canManage: boolean }> = ({ canManage }) =>
 
       {canManage && (
         <Card title="New salary revision">
-          <p className="text-[11px] text-slate-400 mb-3">A revision takes effect from the first day of a month. Nothing changes until you apply it; then the salary updates and the difference for months that were already locked or paid becomes one arrears item in the month you choose.</p>
+          <p className="text-[11px] text-slate-400 mb-3">Controlled payroll requires independent approval before applying a revision. Historical changes require original-rule review; legacy payroll supports first-of-month revisions.</p>
           <div className="grid md:grid-cols-4 gap-3 items-end">
             <Field label="Person"><select className={input} value={uid} onChange={(e) => choose(e.target.value)}><option value="">Choose a person</option>{people.map((p) => <option key={p.uid} value={p.uid}>{p.name}</option>)}</select></Field>
-            <Field label="Effective from (first of the month)"><input type="month" className={input} value={effective} onChange={(e) => e.target.value && setEffective(e.target.value)} /></Field>
+            <Field label="Effective from"><input type={strict?"date":"month"} className={input} value={effective} onChange={(e) => e.target.value && setEffective(e.target.value)} /></Field>
             <Field label="Annual CTC (to split with the template)"><input type="number" className={input} value={ctc} onChange={(e) => setCtc(e.target.value)} /></Field>
             <button className={btnGhost} disabled={busy || !ctc || !uid} onClick={() => run(async () => {
               const r = await payrollService.splitCtc(Number(ctc));
@@ -80,7 +83,7 @@ export const RevisionsTab: React.FC<{ canManage: boolean }> = ({ canManage }) =>
               <div className="mt-3 flex flex-wrap items-end gap-2">
                 <Field label="Note"><input className={`${input} w-80`} placeholder="Annual appraisal, promotion…" value={why} onChange={(e) => setWhy(e.target.value)} /></Field>
                 <button className={btnPrimary} disabled={busy} onClick={() => run(async () => {
-                  await payrollService.saveRevision({ uid, effectiveFrom: `${effective}-01`, amounts, annualCtc: ctc ? Number(ctc) : undefined, note: why });
+                  await payrollService.saveRevision({ uid, effectiveFrom: effective.length===7 ? `${effective}-01` : effective, amounts, annualCtc: ctc ? Number(ctc) : undefined, note: why });
                   setUid(''); setCurrent(null); setAmounts({}); setWhy(''); await load();
                 }, 'Revision scheduled. Apply it below when its month is the one you are running.')}>Schedule revision</button>
               </div>
@@ -131,10 +134,10 @@ export const RevisionsTab: React.FC<{ canManage: boolean }> = ({ canManage }) =>
                   <td className="p-1.5 font-semibold text-slate-800">{r.name}</td>
                   <td className="p-1.5">{niceDate(r.effectiveFrom)}</td>
                   <td className="p-1.5 text-right tabular-nums">{r.status === 'APPLIED' ? inr(r.newGross) : `${inr(r.currentGross)} → ${inr(r.newGross)}`}</td>
-                  <td className="p-1.5"><span className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-full border ${STATUS[r.status]}`}>{r.status === 'SCHEDULED' ? 'Scheduled' : r.status === 'APPLIED' ? `Applied in ${monthLabel(r.appliedMonth)}` : 'Cancelled'}</span></td>
+                  <td className="p-1.5"><span className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-full border ${STATUS[r.status]}`}>{r.status === 'SCHEDULED' ? 'Scheduled' : r.status === 'APPLIED' ? `Applied in ${monthLabel(r.appliedMonth)}` : r.status.replaceAll('_',' ')}</span></td>
                   <td className="p-1.5 text-right tabular-nums">{r.status === 'APPLIED' ? inr(r.arrearsTotal || 0) : '-'}</td>
                   <td className="p-1.5 text-slate-500">{r.note || '-'}</td>
-                  <td className="p-1.5 text-right">{canManage && r.status === 'SCHEDULED' && <button className={btnDanger} disabled={busy} onClick={() => run(async () => { await payrollService.cancelRevision(r.id); await load(); }, 'Cancelled.')}>Cancel</button>}</td>
+                  <td className="p-1.5 text-right">{canReview && r.status==='PENDING_REVIEW' && ['APPROVE','REJECT'].map(decision=><button key={decision} className={btnGhost} disabled={busy} onClick={()=>{const note=window.prompt('Review evidence / reason');if(note?.trim())run(async()=>{await payrollService.decideRevision({id:r.id,decision,note});await load();},'Decision recorded.');}}>{decision==='APPROVE'?'Approve':'Reject'}</button>)}{canManage && ['SCHEDULED','PENDING_REVIEW'].includes(r.status) && <button className={btnDanger} disabled={busy} onClick={() => run(async () => { await payrollService.cancelRevision(r.id); await load(); }, 'Cancelled.')}>Cancel</button>}</td>
                 </tr>
               ))}
               {items.length === 0 && <tr><td colSpan={7} className="p-3 text-slate-400">No revisions yet.</td></tr>}

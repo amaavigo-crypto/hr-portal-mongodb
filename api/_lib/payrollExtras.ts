@@ -34,7 +34,8 @@ import { createHash } from 'node:crypto';
 import { claimFlags, suggestCategory, type Flag, type ScanInfo } from '../../shared/claimScan.js';
 import { scanBill } from './claimQuickApi.js';
 import { declarationFor, loadDeclaration, monthlyTds, paidLinesInFy, sumPaid } from './payrollTax.js';
-import { recordVersion } from './payrollControlsApi.js';
+import { recordVersion, guardFrozen } from './payrollControlsApi.js';
+import { strictPayroll, canReviewPayroll } from './payrollGovernance.js';
 
 const isDate = (v: unknown): v is string => typeof v === 'string' && isIsoDate(v);
 
@@ -58,7 +59,11 @@ interface RevisionDoc {
   amounts: Record<string, number>;
   annualCtc: number;
   note: string;
-  status: 'SCHEDULED' | 'APPLIED' | 'CANCELLED';
+  status: 'SCHEDULED' | 'APPLIED' | 'CANCELLED' | 'PENDING_REVIEW' | 'REJECTED';
+  proposedByUid?: string;
+  reviewedByUid?: string;
+  reviewNote?: string;
+  reviewedAt?: string;
   createdBy: string;
   createdAt: string;
   appliedAt?: string;
@@ -78,7 +83,7 @@ async function loadRevisions(cid: string): Promise<(RevisionDoc & { id: string }
 
 export async function dueRevisionCount(cid: string, month: string): Promise<number> {
   const all = await loadRevisions(cid);
-  return all.filter((r) => r.status === 'SCHEDULED' && r.effectiveFrom.slice(0, 7) <= month).length;
+  return all.filter((r) => ['SCHEDULED','PENDING_REVIEW'].includes(r.status) && r.effectiveFrom.slice(0, 7) <= month).length;
 }
 
 async function revisionsList(who: Who, q: any): Promise<Result> {
@@ -90,7 +95,7 @@ async function revisionsList(who: Who, q: any): Promise<Result> {
     currentGross: structures.get(r.uid) ? grossOf(structures.get(r.uid)!, settings) : 0,
     newGross: grossOf({ amounts: r.amounts }, settings),
   })).sort((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom) || a.name.localeCompare(b.name));
-  return ok({ items });
+  return ok({ items, strict: await strictPayroll(who.cid), canReview: await canReviewPayroll(who) });
 }
 
 async function saveRevision(who: Who, body: any): Promise<Result> {
@@ -103,7 +108,9 @@ async function saveRevision(who: Who, body: any): Promise<Result> {
   const structure = (await loadStructures(who.cid)).get(uid);
   if (!structure) throw new PayrollError(409, `${person.name} has no salary yet. Set the salary first; revisions change an existing salary.`);
   const effectiveFrom = str(body?.effectiveFrom, 10);
-  if (!isDate(effectiveFrom) || effectiveFrom.slice(8, 10) !== '01') throw new PayrollError(400, 'A revision must take effect from the first day of a month.');
+  const strict = await strictPayroll(who.cid);
+  if (!isDate(effectiveFrom) || (!strict && effectiveFrom.slice(8, 10) !== '01')) throw new PayrollError(400, 'Choose a valid effective date. Legacy payroll requires the first of a month.');
+  if (strict && !str(body?.note,300)) return fail(400,'Enter the authorization or appraisal reference.');
   let amounts = cleanAmounts(body?.amounts, settings);
   let annualCtc = body?.annualCtc !== undefined && body.annualCtc !== '' ? money(body.annualCtc, 'Annual CTC') : 0;
   if (Object.keys(amounts).length === 0) {
@@ -120,15 +127,27 @@ async function saveRevision(who: Who, body: any): Promise<Result> {
   if (id) {
     const snap = await db().collection('payrollRevisions').doc(id).get();
     if (!snap.exists || snap.get('companyId') !== who.cid) return fail(404, 'Revision not found.');
-    if (snap.get('status') !== 'SCHEDULED') throw new PayrollError(409, 'Only a scheduled revision can be edited.');
+    if (!['SCHEDULED','PENDING_REVIEW'].includes(snap.get('status'))) throw new PayrollError(409, 'Only an unapplied revision can be edited.');
   }
   const ref = db().collection('payrollRevisions').doc(id || db().collection('payrollRevisions').doc().id);
   const doc: RevisionDoc = {
-    companyId: who.cid, uid, effectiveFrom, amounts, annualCtc, note: str(body?.note, 300), status: 'SCHEDULED',
+    companyId: who.cid, uid, effectiveFrom, amounts, annualCtc, note: str(body?.note, 300), status: strict ? 'PENDING_REVIEW' : 'SCHEDULED', proposedByUid: who.ctx.uid,
     createdBy: await actorName(who), createdAt: nowIso(),
   };
   await ref.set(doc);
   return ok({ id: ref.id });
+}
+
+async function decideRevision(who: Who, body: any): Promise<Result> {
+  needView(who);
+  if (!await canReviewPayroll(who)) return fail(403,'Finance or signatory approval is required.');
+  const ref=db().collection('payrollRevisions').doc(str(body?.id,128)), snap=await ref.get();
+  if (!snap.exists||snap.get('companyId')!==who.cid) return fail(404,'Revision not found.');
+  if (snap.get('status')!=='PENDING_REVIEW' || snap.get('proposedByUid')===who.ctx.uid || snap.get('uid')===who.ctx.uid) return fail(409,'Independent review is required.');
+  const note=str(body?.note,300);
+  if (!note||!['APPROVE','REJECT'].includes(body?.decision)) return fail(400,'Enter a decision and evidence reference.');
+  await ref.update({status:body.decision==='APPROVE'?'SCHEDULED':'REJECTED',reviewedByUid:who.ctx.uid,reviewNote:note,reviewedAt:nowIso()});
+  return ok({});
 }
 
 async function cancelRevision(who: Who, body: any): Promise<Result> {
@@ -136,7 +155,7 @@ async function cancelRevision(who: Who, body: any): Promise<Result> {
   const ref = db().collection('payrollRevisions').doc(str(body?.id, 128));
   const snap = await ref.get();
   if (!snap.exists || snap.get('companyId') !== who.cid) return fail(404, 'Revision not found.');
-  if (snap.get('status') !== 'SCHEDULED') throw new PayrollError(409, 'Only a scheduled revision can be cancelled.');
+  if (!['SCHEDULED','PENDING_REVIEW'].includes(snap.get('status'))) throw new PayrollError(409, 'Only an unapplied revision can be cancelled.');
   await ref.update({ status: 'CANCELLED' });
   return ok({});
 }
@@ -150,12 +169,16 @@ async function applyRevisions(who: Who, body: any): Promise<Result> {
   const month = needMonth(body?.month);
   const dryRun = body?.dryRun === true;
   await needOpenMonth(who.cid, month);
+  await guardFrozen(who.cid,month);
+  const strict=await strictPayroll(who.cid);
   const [{ settings }, all, structures, people, by] = await Promise.all([
     loadPayrollSettings(who.cid), loadRevisions(who.cid), loadStructures(who.cid), loadPeople(who.cid), actorName(who),
   ]);
   const due = all.filter((r) => r.status === 'SCHEDULED' && r.effectiveFrom.slice(0, 7) <= month)
     .sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom) || a.createdAt.localeCompare(b.createdAt));
   if (due.length === 0) return ok({ month, items: [], applied: false });
+  if(strict && due.some(r=>!r.reviewedByUid)) return fail(409,'Re-submit legacy scheduled revisions for independent review before applying.');
+  if(strict && due.some(r=>r.effectiveFrom.slice(0,7)<month)) return fail(409,'Historical revisions need a Finance-reviewed original-rule arrears calculation before application.');
 
   const earliest = due[0].effectiveFrom.slice(0, 7);
   const paidByMonth = new Map<string, Map<string, PayrollLine>>();
@@ -856,6 +879,7 @@ export async function routeExtras(action: string, method: string, who: Who, body
   switch (action) {
     case 'revisions': return GET ? revisionsList(who, q) : wrong;
     case 'save-revision': return POST ? saveRevision(who, body) : wrong;
+    case 'decide-revision': return POST ? decideRevision(who, body) : wrong;
     case 'cancel-revision': return POST ? cancelRevision(who, body) : wrong;
     case 'apply-revisions': return POST ? applyRevisions(who, body) : wrong;
     case 'my-claims': return GET ? myClaims(who) : wrong;

@@ -34,3 +34,8 @@ Working branch only. Not a certified payroll system. Main and production unchang
 - New locks defer claims and loan recoveries until reconciliation, with atomic updates and legacy-lock compatibility. Unreconciled deferred runs block calculation of a second period.
 - Controlled reconciliation requires exact bank amount and unique reference per batch; manual entry now includes evidence and actual amount. CSV imports accept an Amount column.
 - Previous CI: typecheck passed, 98 test files passed, 1 dashboard test failed. Latest commit still requires full CI validation. Remaining gaps listed above still apply except deferred recovery finalization and the added amount checks.
+
+## Independent input review follow-up
+- Controlled salary revisions and one-off earnings/deductions require a separate Finance/signatory reviewer and evidence; pending inputs block payroll approval. Mid-month revision dates can be entered in controlled mode. Historical revisions remain blocked pending an original-rule arrears implementation; ambiguous dated attendance remains blocked. Legacy behavior remains for tenants without an approved policy.
+- Fixed dashboard fixture ordering regression and corrected loan status copy.
+- Latest CI must be checked; full specification remains incomplete.
