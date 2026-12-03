@@ -43,7 +43,7 @@ import {
   resolveDocumentBytes,
   generateCorporateDocxBlob,
 } from '../utils/documentStamper';
-import { renderAsync } from 'docx-preview';
+import { renderDocx } from '../utils/docxPreview';
 import { resolvePlayableMediaUrl } from '../services/mediaStorage';
 import { InlineRevisionComment, User } from '../types';
 
@@ -760,7 +760,7 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({
       const container = docxContainerRef.current;
       container.innerHTML = '';
       setLoadingDocx(true);
-      renderAsync(stampedDocxBlob, container, undefined, {
+      renderDocx(stampedDocxBlob, container, {
         inWrapper: true,
         ignoreWidth: false,
         ignoreHeight: false,
