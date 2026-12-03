@@ -620,7 +620,8 @@ async function computeSettlement(cid: string, person: Person, structure: SalaryS
   if (!joinDate) warnings.push('No joining date is recorded, so gratuity cannot be worked out. Set it in Leave & attendance.');
   if (lwd > addDays(istToday(), 120)) throw new PayrollError(400, 'The last working day is too far in the future.');
 
-  const { rows } = await loadInputs(cid, lwdMonth, settings, {}, [uid]);
+  const controlled=await strictPayroll(cid);
+  const { rows } = await loadInputs(cid, lwdMonth, settings, {}, [uid], controlled, {[uid]:lwd});
   const row = rows.find((r) => r.uid === uid);
   if (!row) throw new PayrollError(404, 'Could not find this person in the payroll inputs.');
 
@@ -635,7 +636,8 @@ async function computeSettlement(cid: string, person: Person, structure: SalaryS
   const d = parseInt(lwd.slice(8, 10), 10);
   const postExit = row.payDays === 30 ? Math.max(0, 30 - Math.min(30, d)) : Math.max(0, row.monthDays - d);
   const lop = r2(row.lopDays + postExit);
-  const paidDays = alreadyPaid ? 0 : paidDaysFor(row.payDays, lop, row.preJoinDays);
+  if(controlled&&!alreadyPaid&&(row.attendanceErrors?.length||row.incompleteDays))throw new PayrollError(409,'Resolve final-period attendance: '+(row.attendanceErrors||[]).join('; '));
+  const paidDays = alreadyPaid ? 0 : controlled ? row.paidDays : paidDaysFor(row.payDays, lop, row.preJoinDays);
   const encash = input.encashDays ?? (alreadyPaid ? 0 : row.encashDays);
   const encashLedgerExtra = Math.max(0, r2(encash - (alreadyPaid ? 0 : row.encashDays)));
 

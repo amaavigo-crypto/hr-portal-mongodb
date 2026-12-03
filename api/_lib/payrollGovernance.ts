@@ -64,7 +64,7 @@ function profileHash(st: StructureDoc, joinDate: string) {
 export async function readiness(cid: string) {
   const [people, profiles, structures, checks] = await Promise.all([loadPeople(cid), loadProfiles(cid), loadStructures(cid), items(cid, 'PROFILE')]);
   const byUid = new Map(checks.map(c => [c.uid, c]));
-  return people.filter(p => p.active).map(p => {
+  return people.map(p => {
     const st = structures.get(p.uid), join = profiles.get(p.uid)?.joinDate || '', check = byUid.get(p.uid);
     const issues: string[] = [];
     if (!st || !Object.values(st.amounts || {}).some(v => v > 0)) issues.push('Missing salary structure');
@@ -76,7 +76,7 @@ export async function readiness(cid: string) {
     const hash = st && isIsoDate(join) ? profileHash(st, join) : '';
     const verified = !!hash && check?.hash === hash && check?.status === 'VERIFIED';
     if (!verified) issues.push('Independent profile review required');
-    return { uid: p.uid, name: p.name, empId: p.empId, department: p.department, hash, issues, bankReady, verified, bankVerified: bankReady && verified && check.bankVerified === true, verifiedAt: verified ? check.at : '', evidence: verified ? check.evidence : '', editorUid: st?.updatedByUid || '' };
+    return { uid: p.uid, name: p.name, empId: p.empId, department: p.department, active:p.active, hash, issues, bankReady, verified, bankVerified: bankReady && verified && check.bankVerified === true, verifiedAt: verified ? check.at : '', evidence: verified ? check.evidence : '', editorUid: st?.updatedByUid || '' };
   });
 }
 export async function requireControlledApproval(who: Who, run: RunDoc) {
@@ -108,8 +108,8 @@ export function salaryForPeriod(st: StructureDoc, versions: SalaryVersion[], inp
   if (!first) { errors.push('No salary version effective on the first day of the payroll period'); return { structure: st, errors }; }
   if (!changes.length) return { structure: { ...st, amounts: first.amounts, annualCtc: first.annualCtc }, errors };
   const dated=input.payableByDate;
-  const validDated=dated && Object.keys(dated).length===input.monthDays && Object.entries(dated).every(([d,v])=>isIsoDate(d)&&d>=start&&d<=end&&Number.isFinite(v)&&v>=0&&v<=1) && r2(Object.values(dated).reduce((a,b)=>a+b,0))===input.paidDays;
-  if (settings.daysBasis !== 'CALENDAR' || (input.paidDays !== input.monthDays && !validDated)) {
+  const validDated=dated && Object.keys(dated).length===input.monthDays && Object.entries(dated).every(([d,v])=>isIsoDate(d)&&d>=start&&d<=end&&Number.isFinite(v)&&v>=0&&v<=(input.payDays||input.monthDays)/input.monthDays+1e-9) && r2(Object.values(dated).reduce((a,b)=>a+b,0))===input.paidDays;
+  if (!validDated && (settings.daysBasis !== 'CALENDAR' || input.paidDays !== input.monthDays)) {
     errors.push('Mid-period revision requires verified dated payable-day allocation'); return { structure: { ...st, amounts: first.amounts, annualCtc: first.annualCtc }, errors };
   }
   const byDate = new Map<string, SalaryVersion>([[start, first]]);

@@ -19,7 +19,7 @@ export const RunTab: React.FC<{ canManage: boolean }> = ({ canManage }) => {
   const [month, setMonth] = useState(previousMonth());
   const [data, setData] = useState<{ run: any; lines: any[] } | null>(null);
   const [slipUid, setSlipUid] = useState<string | null>(null);
-  const [ov, setOv] = useState<{ uid: string; delta: string; note: string } | null>(null);
+  const [ov, setOv] = useState<{ uid: string; delta: string; note: string; date: string } | null>(null);
   const [chainOn, setChainOn] = useState(false);
   const { busy, note, setNote, run: runner } = useRunner();
 
@@ -156,16 +156,16 @@ export const RunTab: React.FC<{ canManage: boolean }> = ({ canManage }) => {
                       </td>
                       <td className="p-1.5 text-right whitespace-nowrap">
                         <button className={btnGhost} onClick={() => setSlipUid(slipUid === l.uid ? null : l.uid)}>Payslip</button>
-                        {canManage && draft && <button className={`${btnGhost} ml-1`} onClick={() => setOv(ov?.uid === l.uid ? null : { uid: l.uid, delta: String(l.inputs.lop.manual || ''), note: '' })}>Adjust days</button>}
+                        {canManage && draft && <button className={`${btnGhost} ml-1`} onClick={() => setOv(ov?.uid === l.uid ? null : { uid: l.uid, delta: String(l.inputs.lop.manual || ''), note: '', date: rundoc?.overrides?.[l.uid]?.date || '' })}>Adjust days</button>}
                       </td>
                     </tr>
                     {ov?.uid === l.uid && (
                       <tr className="bg-slate-50"><td colSpan={7} className="p-2">
                         <div className="flex flex-wrap items-end gap-2">
                           <Field label="Extra loss-of-pay days (negative to give back)"><input type="number" step="0.5" className={`${input} w-40`} value={ov.delta} onChange={(e) => setOv({ ...ov, delta: e.target.value })} /></Field>
-                          <Field label="Reason (required)"><input className={`${input} w-72`} value={ov.note} onChange={(e) => setOv({ ...ov, note: e.target.value })} /></Field>
+                          <Field label="Affected date (controlled payroll)"><input type="date" className={input} value={ov.date} onChange={e=>setOv({...ov,date:e.target.value})}/></Field><Field label="Reason (required)"><input className={`${input} w-72`} value={ov.note} onChange={(e) => setOv({ ...ov, note: e.target.value })} /></Field>
                           <button className={btnPrimary} disabled={busy} onClick={() => runner(async () => {
-                            const r = await payrollService.setOverride({ month, uid: l.uid, lopDelta: Number(ov.delta) || 0, note: ov.note });
+                            const r = await payrollService.setOverride({ month, uid: l.uid, lopDelta: Number(ov.delta) || 0, note: ov.note, date:ov.date });
                             setData({ run: r.run, lines: r.lines }); setOv(null);
                           }, 'Paid days updated.')}>Apply</button>
                           <button className={btnGhost} onClick={() => setOv(null)}>Cancel</button>

@@ -471,7 +471,7 @@ async function calculateRun(who: Who, month: string): Promise<{ run: RunDoc; lin
   const auto = ps.tax.mode === 'AUTO';
   const fy = fyStartYear(month);
   const [{ rows, notes }, structures, adjSnap, loanList, by, claimList, settled, dueRevs, paidMap, decls] = await Promise.all([
-    loadInputs(who.cid, month, ps, overrides),
+    loadInputs(who.cid, month, ps, overrides, [], strict),
     loadStructures(who.cid),
     db().collection('payrollAdjustments').where('companyId', '==', who.cid).where('month', '==', month).get(),
     loadLoans(who.cid),
@@ -517,6 +517,7 @@ async function calculateRun(who: Who, month: string): Promise<{ run: RunDoc; lin
       const check = verification.find(p=>p.uid===r.uid);
       if (!check?.verified || check.issues.length) validationErrors.push(r.name + ': payroll profile requires review.');
       if (r.lop.corrections !== 0) validationErrors.push(r.name + ': historical leave correction requires Finance review using original salary.');
+      validationErrors.push(...(r.attendanceErrors||[]).map(e=>r.name+': '+e));
       const selected = salaryForPeriod(st, versions.get(r.uid) || [], r, month, ps);
       st = selected.structure;
       validationErrors.push(...selected.errors.map(e=>r.name + ': ' + e));
@@ -558,7 +559,7 @@ async function calculateRun(who: Who, month: string): Promise<{ run: RunDoc; lin
       bank: { account: st.bankAccount || '' },
       inputs: {
         monthDays: r.monthDays, payDays: r.payDays, paidDays: r.paidDays, lopDays: r.lopDays, lop: r.lop, paidLeaveDays: r.paidLeaveDays,
-        holidays: r.holidays, weeklyOffs: r.weeklyOffs, encashDays: r.encashDays, preJoinDays: r.preJoinDays,
+        holidays: r.holidays, weeklyOffs: r.weeklyOffs, encashDays: r.encashDays, preJoinDays: r.preJoinDays, ...(r.postExitDays!==undefined?{postExitDays:r.postExitDays}:{}),
       },
       line, tax: taxFacts.get(r.uid), createdAt: now,
       calculationSnapshot: { policyHash: policy?.hash || fingerprint(ps), salaryAmounts: st.amounts, annualCtc: st.annualCtc, ...(r.payableByDate?{payableByDate:r.payableByDate}:{}) },
@@ -637,7 +638,11 @@ async function setOverride(who: Who, body: any): Promise<Result> {
   if (delta !== 0 && !note) return fail(400, 'A note is required for a manual change to paid days.');
   const overrides = { ...run.overrides };
   if (delta === 0) delete overrides[uid];
-  else overrides[uid] = { lopDelta: r2(delta), note };
+  else {
+    const date=str(body?.date,10);
+    if(await strictPayroll(who.cid)&&(!isIsoDate(date)||date.slice(0,7)!==month||Math.abs(delta)>1))return fail(400,'Controlled payroll requires an actual date and an adjustment between -1 and 1 day.');
+    overrides[uid] = { lopDelta: r2(delta), note, ...(isIsoDate(date)?{date}:{}) };
+  }
   await db().collection('payrollRuns').doc(runId(who.cid, month)).set(clean({ ...run, overrides }));
   const { run: next, lines } = await calculateRun(who, month);
   return ok({ run: next, lines: lines.map(stripBank) });

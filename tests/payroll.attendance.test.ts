@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import { allocateAttendance } from '../shared/payrollAttendance.ts';
+const from='2026-02-01',to='2026-02-28';
+const days=Array.from({length:28},(_,i)=>({date:'2026-02-'+String(i+1).padStart(2,'0'),status:'PRESENT'}));
+const base={from,to,join:from,payDays:28,days,unpaid:{},attendance:true,lateEvery:0};
+assert.equal(allocateAttendance(base).paidDays,28);
+assert.equal(allocateAttendance({...base,payDays:30}).paidDays,30);
+assert.equal(allocateAttendance({...base,join:'2026-02-11',exit:'2026-02-20'}).paidDays,10);
+assert.equal(allocateAttendance({...base,join:'2026-02-11',exit:'2026-02-20',payDays:30}).paidDays,10.71);
+const changed=days.map((d,i)=>({...d,status:i===0||i===1?'LATE':i===2?'ABSENT':i===3?'HALF_DAY':'PRESENT'}));
+const a=allocateAttendance({...base,days:changed,lateEvery:2,unpaid:{'2026-02-03':1}});
+assert.equal(a.paidDays,26);
+assert.equal(a.lop.absent,0);
+assert.equal(a.lop.late,0.5);
+assert.equal(allocateAttendance({...base,days:changed,override:{date:'2026-02-03',lopDelta:-0.5,note:'approved correction'}}).paidDays,27);
+assert.ok(allocateAttendance({...base,override:{lopDelta:1,note:'no date'}}).errors.length);
+assert.ok(allocateAttendance({...base,exit:'2026-02-10',override:{date:'2026-02-11',lopDelta:1,note:'outside employment'}}).errors.length);
+console.log('dated payroll attendance tests passed');

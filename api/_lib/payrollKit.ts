@@ -10,6 +10,7 @@ import {
   companyLedger, companyRequests, db, effectiveProfile, loadPeople, loadProfiles, loadSettings, nowIso, personByUid, str,
   type Person,
 } from './leaveCore.js';
+import { allocateAttendance, type DatedOverride } from '../../shared/payrollAttendance.js';
 import { daysBetween, isIsoDate } from '../../shared/leaveEngine.js';
 import type { Approvals } from '../../shared/payrollControls.js';
 import {
@@ -159,6 +160,8 @@ export interface InputRow {
   monthDays: number;
   /** Calendar-day allocation, available only when it reconciles to the aggregate payable days. */
   payableByDate?: Record<string, number>;
+  postExitDays?: number;
+  attendanceErrors?: string[];
   payDays: number;
   paidDays: number;
   lopDays: number;
@@ -174,7 +177,7 @@ export interface InputRow {
   warnings: string[];
 }
 
-export async function loadInputs(cid: string, month: string, ps: PayrollSettings, overrides: Record<string, { lopDelta: number; note: string }> = {}, includeUids: string[] = []): Promise<{ rows: InputRow[]; people: Person[]; notes: string[] }> {
+export async function loadInputs(cid: string, month: string, ps: PayrollSettings, overrides: Record<string, DatedOverride> = {}, includeUids: string[] = [], controlled = false, exitOverrides: Record<string,string> = {}): Promise<{ rows: InputRow[]; people: Person[]; notes: string[] }> {
   const { from, to } = monthRange(month);
   const monthDays = daysInMonth(month);
   const payDays = payDaysFor(ps, month);
@@ -197,8 +200,14 @@ export async function loadInputs(cid: string, month: string, ps: PayrollSettings
   const fixes = await pendingCorrections(cid, month);
   const unpaidTypes = new Set(ls.types.filter((t) => t.paid === false || t.isLop).map((t) => t.id));
 
+  const exits = new Map<string,string>();
+  if(controlled){
+    const snap=await db().collection('lifecycleExits').where('companyId','==',cid).get();
+    for(const d of snap.docs){const x=d.data() as any;if(['APPROVED','COMPLETED'].includes(x.status)&&isIsoDate(x.lastWorkingDay))exits.set(x.uid,x.lastWorkingDay);}
+    for(const [uid,date] of Object.entries(exitOverrides))exits.set(uid,date);
+  }
   const extra = new Set(includeUids);
-  const rows: InputRow[] = people.filter((p) => p.active || extra.has(p.uid)).map((p) => {
+  const rows: InputRow[] = people.filter((p) => extra.has(p.uid) || (controlled && exits.has(p.uid) ? exits.get(p.uid)!>=from : p.active)).map((p) => {
     const prof = effectiveProfile(ls, p, profiles.get(p.uid));
     const explicitJoin = profiles.get(p.uid)?.joinDate;
     const join = explicitJoin && isIsoDate(explicitJoin) ? explicitJoin : '';
@@ -243,6 +252,8 @@ export async function loadInputs(cid: string, month: string, ps: PayrollSettings
         payable[d.date]=d.date<join||d.status==='NOT_EMPLOYED'?0:Math.max(0,1-absence-(unpaidByDate[d.date]||0));
       }
     }
+    const allocation=controlled?allocateAttendance({from,to,join,exit:exits.get(p.uid),payDays,days:dayRecords,unpaid:unpaidByDate,attendance:ps.attendanceMode==='ATTENDANCE',lateEvery:ps.attendanceMode==='ATTENDANCE'&&ps.deductLateMarks?ls.lateMarksPerHalfDay:0,override:overrides[p.uid]}):null;
+    if(allocation&&corrections!==0)allocation.errors.push('Historical leave correction requires original-period monetary reconciliation.');
     const payableByDate=Object.keys(payable).length===monthDays && r2(Object.values(payable).reduce((a,b)=>a+b,0))===paidDaysFor(payDays,lopDays,preJoin)?payable:undefined;
     const encash = r2(-ledger.filter((e) => e.uid === p.uid && e.kind === 'ENCASH' && e.date >= from && e.date <= to).reduce((n, e) => n + e.delta, 0));
     return {
@@ -250,6 +261,7 @@ export async function loadInputs(cid: string, month: string, ps: PayrollSettings
       hasStructure: structures.has(p.uid), monthDays, ...(payableByDate?{payableByDate}:{}), payDays, paidDays: paidDaysFor(payDays, lopDays, preJoin), lopDays,
       lop: { absent, halfDay, unpaidLeave: r2(unpaidLeave), late, manual, corrections }, paidLeaveDays: paidLeave, holidays, weeklyOffs,
       incompleteDays: incomplete, preJoinDays: preJoin, encashDays: Math.max(0, encash), joinDate: join, gender: prof.gender || '', warnings,
+      ...(allocation?{payableByDate:allocation.payableByDate,paidDays:allocation.paidDays,preJoinDays:allocation.preJoinDays,postExitDays:allocation.postExitDays,lopDays:allocation.lopDays,lop:{...allocation.lop,corrections},incompleteDays:allocation.incomplete,attendanceErrors:allocation.errors}:{}),
     };
   }).sort((a, b) => a.name.localeCompare(b.name));
   return { rows, people, notes };
@@ -262,7 +274,7 @@ export interface RunDoc {
   totals: RunTotals;
   warnings: string[];
   skipped: { uid: string; name: string; reason: string }[];
-  overrides: Record<string, { lopDelta: number; note: string }>;
+  overrides: Record<string, DatedOverride>;
   calculatedAt: string;
   calculatedBy: string;
   /** Who calculated or changed the run (its makers). Used for separation of duties. */
@@ -332,7 +344,7 @@ export interface LineDoc {
     pan: string; uan: string; esicNo: string; bankName: string; bankAccountMasked: string; ifsc: string;
   };
   bank: { account: string };
-  inputs: Pick<InputRow, 'monthDays' | 'payDays' | 'paidDays' | 'lopDays' | 'lop' | 'paidLeaveDays' | 'holidays' | 'weeklyOffs' | 'encashDays' | 'preJoinDays'>;
+  inputs: Pick<InputRow, 'monthDays' | 'payDays' | 'paidDays' | 'lopDays' | 'lop' | 'paidLeaveDays' | 'holidays' | 'weeklyOffs' | 'encashDays' | 'preJoinDays' | 'postExitDays'>;
   line: PayrollLine;
   /** How the income tax for this month was worked out (AUTO tax mode only). */
   tax?: { regime: string; annualTax: number; taxDeductedSoFar: number; monthsLeft: number; taxableIncome: number };
