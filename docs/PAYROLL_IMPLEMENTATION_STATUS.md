@@ -45,3 +45,6 @@ Working branch only. Not a certified payroll system. Main and production unchang
 
 ## Controlled attendance allocation
 - Calendar and fixed-30 payroll, joining/approved exit boundaries, half-day and unpaid leave overlap, dated late-mark deductions and date-specific manual overrides are calculated from a single daily allocation. Fixed-30 uses 30/calendar-days per calendar date; this explicit convention requires Finance approval. Legacy payroll retains old calculations. Controlled final settlement excludes post-exit attendance and rejects incomplete inputs. Historical monetary leave corrections are intentionally blocked until original-period recalculation is implemented. Independent statutory review, multiple manual overrides per employee and integration/CI verification remain outstanding.
+
+## Multiple date-specific attendance adjustments
+Controlled payroll supports multiple dated overrides per employee/month, one per date, with upsert/remove, reason and last editor metadata, legacy record normalization, validation against the actual employment window and available day units, and approved-run snapshot inclusion. UI supports listing, editing and removing records. Legacy payroll retains a single aggregate override. Historical monetary corrections remain separate. Previous attendance commit CI succeeded; new CI is pending.

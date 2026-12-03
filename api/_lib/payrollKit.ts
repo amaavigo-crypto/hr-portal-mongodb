@@ -10,7 +10,7 @@ import {
   companyLedger, companyRequests, db, effectiveProfile, loadPeople, loadProfiles, loadSettings, nowIso, personByUid, str,
   type Person,
 } from './leaveCore.js';
-import { allocateAttendance, type DatedOverride } from '../../shared/payrollAttendance.js';
+import { allocateAttendance, overrideList, type AttendanceOverrides } from '../../shared/payrollAttendance.js';
 import { daysBetween, isIsoDate } from '../../shared/leaveEngine.js';
 import type { Approvals } from '../../shared/payrollControls.js';
 import {
@@ -177,7 +177,7 @@ export interface InputRow {
   warnings: string[];
 }
 
-export async function loadInputs(cid: string, month: string, ps: PayrollSettings, overrides: Record<string, DatedOverride> = {}, includeUids: string[] = [], controlled = false, exitOverrides: Record<string,string> = {}): Promise<{ rows: InputRow[]; people: Person[]; notes: string[] }> {
+export async function loadInputs(cid: string, month: string, ps: PayrollSettings, overrides: Record<string, AttendanceOverrides> = {}, includeUids: string[] = [], controlled = false, exitOverrides: Record<string,string> = {}): Promise<{ rows: InputRow[]; people: Person[]; notes: string[] }> {
   const { from, to } = monthRange(month);
   const monthDays = daysInMonth(month);
   const payDays = payDaysFor(ps, month);
@@ -241,7 +241,7 @@ export async function loadInputs(cid: string, month: string, ps: PayrollSettings
     else if (join > to) preJoin = payDays;
     else if (join > from) preJoin = Math.min(payDays, daysBetween(from, join));
 
-    const manual = overrides[p.uid]?.lopDelta || 0;
+    const manual = r2(overrideList(overrides[p.uid]).reduce((sum,o)=>sum+o.lopDelta,0));
     const corrections = r2(fixes.filter((c) => c.uid === p.uid).reduce((n, c) => n + c.lopDelta, 0));
     if (corrections !== 0) warnings.push(`Includes ${corrections > 0 ? '+' : ''}${corrections} loss-of-pay day(s) corrected from an earlier locked month.`);
     const lopDays = Math.max(0, r2(absent + halfDay + unpaidLeave + late + manual + corrections));
@@ -274,7 +274,7 @@ export interface RunDoc {
   totals: RunTotals;
   warnings: string[];
   skipped: { uid: string; name: string; reason: string }[];
-  overrides: Record<string, DatedOverride>;
+  overrides: Record<string, AttendanceOverrides>;
   calculatedAt: string;
   calculatedBy: string;
   /** Who calculated or changed the run (its makers). Used for separation of duties. */
@@ -349,7 +349,7 @@ export interface LineDoc {
   /** How the income tax for this month was worked out (AUTO tax mode only). */
   tax?: { regime: string; annualTax: number; taxDeductedSoFar: number; monthsLeft: number; taxableIncome: number };
   createdAt: string;
-  calculationSnapshot?: { policyHash: string; salaryAmounts: Record<string, number>; annualCtc: number; payableByDate?: Record<string,number> };
+  calculationSnapshot?: { policyHash: string; salaryAmounts: Record<string, number>; annualCtc: number; payableByDate?: Record<string,number>; manualAdjustments?: import('../../shared/payrollAttendance.js').DatedOverride[] };
 }
 
 export async function loadLines(cid: string, month: string): Promise<LineDoc[]> {

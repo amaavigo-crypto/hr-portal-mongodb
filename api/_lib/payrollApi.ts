@@ -20,6 +20,7 @@
 import { authErrorResponse, featureGate } from './authContext.js';
 import { monthRange } from './leaveApi.js';
 import { companyLedger, companyRequests, db, loadPeople, nowIso, personByUid, str } from './leaveCore.js';
+import { overrideList, updateDatedOverrides } from '../../shared/payrollAttendance.js';
 import { isIsoDate, istToday } from '../../shared/leaveEngine.js';
 import {
   INDIAN_STATES, calculateLine, isTdsComponent, lineFacts, maskAccount, r2, splitCtc, starterPayrollSettings, totalsOf,
@@ -454,7 +455,7 @@ async function closeLoan(who: Who, body: any): Promise<Result> {
 // ------------------------------------------------------------------ the run
 
 
-async function calculateRun(who: Who, month: string): Promise<{ run: RunDoc; lines: LineDoc[] }> {
+async function calculateRun(who: Who, month: string, overridePatch?: RunDoc['overrides']): Promise<{ run: RunDoc; lines: LineDoc[] }> {
   const existing = await runOf(who.cid, month);
   if (existing && existing.status !== 'DRAFT') throw new PayrollError(409, `The ${month} payroll is ${existing.status.toLowerCase()}. ${existing.status === 'APPROVED' ? 'Reopen it to recalculate.' : 'It can no longer change.'}`);
   const current = await loadPayrollSettings(who.cid);
@@ -467,7 +468,7 @@ async function calculateRun(who: Who, month: string): Promise<{ run: RunDoc; lin
   const validationErrors: string[] = [];
   if (strict && !policy) validationErrors.push('No approved payroll policy for the selected month.');
   if (!configured) throw new PayrollError(409, 'Set up payroll components first.');
-  const overrides = existing?.overrides || {};
+  const overrides = overridePatch || existing?.overrides || {};
   const auto = ps.tax.mode === 'AUTO';
   const fy = fyStartYear(month);
   const [{ rows, notes }, structures, adjSnap, loanList, by, claimList, settled, dueRevs, paidMap, decls] = await Promise.all([
@@ -562,7 +563,7 @@ async function calculateRun(who: Who, month: string): Promise<{ run: RunDoc; lin
         holidays: r.holidays, weeklyOffs: r.weeklyOffs, encashDays: r.encashDays, preJoinDays: r.preJoinDays, ...(r.postExitDays!==undefined?{postExitDays:r.postExitDays}:{}),
       },
       line, tax: taxFacts.get(r.uid), createdAt: now,
-      calculationSnapshot: { policyHash: policy?.hash || fingerprint(ps), salaryAmounts: st.amounts, annualCtc: st.annualCtc, ...(r.payableByDate?{payableByDate:r.payableByDate}:{}) },
+      calculationSnapshot: { policyHash: policy?.hash || fingerprint(ps), salaryAmounts: st.amounts, annualCtc: st.annualCtc, ...(r.payableByDate?{payableByDate:r.payableByDate}:{}), manualAdjustments:overrideList(overrides[r.uid]) },
     });
   }
   if (auto && lines.some((l) => !decls.get(l.uid))) warnings.push('Some people have not submitted a tax declaration: they are taxed under the default regime with no deductions.');
@@ -633,18 +634,39 @@ async function setOverride(who: Who, body: any): Promise<Result> {
   if (run.status !== 'DRAFT') throw new PayrollError(409, 'Reopen the run before changing it.');
   await guardFrozen(who.cid, month);
   const uid = str(body?.uid, 128);
-  const delta = num(body?.lopDelta, -31, 31, 0);
-  const note = str(body?.note, 200);
-  if (delta !== 0 && !note) return fail(400, 'A note is required for a manual change to paid days.');
-  const overrides = { ...run.overrides };
-  if (delta === 0) delete overrides[uid];
-  else {
-    const date=str(body?.date,10);
-    if(await strictPayroll(who.cid)&&(!isIsoDate(date)||date.slice(0,7)!==month||Math.abs(delta)>1))return fail(400,'Controlled payroll requires an actual date and an adjustment between -1 and 1 day.');
-    overrides[uid] = { lopDelta: r2(delta), note, ...(isIsoDate(date)?{date}:{}) };
+  const priorLines=await loadLines(who.cid,month);
+  if(!priorLines.some(l=>l.uid===uid))return fail(404,'Employee is not in this payroll run.');
+  const strict=await strictPayroll(who.cid);
+  const date=str(body?.date,10), note=str(body?.note,200);
+  const delta=Number(body?.lopDelta);
+  if(body?.lopDelta===undefined||body.lopDelta===null||body.lopDelta===''||!Number.isFinite(delta)||Math.abs(delta)>(strict?1:31))return fail(400,'Enter a valid loss-of-pay adjustment.');
+  if(delta!==0&&!note)return fail(400,'A reason is required for each adjustment.');
+  const overrides={...run.overrides};
+  const prior=overrideList(overrides[uid]);
+  if(strict){
+    if(body?.removeLegacy===true){
+      if(delta!==0||!prior.some(o=>!o.date))return fail(400,'No undated adjustment to remove.');
+      const keep=prior.filter(o=>!!o.date);
+      if(keep.length)overrides[uid]=keep;else delete overrides[uid];
+    } else {
+      if(!isIsoDate(date)||date.slice(0,7)!==month)return fail(400,'Choose an actual date in this payroll period.');
+      let entries;
+      try{entries=updateDatedOverrides(overrides[uid],{date,lopDelta:r2(delta),note,updatedByUid:who.ctx.uid,updatedAt:nowIso()});}
+      catch(e:any){return fail(409,e.message);}
+      if(entries.length)overrides[uid]=entries;else delete overrides[uid];
+    }
+    const policy=await applicablePolicy(who.cid,month);
+    const settings=policy?.settings||(await loadPayrollSettings(who.cid)).settings;
+    const {rows}=await loadInputs(who.cid,month,settings,overrides,[],true);
+    const row=rows.find(r=>r.uid===uid);
+    if(!row)return fail(404,'Employee is not eligible in this period.');
+    const problems=(row.attendanceErrors||[]).filter(e=>/override|adjustment/i.test(e));
+    if(problems.length)return fail(400,problems.join('; '));
+  }else{
+    if(delta===0)delete overrides[uid];
+    else overrides[uid]={lopDelta:r2(delta),note,...(isIsoDate(date)?{date}:{}),updatedByUid:who.ctx.uid,updatedAt:nowIso()};
   }
-  await db().collection('payrollRuns').doc(runId(who.cid, month)).set(clean({ ...run, overrides }));
-  const { run: next, lines } = await calculateRun(who, month);
+  const {run:next,lines}=await calculateRun(who,month,overrides);
   return ok({ run: next, lines: lines.map(stripBank) });
 }
 
