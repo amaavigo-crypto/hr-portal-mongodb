@@ -283,4 +283,17 @@ await ok(H2, 'POST', 'parallel-payroll', { ...verification, operation: 'review-h
 await ok(FIN, 'POST', 'parallel-payroll', { ...verification, operation: 'sign-off' });
 assert.deepEqual((await ok(PV, 'GET', 'parallel-payroll', {}, { month: M1 })).signedPeriods, [M1]);
 
+const proposedLoan = { uid: 'u_emp', principal: 1200, installment: 300, startMonth: CUR, authorizationReference: 'Employee consent' };
+const recovery = await ok(PM, 'POST', 'save-loan', proposedLoan);
+assert.equal((await ok(PV, 'GET', 'loans')).items.find((loan: any) => loan.id === recovery.id).active, false);
+const recoveryApproval = { id: recovery.id, decision: 'APPROVE', evidence: 'Verified consent and disbursement', disbursementReference: 'Bank transfer' };
+assert.equal((await call(PM, 'POST', 'review-loan', recoveryApproval)).status, 403);
+assert.equal((await call(FIN, 'POST', 'review-loan', { ...recoveryApproval, disbursementReference: '' })).status, 400);
+await ok(FIN, 'POST', 'review-loan', recoveryApproval);
+assert.equal((await ok(PV, 'GET', 'loans')).items.find((loan: any) => loan.id === recovery.id).active, true);
+await ok(FIN, 'POST', 'review-loan', { id: recovery.id, decision: 'PAUSE', evidence: 'Recovery pause authorized' });
+assert.equal((await ok(PV, 'GET', 'loans')).items.find((loan: any) => loan.id === recovery.id).approvalStatus, 'PAUSED');
+await ok(FIN, 'POST', 'review-loan', { id: recovery.id, decision: 'RESUME', evidence: 'Recovery resumed by Finance' });
+assert.equal((await ok(PV, 'GET', 'loans')).items.find((loan: any) => loan.id === recovery.id).active, true);
+
 console.log('payroll controls api tests passed');

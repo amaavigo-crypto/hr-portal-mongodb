@@ -148,9 +148,41 @@ export const PayrollSetup: React.FC<{ canManage: boolean; onChanged: () => void 
             <Num label="Employee %" value={s.esic.employeePct} disabled={ro} onChange={(n) => patchIn('esic', { employeePct: n })} />
             <Num label="Employer %" value={s.esic.employerPct} disabled={ro} onChange={(n) => patchIn('esic', { employerPct: n })} />
             <Num label="Wage ceiling (₹ a month)" value={s.esic.wageCeiling} disabled={ro} onChange={(n) => patchIn('esic', { wageCeiling: n })} hint="People whose full monthly ESIC wage is above this are not covered." />
+            <Check disabled={ro} label="Continue covered employees within an approved contribution period" checked={!!s.esic.continuity}
+              onChange={(enabled) => patchIn('esic', { continuity: enabled ? { anchorMonth: 0, periodMonths: 0 } : undefined })} />
+            {s.esic.continuity && <>
+              <Num label="Approved contribution start month (1–12)" disabled={ro} value={s.esic.continuity.anchorMonth}
+                onChange={(anchorMonth) => patchIn('esic', { continuity: { ...s.esic.continuity!, anchorMonth } })} />
+              <Num label="Approved contribution period (months)" disabled={ro} value={s.esic.continuity.periodMonths}
+                onChange={(periodMonths) => patchIn('esic', { continuity: { ...s.esic.continuity!, periodMonths } })} />
+            </>}
           </div>
         </Card>
       </div>
+
+      <Card title="Minimum wage rules" subtitle="Use the categories, qualifying earnings, and full-month wage floors approved by your compliance reviewer.">
+        <div className="space-y-3">
+          {(s.wageFloors || []).map((rule: any, index: number) => {
+            const update = (change: any) => patch({ wageFloors: s.wageFloors.map((item: any, row: number) => row === index ? { ...item, ...change } : item) });
+            return <div className="grid items-end gap-2 md:grid-cols-5" key={index}>
+              <Field label="State"><select className={input} value={rule.state} disabled={ro} onChange={(event) => update({ state: event.target.value })}>
+                <option value="">Choose state</option>{data.states.map((state: string) => <option key={state}>{state}</option>)}
+              </select></Field>
+              <Field label="Wage category"><input className={input} maxLength={60} value={rule.category} disabled={ro} onChange={(event) => update({ category: event.target.value })} /></Field>
+              <Num label="Full-month floor (₹)" value={rule.monthlyFloor} disabled={ro} onChange={(monthlyFloor) => update({ monthlyFloor })} />
+              <Field label="Qualifying earnings">
+                <select multiple className={input} value={rule.componentIds} disabled={ro} onChange={(event) =>
+                  update({ componentIds: Array.from(event.target.selectedOptions, (option) => option.value) })}>
+                  {s.components.filter((item: any) => item.active && item.kind === 'EARNING').map((item: any) =>
+                    <option key={item.id} value={item.id}>{item.name}</option>)}
+                </select>
+              </Field>
+              {!ro && <button className={btnGhost} onClick={() => patch({ wageFloors: s.wageFloors.filter((_: any, row: number) => row !== index) })}>Remove rule</button>}
+            </div>;
+          })}
+          {!ro && <button className={btnGhost} onClick={() => patch({ wageFloors: [...(s.wageFloors || []), { state: '', category: '', monthlyFloor: 0, componentIds: [] }] })}>Add wage floor</button>}
+        </div>
+      </Card>
 
       <Card title="Professional tax">
         <Check disabled={ro} label="Deduct professional tax" checked={s.pt.enabled} onChange={(b) => patchIn('pt', { enabled: b })} />

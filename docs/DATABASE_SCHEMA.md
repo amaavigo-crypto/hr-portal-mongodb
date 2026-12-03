@@ -1497,6 +1497,9 @@ Loans and advances recovered in instalments.
 | `companyId` | string | required |  |
 | `uid` | string | required |  |
 | `label` | string |  |  |
+| `approvalStatus` | string |  | `PENDING`, `APPROVED`, `REJECTED`, `PAUSED` |
+| `startMonth` | string |  |  |
+| `authorizationReference` | string |  |  |
 | `principal` | number |  |  |
 | `installment` | number |  |  |
 | `balance` | number |  |  |
@@ -1656,6 +1659,7 @@ Company payroll setup (components, CTC template, PF / ESIC / PT, tax, claim cate
 | `attendanceMode` | string |  | `ATTENDANCE`, `LEAVE_ONLY` |
 | `components` | object[] |  |  |
 | `ctcTemplate` | object[] |  |  |
+| `wageFloors` | object[] |  |  |
 | `pf` | object |  |  |
 | `esic` | object |  |  |
 | `pt` | object |  |  |
@@ -1689,6 +1693,7 @@ Salary structure of a person: full-month amount per component. Document id = emp
 | `sourceOfferId` | string |  |  |
 | `amounts` | object |  |  |
 | `state` | string |  |  |
+| `wageCategory` | string |  |  |
 | `gender` | string |  | `F`, `M`, `O`, `''` |
 | `pfApplicable` | boolean |  |  |
 | `esicApplicable` | boolean |  |  |

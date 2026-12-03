@@ -60,7 +60,7 @@ const isReviewer = (c: Awaited<ReturnType<typeof controls>>, uid: string) => c.c
 export async function canReviewPayroll(who: Who): Promise<boolean> { return isReviewer(await controls(who.cid), actor(who)); }
 const readyControls = (c: Awaited<ReturnType<typeof controls>>) => c.chain.enabled && c.sod.enabled && c.calendar.enabled && c.calendar.requireFreeze && c.chain.hr.length > 0 && c.chain.finance.length > 0 && c.chain.signatory.length > 0 && new Set([...c.chain.hr,...c.chain.finance,...c.chain.signatory]).size >= 3;
 function profileHash(st: StructureDoc, joinDate: string) {
-  return fingerprint({ amounts: st.amounts, annualCtc: st.annualCtc, state: st.state, gender: st.gender || '', pfApplicable: st.pfApplicable, esicApplicable: st.esicApplicable, pfOnActualWage: st.pfOnActualWage, bankName: st.bankName, bankAccount: st.bankAccount, ifsc: st.ifsc, pan: st.pan, uan: st.uan, esicNo: st.esicNo, joinDate });
+  return fingerprint({ amounts: st.amounts, annualCtc: st.annualCtc, state: st.state, ...(st.wageCategory ? { wageCategory: st.wageCategory } : {}), gender: st.gender || '', pfApplicable: st.pfApplicable, esicApplicable: st.esicApplicable, pfOnActualWage: st.pfOnActualWage, bankName: st.bankName, bankAccount: st.bankAccount, ifsc: st.ifsc, pan: st.pan, uan: st.uan, esicNo: st.esicNo, joinDate });
 }
 export async function readiness(cid: string) {
   const [people, profiles, structures, checks] = await Promise.all([loadPeople(cid), loadProfiles(cid), loadStructures(cid), items(cid, 'PROFILE')]);

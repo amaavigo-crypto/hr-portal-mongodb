@@ -35,6 +35,7 @@ import { claimFlags, suggestCategory, type Flag, type ScanInfo } from '../../sha
 import { scanBill } from './claimQuickApi.js';
 import { declarationFor, loadDeclaration, monthlyTds, paidLinesInFy, sumPaid } from './payrollTax.js';
 import { recordVersion, guardFrozen } from './payrollControlsApi.js';
+import { loadEsiContinuingEmployees } from './payrollEsi.js';
 import { prepareRecoveryWrites } from './payrollRecoveries.js';
 import { strictPayroll, canReviewPayroll, fingerprint } from './payrollGovernance.js';
 
@@ -645,7 +646,7 @@ async function computeSettlement(cid: string, person: Person, structure: SalaryS
   const encash = input.encashDays ?? (alreadyPaid ? 0 : row.encashDays);
   const encashLedgerExtra = Math.max(0, r2(encash - (alreadyPaid ? 0 : row.encashDays)));
 
-  const loanList = (await loadLoans(cid)).filter((l) => l.uid === uid && l.active && l.balance > 0);
+  const loanList = (await loadLoans(cid)).filter((l) => l.uid === uid && l.active && l.balance > 0 && (!controlled || l.approvalStatus === 'APPROVED'));
   const loanRecoveries = loanList.map((l) => ({ id: l.id, label: l.label, amount: r2(l.balance) }));
   const claims = (await loadApprovedClaims(cid)).filter((c) => c.uid === uid);
   const reimbursements = claims.map((c) => ({ id: c.id, label: `${c.category}: ${c.description}`.slice(0, 80), amount: c.approvedAmount }));
@@ -669,6 +670,7 @@ async function computeSettlement(cid: string, person: Person, structure: SalaryS
   const base = {
     settings, structure: { ...structure, gender: ((row.gender as SalaryStructure['gender']) || structure.gender || '') as SalaryStructure['gender'] }, month: lwdMonth,
     paidDays, payDays: row.payDays, encashDays: encash, adjustments: input.extras, loanRecoveries, reimbursements,
+    esiContinued: (await loadEsiContinuingEmployees(cid, lwdMonth, settings)).has(uid),
   };
   let line = calculateLine(base);
   let tax: SettlementCalc['tax'] = null;
@@ -681,6 +683,7 @@ async function computeSettlement(cid: string, person: Person, structure: SalaryS
     line = calculateLine({ ...base, tds: r.tds });
     tax = { regime: r.regime, annualTax: r.annualTax, taxDeductedSoFar: r.taxDeductedSoFar };
   }
+  if (line.wageFloorFailed) throw new PayrollError(409, 'Resolve the applicable wage floor before settling this employee.');
   // the settlement works out its own net (it may be negative), so the monthly shortfall warning does not apply
   line.warnings = line.warnings.filter((w) => !w.startsWith('Deductions exceed pay'));
   line.blocking = false;

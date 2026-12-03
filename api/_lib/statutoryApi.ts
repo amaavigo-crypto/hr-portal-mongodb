@@ -9,9 +9,9 @@ import { db, nowIso, str } from './leaveCore.js';
 import { AUTHORITIES, dueDateFor, duesFor, ecrFile, esiFile, lwfSummary, quarterMonths, tdsQuarter, tdsQuarterCsv, type Authority, type StatLine } from '../../shared/statutoryFiles.js';
 import { r2, sum } from '../../shared/payrollDecimal.js';
 import { runHash } from './payrollControlsApi.js';
-import { canReviewPayroll } from './payrollGovernance.js';
+import { canReviewPayroll, strictPayroll } from './payrollGovernance.js';
 import { isIsoDate, istToday } from '../../shared/leaveEngine.js';
-import { PayrollError, fail, loadLines, loadPayrollSettings, money, needManage, needMonth, needView, ok, runId, runOf, type LineDoc, type Result, type Who } from './payrollKit.js';
+import { PayrollError, fail, hasStatutoryExportPermission, loadLines, loadPayrollSettings, money, needManage, needMonth, needView, ok, runId, runOf, type LineDoc, type Result, type Who } from './payrollKit.js';
 import { randomUUID } from 'node:crypto';
 
 const toStat = (l: LineDoc): StatLine => ({ employee: l.employee, line: l.line });
@@ -88,6 +88,9 @@ async function dues(who: Who, q: any): Promise<Result> {
 
 async function file(who: Who, q: any): Promise<Result> {
   needView(who);
+  if (await strictPayroll(who.cid) && !hasStatutoryExportPermission(who) && !(await canReviewPayroll(who))) {
+    return fail(403, 'Statutory export permission is required.');
+  }
   const month = needMonth(q.month);
   const lines = (await finishedLines(who, month)).map(toStat);
   const run = await runOf(who.cid, month);
@@ -107,6 +110,9 @@ async function file(who: Who, q: any): Promise<Result> {
 
 async function tds(who: Who, q: any): Promise<Result> {
   needView(who);
+  if (await strictPayroll(who.cid) && !hasStatutoryExportPermission(who) && !(await canReviewPayroll(who))) {
+    return fail(403, 'Statutory export permission is required.');
+  }
   const fy = str(q.fy, 9);
   if (!/^\d{4}(-\d{2,4})?$/.test(fy)) return fail(400, 'Financial year looks like 2026-27.');
   const quarter = Number(q.quarter);

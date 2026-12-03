@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {
-  calculateLine, daysInMonth, paidDaysFor, payDaysFor, professionalTax, splitCtc, starterPayrollSettings, totalsOf,
+  calculateLine, priorEsiContributionMonths, daysInMonth, paidDaysFor, payDaysFor, professionalTax, splitCtc, starterPayrollSettings, totalsOf,
   type SalaryStructure,
 } from '../shared/payrollEngine.ts';
 
@@ -123,5 +123,17 @@ const t = totalsOf([big, low]);
 assert.equal(t.headcount, 2);
 assert.equal(t.net, big.net + low.net);
 assert.equal(t.pfEmployee, 1800 + 1080);
+
+const contributionRule = { anchorMonth: 10, periodMonths: 6 };
+assert.deepEqual(priorEsiContributionMonths('2027-01', contributionRule), ['2026-12', '2026-11', '2026-10']);
+assert.deepEqual(priorEsiContributionMonths('2027-04', contributionRule), []);
+const esiSetup = { ...s, esic: { ...s.esic, continuity: contributionRule } };
+const aboveCeiling = { ...structure({ basic: 22000 }), esicApplicable: true };
+assert.equal(line(aboveCeiling, '2026-11', undefined, { settings: esiSetup }).statutory.esicEmployee, 0);
+assert.ok(line(aboveCeiling, '2026-11', undefined, { settings: esiSetup, esiContinued: true }).statutory.esicEmployee > 0);
+const floors = { ...s, wageFloors: [{ state: 'Maharashtra', category: 'SKILLED', monthlyFloor: 15000, componentIds: ['basic'] }] };
+assert.ok(line(structure({ basic: 12000, hra: 5000 }, { wageCategory: 'SKILLED' }), '2026-10', 15, { settings: floors }).wageFloorFailed);
+assert.ok(!line(structure({ basic: 15000 }, { wageCategory: 'SKILLED' }), '2026-10', 15, { settings: floors }).wageFloorFailed);
+assert.ok(line(structure({ basic: 15000 }), '2026-10', 15, { settings: floors }).wageFloorFailed);
 
 console.log('payroll engine tests passed');

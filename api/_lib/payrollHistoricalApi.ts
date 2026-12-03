@@ -82,6 +82,7 @@ async function replay(who: Who, month: string, uid: string, value: unknown) {
     settings, month, structure: { ...source.structure, amounts: source.salaryAmounts },
     payDays: line.inputs.payDays, paidDays: line.inputs.paidDays, encashDays: line.inputs.encashDays,
     historicalMovements: line.line.historicalMovements,
+    esiContinued: source.esiContinued,
     adjustments: line.line.adjustments, loanRecoveries: line.line.loans, reimbursements: line.line.reimbursements,
   };
   function calculate(input: LineInput) {

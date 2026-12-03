@@ -54,6 +54,7 @@ export const payrollService = {
   saveAdjustment: (b: unknown) => post('save-adjustment', b),
   deleteAdjustment: (id: string) => post('delete-adjustment', { id }),
   loans: () => get('loans'),
+  reviewLoan: (body: unknown) => post('review-loan', body),
   saveLoan: (b: unknown) => post('save-loan', b),
   closeLoan: (id: string) => post('close-loan', { id }),
   analytics: (month: string) => get('analytics', { month }),

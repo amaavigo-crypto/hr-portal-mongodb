@@ -168,6 +168,9 @@ assert.equal(esha.statutory.pt, 200, 'female above 25,000 in Maharashtra');
 assert.equal(esha.net, r2(esha.gross - esha.totalDeductions));
 assert.ok(!JSON.stringify(calc.lines).includes('1234567890'), 'run lines do not expose full account numbers');
 assert.equal(lineOf(calc.lines, 'u_emp').employee.bankAccountMasked, 'XXXXXX7890');
+assert.equal((await ok(PV, 'GET', 'structure', {}, { uid: 'u_emp' })).structure.bankAccount, 'XXXXXX7890');
+const identifierViewer = tokenFor('u_bank', ['payroll.view', 'payroll.bank.view']);
+assert.equal((await ok(identifierViewer, 'GET', 'structure', {}, { uid: 'u_emp' })).structure.bankAccount, '1234567890');
 
 const omar = lineOf(calc.lines, 'u_other').line;
 assert.equal(omar.deductions.find((d: any) => d.code === 'TDS').amount, 1000);
