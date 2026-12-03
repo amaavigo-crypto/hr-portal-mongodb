@@ -4,8 +4,9 @@ import { monthLabel, payrollService, previousMonth, shiftMonth } from '../../ser
 import { Card, Notice, btnGhost, input } from '../leave/ui';
 
 /** Phase 1: what attendance and leave say about each person's pay for the month. Useful even without running payroll here. */
-export const InputsTab: React.FC = () => {
-  const [month, setMonth] = useState(previousMonth());
+export const InputsTab: React.FC<{ fixedMonth?: string }> = ({ fixedMonth }) => {
+  const [selectedMonth, setMonth] = useState(previousMonth());
+  const month = fixedMonth ?? selectedMonth;
   const [data, setData] = useState<any | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -23,10 +24,12 @@ export const InputsTab: React.FC = () => {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
+        {!fixedMonth && <>
         <button className={btnGhost} onClick={() => setMonth(shiftMonth(month, -1))}>‹</button>
         <input type="month" className={`${input} max-w-[11rem]`} value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} />
         <button className={btnGhost} onClick={() => setMonth(shiftMonth(month, 1))}>›</button>
         <span className="text-sm font-bold text-slate-800 ml-1">{monthLabel(month)}</span>
+        </>}
         {data && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">{({ NOT_RUN: 'Payroll not run', DRAFT: 'Draft', APPROVED: 'Approved', LOCKED: 'Locked', PAID: 'Paid' } as Record<string, string>)[data.runStatus] || data.runStatus}</span>}
         <div className="ml-auto"><button className={btnGhost} disabled={!data} onClick={exportCsv}>Export CSV</button></div>
       </div>

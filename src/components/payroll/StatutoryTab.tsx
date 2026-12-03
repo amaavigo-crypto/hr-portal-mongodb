@@ -14,8 +14,9 @@ const fyOf = (month: string) => { const y = +month.slice(0, 4), m = +month.slice
 const quarterOf = (month: string) => { const m = +month.slice(5, 7); return m >= 4 && m <= 6 ? 1 : m <= 9 && m >= 7 ? 2 : m >= 10 ? 3 : 4; };
 
 /** What is due to PF, ESI, PT, TDS and LWF for a month, files to upload, deposits made, and the TDS quarter data pack. */
-export const StatutoryTab: React.FC<{ canManage: boolean }> = ({ canManage }) => {
-  const [month, setMonth] = useState(previousMonth());
+export const StatutoryTab: React.FC<{ canManage: boolean; fixedMonth?: string }> = ({ canManage, fixedMonth }) => {
+  const [selectedMonth, setMonth] = useState(previousMonth());
+  const month = fixedMonth ?? selectedMonth;
   const [dues, setDues] = useState<any | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [problems, setProblems] = useState<string[]>([]);
@@ -46,7 +47,7 @@ export const StatutoryTab: React.FC<{ canManage: boolean }> = ({ canManage }) =>
     <div className="space-y-4">
       {note && <Notice tone={note.tone === 'ok' ? 'ok' : 'error'}>{note.text}</Notice>}
       <Card title="Dues and deposits" right={
-        <div className="flex items-center gap-2">
+        !fixedMonth && <div className="flex items-center gap-2">
           <button className={btnGhost} onClick={() => setMonth(shiftMonth(month, -1))}>‹</button>
           <span className="text-xs font-bold w-32 text-center">{monthLabel(month)}</span>
           <button className={btnGhost} onClick={() => setMonth(shiftMonth(month, 1))}>›</button>

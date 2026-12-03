@@ -99,6 +99,39 @@ async function main() {
   assert.equal((await c.doc('ctr').get()).data()!.n, 8, 'no lost updates');
 
   assert.ok((await db.listCollections()).some((x: any) => x.id === 'qs'));
+  // Verify raw Mongo storage, application reads, rotation and authenticated document binding.
+  const keyring = { v1: Buffer.alloc(32, 1).toString('base64'), v2: Buffer.alloc(32, 2).toString('base64') };
+  const salaries = db.collection('payrollStructures');
+  const rawSalaries = await db.col('payrollStructures');
+  const salary = { companyId: 'c1', uid: 'u1', bankAccount: '555000123', pan: 'ABCDE1234F', amounts: { basic: 125.99 } };
+  await salaries.doc('old').set(salary);
+  process.env.PAYROLL_ENCRYPTION_KEYS = JSON.stringify(keyring);
+  process.env.PAYROLL_ENCRYPTION_ACTIVE_KEY = 'v1';
+  process.env.PAYROLL_ENCRYPTION_REQUIRED = 'true';
+  await salaries.doc('s1').set(salary);
+  const stored = (await rawSalaries.findOne({ _id: 's1' as any }))!;
+  assert.match(String(stored.bankAccount), /^payroll:gcm:v1:v1:/);
+  assert.equal(typeof stored.amounts, 'string');
+  assert.ok(!JSON.stringify(stored).includes(salary.bankAccount));
+  assert.deepEqual((await salaries.doc('old').get()).data(), salary, 'plaintext remains readable during migration');
+  assert.deepEqual((await salaries.doc('s1').get()).data(), salary);
+  assert.deepEqual((await salaries.where('uid', '==', 'u1').select('amounts').get()).docs[1].get('amounts'), salary.amounts);
+  await salaries.doc('s1').set({ bankAccount: '555000124' }, { merge: true });
+  const rawMerged = (await rawSalaries.findOne({ _id: 's1' as any }))!;
+  assert.match(String(rawMerged.bankAccount), /^payroll:gcm:v1:v1:/);
+  assert.equal((await salaries.doc('s1').get()).get('bankAccount'), '555000124');
+  process.env.PAYROLL_ENCRYPTION_ACTIVE_KEY = 'v2';
+  await salaries.doc('s1').update({ pan: salary.pan });
+  assert.match(String((await rawSalaries.findOne({ _id: 's1' as any }))!.pan), /^payroll:gcm:v1:v2:/);
+  assert.equal((await salaries.doc('s1').get()).get('bankAccount'), '555000124', 'old key remains readable');
+  await assert.rejects(() => salaries.doc('s1').update({ 'amounts.basic': 123 }), /replaced as a whole/i);
+  await rawSalaries.insertOne({ ...stored, _id: 'copied' as any });
+  await assert.rejects(() => salaries.doc('copied').get(), /authenticate/i);
+  delete process.env.PAYROLL_ENCRYPTION_KEYS;
+  await assert.rejects(() => salaries.doc('s2').set(salary), /keyring/i);
+  delete process.env.PAYROLL_ENCRYPTION_REQUIRED;
+  delete process.env.PAYROLL_ENCRYPTION_ACTIVE_KEY;
+
   console.log('mongo adapter tests passed');
 }
 main().catch((e) => { console.error(e); process.exit(1); });

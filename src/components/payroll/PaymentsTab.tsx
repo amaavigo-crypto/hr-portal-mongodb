@@ -9,8 +9,9 @@ const TONE: Record<string, string> = {
 };
 
 /** Salary payment after a run is locked: prepare the batch, send it, record what the bank says, and close it when everyone is paid. */
-export const PaymentsTab: React.FC<{ canManage: boolean }> = ({ canManage }) => {
-  const [month, setMonth] = useState(previousMonth());
+export const PaymentsTab: React.FC<{ canManage: boolean; fixedMonth?: string }> = ({ canManage, fixedMonth }) => {
+  const [selectedMonth, setMonth] = useState(previousMonth());
+  const month = fixedMonth ?? selectedMonth;
   const [pay, setPay] = useState<any | null>(null);
   const [runStatus, setRunStatus] = useState('');
   const [csv, setCsv] = useState('');
@@ -34,7 +35,7 @@ export const PaymentsTab: React.FC<{ canManage: boolean }> = ({ canManage }) => 
     <div className="space-y-4">
       {note && <Notice tone={note.tone === 'ok' ? 'ok' : 'error'}>{note.text}</Notice>}
       <Card title="Bank payment" subtitle="A payment file is not proof of payment. Salary is marked paid only when every payment is confirmed here."
-        right={<div className="flex items-center gap-2">
+        right={!fixedMonth && <div className="flex items-center gap-2">
           <button className={btnGhost} onClick={() => setMonth(shiftMonth(month, -1))}>‹</button>
           <span className="text-xs font-bold w-32 text-center">{monthLabel(month)}</span>
           <button className={btnGhost} onClick={() => setMonth(shiftMonth(month, 1))}>›</button>

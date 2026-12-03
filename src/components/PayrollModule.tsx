@@ -12,6 +12,7 @@ import { MyPayslips } from './payroll/MyPayslips';
 import { QueriesTab } from './payroll/QueriesTab';
 import { PayrollSetup } from './payroll/PayrollSetup';
 import { GovernanceTab } from './payroll/GovernanceTab';
+import { MonthlyPayroll } from './payroll/MonthlyPayroll';
 import { RunTab } from './payroll/RunTab';
 import { StatutoryTab } from './payroll/StatutoryTab';
 import { PaymentsTab } from './payroll/PaymentsTab';
@@ -21,7 +22,7 @@ import { ModuleSubNav } from './moduleNav';
 import { payrollNav, payrollNavItems } from './payroll/payrollNav';
 
 /** Screens that draw their own page title. */
-const OWN_HEAD: string[] = ['payslips', 'claims', 'tax', 'approvals'];
+const OWN_HEAD: string[] = ['payslips', 'claims', 'tax', 'approvals', 'monthly'];
 
 /**
  * Payroll for every role: everyone sees their payslips; people with payroll access get the rest.
@@ -71,6 +72,7 @@ export const PayrollModule: React.FC<{ currentUser: User; inlineNav?: boolean }>
         {active === 'queries' && <QueriesTab key="mine" />}
         {active === 'queryInbox' && <QueriesTab key="queue" queue />}
         {active === 'governance' && <GovernanceTab canManage={me.canManage} />}
+        {active === 'monthly' && <MonthlyPayroll canManage={me.canManage} />}
         {active === 'run' && <RunTab canManage={me.canManage} />}
         {active === 'inputs' && <InputsTab />}
         {active === 'adjustments' && <AdjustmentsTab canManage={me.canManage} />}

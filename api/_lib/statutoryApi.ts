@@ -43,7 +43,8 @@ async function file(who: Who, q: any): Promise<Result> {
   needView(who);
   const month = needMonth(q.month);
   const lines = (await finishedLines(who, month)).map(toStat);
-  const { settings: s } = await loadPayrollSettings(who.cid);
+  const run = await runOf(who.cid, month);
+  const s = run?.calculationRules || (await loadPayrollSettings(who.cid)).settings;
   const kind = str(q.kind, 10);
   if (kind === 'ecr') {
     const r = ecrFile(lines, { wageCeiling: s.pf.wageCeiling });

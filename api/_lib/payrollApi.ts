@@ -35,7 +35,7 @@ import {
 import { createPayrollQuery, listPayrollQueries, replyToPayrollQuery } from './payrollQueriesApi.js';
 import { routeAccounting } from './accountingApi.js';
 import { approveProblem, guardFrozen, loadControls, noteChange, paymentBlocksPaid, recordVersion, releaseProblem, routeControls, runHash } from './payrollControlsApi.js';
-import { acquirePayrollWrite, applicablePolicy, auditPayroll, canReviewPayroll, fingerprint, readiness, requireControlledApproval, routeGovernance, salaryForPeriod, salaryVersionsFor, strictPayroll } from './payrollGovernance.js';
+import { acquirePayrollWrite, applicablePolicy, auditPayroll, canReviewPayroll, fingerprint, newCalculationExceptions, readiness, requireControlledApproval, routeGovernance, salaryForPeriod, salaryVersionsFor, strictPayroll } from './payrollGovernance.js';
 import { routeStatutory } from './statutoryApi.js';
 import { payrollChecks } from './flagsApi.js';
 import { dueRevisionCount, isLineManager, loadApprovedClaims, routeExtras, settledMap } from './payrollExtras.js';
@@ -613,6 +613,16 @@ async function calculateRun(who: Who, month: string, overridePatch?: RunDoc['ove
     ].slice(-100),
   };
   ops.push({ ref: db().collection('payrollRuns').doc(runId(who.cid, month)), data: run });
+  if (strict) {
+    const issues = [
+      ...validationErrors.map((summary) => ({ owner: 'HR' as const, summary })),
+      ...skipped.filter((entry) => entry.reason !== 'Full and final settlement')
+        .map((entry) => ({ owner: 'HR' as const, summary: `${entry.name}: ${entry.reason}` })),
+      ...lines.filter((entry) => entry.line.blocking)
+        .map((entry) => ({ owner: 'FINANCE' as const, summary: `${entry.employee.name}: Review blocked payroll calculation` })),
+    ];
+    if (issues.length) ops.push(...await newCalculationExceptions(who.cid, month, who.ctx.uid, issues));
+  }
   // One batch: do not publish a partially calculated payroll. Firestore-compatible limit.
   if (ops.length > 400) throw new PayrollError(409, 'Payroll exceeds the atomic batch capacity; configure a larger-run publication strategy before processing.');
   await commitChunks(ops);

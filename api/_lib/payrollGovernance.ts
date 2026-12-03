@@ -6,6 +6,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { db, loadPeople, loadProfiles, nowIso } from './leaveCore.js';
 import { isIsoDate, istToday } from '../../shared/leaveEngine.js';
 import { paymentSummary, readControls, STEPS, type SalaryVersion, versionAsOf } from '../../shared/payrollControls.js';
+import type { PayrollException, PayrollExceptionOwner, PayrollExceptionStatus } from '../../shared/payrollExceptions.js';
 import { r2, type PayrollSettings } from '../../shared/payrollEngine.js';
 import { clean, fail, loadPayrollSettings, loadStructures, needManage, needMonth, needView, ok, PayrollError, runId, runOf, type LineDoc, type RunDoc, type StructureDoc, type Who, type InputRow, type Result } from './payrollKit.js';
 
@@ -140,11 +141,73 @@ const checklist = [
   ['ACCOUNTING','Finance','Accounting journal reconciliation'],
   ['DOCUMENTS','HR','Document Governance records and archive'],
 ] as const;
+function exceptionsForMonth(cid: string, month: string) {
+  return col().where('companyId', '==', cid).where('kind', '==', 'EXCEPTION').where('month', '==', month);
+}
+
+export async function newCalculationExceptions(
+  cid: string, month: string, actorUid: string, issues: { owner: PayrollExceptionOwner; summary: string }[],
+) {
+  const existing = await exceptionsForMonth(cid, month).get();
+  const known = new Set(existing.docs.map((entry) => entry.id));
+  return issues.flatMap(({ summary, owner }) => {
+    const target = ref(cid, 'EXCEPTION', fingerprint([month, summary]));
+    if (known.has(target.id)) return [];
+    known.add(target.id);
+    const at = nowIso();
+    return [{ ref: target, data: {
+      companyId: cid, kind: 'EXCEPTION', month, summary, owner, status: 'OPEN', at, updatedAt: at,
+      events: [{ at, status: 'OPEN', note: 'Flagged during payroll calculation', actorUid }],
+    } }];
+  });
+}
+
+function canHandleException(who: Who, c: Awaited<ReturnType<typeof controls>>, owner: PayrollExceptionOwner) {
+  if (!c.chain.enabled) return who.canManage;
+  return (owner === 'HR' ? c.chain.hr : c.chain.finance).includes(actor(who));
+}
+
+async function updateException(who: Who, month: string, body: Record<string, unknown>): Promise<Result> {
+  needView(who);
+  if ((await runOf(who.cid, month))?.closedAt) return fail(409, 'The payroll period is closed. Record a correction in an open period.');
+  const c = await controls(who.cid);
+  if (!body.id) {
+    needManage(who);
+    const summary = label(body.summary, 500);
+    const owner = body.owner;
+    if (!summary || (owner !== 'HR' && owner !== 'FINANCE')) return fail(400, 'Enter an exception and assign it to HR or Finance.');
+    const id = fingerprint([month, summary]);
+    const target = ref(who.cid, 'EXCEPTION', id);
+    const existing = await target.get();
+    if (existing.exists) return ok({ id: target.id });
+    const at = nowIso();
+    await write(who.cid, 'EXCEPTION', id, {
+      month, summary, owner, status: 'OPEN', updatedAt: at, at,
+      events: [{ at, status: 'OPEN', note: 'Exception recorded', actorUid: actor(who) }],
+    });
+    return ok({ id: target.id });
+  }
+
+  const target = col().doc(label(body.id, 250));
+  const current = (await target.get()).data() as (PayrollException & { companyId: string; kind: string }) | undefined;
+  if (!current || current.companyId !== who.cid || current.kind !== 'EXCEPTION' || current.month !== month) return fail(404, 'Exception not found.');
+  if (!canHandleException(who, c, current.owner)) return fail(403, 'The assigned payroll role must update this exception.');
+  const status = body.status as PayrollExceptionStatus;
+  const note = label(body.note, 500);
+  if (!['OPEN', 'INVESTIGATING', 'RESOLVED'].includes(status) || !note) return fail(400, 'Choose a status and record the action taken.');
+  if (status === current.status) return fail(409, 'Select a different exception status.');
+  const at = nowIso();
+  await target.update({ status, updatedAt: at, events: [...current.events, { at, status, note, actorUid: actor(who) }] });
+  return ok({ id: target.id });
+}
+
 async function closePayrollPeriod(who: Who, month: string): Promise<Result> {
   needView(who);
   const c = await controls(who.cid);
   if (!c.chain.signatory.includes(actor(who))) return fail(403, 'An authorized signatory must close payroll.');
   if (!readyControls(c) || c.periods[month]?.status !== 'FROZEN') return fail(409, 'Configure independent approvals and freeze the period first.');
+  const exceptions = await exceptionsForMonth(who.cid, month).get();
+  if (exceptions.docs.some((entry) => entry.get('status') !== 'RESOLVED')) return fail(409, 'Resolve the open payroll exceptions before closure.');
   const id = runId(who.cid, month);
   const runRef = db().collection('payrollRuns').doc(id);
   const paymentRef = db().collection('payrollPayments').doc(id);
@@ -164,6 +227,10 @@ async function closePayrollPeriod(who: Who, month: string): Promise<Result> {
     if (!payment || payment.companyId !== who.cid || payment.status !== 'CLOSED' || !Array.isArray(payment.instructions)) return fail(409, 'Close the reconciled payment batch first.');
     const totals = paymentSummary(payment.instructions);
     if ((!totals.allPaid && totals.count !== 0) || r2(totals.total) !== run.totals.net) return fail(409, 'Payment results must reconcile with net payroll.');
+    const journal = (await tx.get(db().collection('payrollAccountingJournals').doc(id))).data();
+    if (journal && (journal.companyId !== who.cid || journal.runHash !== run.contentHash || !journal.acknowledgement?.reference)) {
+      return fail(409, 'Reconcile the prepared accounting journal before closing the period.');
+    }
     const evidence = [];
     for (const [code, , title] of checklist) {
       const task = (await tx.get(ref(who.cid, 'TASK', month + '__' + code))).data();
@@ -192,11 +259,15 @@ export async function routeGovernance(action: string, method: string, who: Who, 
     const run = summaries.find(x=>x.month===month);
     const allTasks = checklist.map(([code,owner,title]) => ({ code,owner,title,status:'OPEN',evidence:'', ...tasks.find(t=>t.month===month && t.code===code) }));
     const policyRows = policies.map(({settings: _settings, ...rest})=>rest).sort((a,b)=>b.effectiveMonth.localeCompare(a.effectiveMonth));
+    const register = (await exceptionsForMonth(who.cid, month).get()).docs.map(asData).map(({ companyId: _cid, kind: _kind, ...entry }) => ({
+      ...entry, canUpdate: canHandleException(who, c, entry.owner),
+    })).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     const exceptions = [...(run?.validationErrors||[]),...(run?.warnings||[]),...(run?.skipped||[]).map(s=>s.name+': '+s.reason)];
-    return ok({month, policies:policyRows, profiles:profiles.map(({editorUid: _editor, ...p})=>p), strict:policyRows.some(p=>p.status==='APPROVED'), configured:settings.configured, settingsHash:fingerprint(settings.settings), controlReady:readyControls(c), canReview:isReviewer(c,actor(who)), canClose:c.chain.signatory.includes(actor(who)), run:run?{month:run.month,status:run.status,closedAt:run.closedAt||'',totals:run.totals,policyVersionId:run.policyVersionId||''}:null, trends:summaries.slice(0,12).reverse().map(x=>({month:x.month,status:x.status,totals:x.totals})), exceptions, tasks:allTasks, audit:audits.sort((a,b)=>b.at.localeCompare(a.at)).slice(0,100)});
+    return ok({month, policies:policyRows, profiles:profiles.map(({editorUid: _editor, ...p})=>p), strict:policyRows.some(p=>p.status==='APPROVED'), configured:settings.configured, settingsHash:fingerprint(settings.settings), controlReady:readyControls(c), canReview:isReviewer(c,actor(who)), canClose:c.chain.signatory.includes(actor(who)), run:run?{month:run.month,status:run.status,closedAt:run.closedAt||'',totals:run.totals,policyVersionId:run.policyVersionId||''}:null, trends:summaries.slice(0,12).reverse().map(x=>({month:x.month,status:x.status,totals:x.totals})), exceptions, exceptionRegister: register, tasks:allTasks, audit:audits.sort((a,b)=>b.at.localeCompare(a.at)).slice(0,100)});
   }
-  if (!['policy-propose','policy-decide','profile-verify','governance-task','close-period'].includes(action)) return null;
+  if (!['policy-propose','policy-decide','profile-verify','governance-task','close-period','governance-exception'].includes(action)) return null;
   if (method !== 'POST') return fail(405,'Method not allowed.');
+  if (action === 'governance-exception') return updateException(who, needMonth(b.month), b);
   if (action === 'close-period') return closePayrollPeriod(who, needMonth(b.month));
   if (action === 'policy-propose') {
     needManage(who);

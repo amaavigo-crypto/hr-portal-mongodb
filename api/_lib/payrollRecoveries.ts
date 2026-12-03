@@ -3,7 +3,7 @@ import { PayrollError, type LineDoc } from './payrollKit.js';
 import { r2 } from '../../shared/payrollEngine.js';
 
 /** Read every referenced record before any writes. Reconciliation, not lock, settles recoveries. */
-export async function prepareRecoveryWrites(tx:any,cid:string,month:string,lines:LineDoc[],correctionIds:string[],now:string) {
+export async function prepareRecoveryWrites(tx:any,cid:string,month:string,lines:Pick<LineDoc, 'uid' | 'line'>[],correctionIds:string[],now:string) {
   const writes:{ref:any;data:any}[]=[];
   const loans=new Map<string,{uid:string;amount:number}>();
   const claims=new Map<string,{uid:string;amount:number}>();

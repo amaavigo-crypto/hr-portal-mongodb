@@ -1,11 +1,11 @@
-import { Banknote, ShieldCheck, ClipboardList, DoorOpen, FileCheck, FileText, HandCoins, PlayCircle, Receipt, Percent, Settings, TrendingUp, Inbox, Landmark, Wallet, MessageSquare } from 'lucide-react';
+import { Banknote, ShieldCheck, ClipboardList, DoorOpen, FileCheck, FileText, HandCoins, PlayCircle, Receipt, Percent, Settings, TrendingUp, Inbox, Landmark, Wallet, MessageSquare, ListChecks } from 'lucide-react';
 import { createModuleNav, NavItem } from '../moduleNav';
 
-export const PAYROLL_SECTIONS = ['payslips', 'claims', 'tax', 'queries', 'queryInbox', 'governance', 'run', 'inputs', 'adjustments', 'salaries', 'revisions', 'approvals', 'settlements', 'taxadmin', 'statutory', 'payments', 'controls', 'setup'] as const;
+export const PAYROLL_SECTIONS = ['payslips', 'claims', 'tax', 'queries', 'queryInbox', 'governance', 'monthly', 'run', 'inputs', 'adjustments', 'salaries', 'revisions', 'approvals', 'settlements', 'taxadmin', 'statutory', 'payments', 'controls', 'setup'] as const;
 export type PayrollSection = (typeof PAYROLL_SECTIONS)[number];
 
 export const payrollNav = createModuleNav('amaavigo_payroll_tab', [...PAYROLL_SECTIONS], 'payslips', {
-  payslips: FileText, claims: Receipt, tax: Percent, queries: MessageSquare, queryInbox: Inbox, governance: ShieldCheck, run: PlayCircle, inputs: ClipboardList, adjustments: HandCoins,
+  payslips: FileText, claims: Receipt, tax: Percent, queries: MessageSquare, queryInbox: Inbox, governance: ShieldCheck, monthly: ListChecks, run: PlayCircle, inputs: ClipboardList, adjustments: HandCoins,
   salaries: Wallet, revisions: TrendingUp, approvals: Inbox, settlements: DoorOpen, taxadmin: FileCheck, statutory: Landmark, payments: Banknote, controls: ShieldCheck, setup: Settings,
 });
 
@@ -19,6 +19,7 @@ export function payrollNavItems(me: any | null): NavItem[] {
     { key: 'queries', label: 'My payroll queries', group: 'My pay', show: true },
     { key: 'queryInbox', label: 'Payroll query inbox', group: 'Manage payroll', show: !!me.canManage },
     { key: 'governance', label: 'Payroll overview & governance', group: 'Manage payroll', show: !!me.canView },
+    { key: 'monthly', label: 'Monthly payroll', group: 'Manage payroll', show: !!me.canView },
     { key: 'run', label: 'Payroll run', group: 'Manage payroll', show: !!me.canView },
     { key: 'inputs', label: 'Attendance inputs', group: 'Manage payroll', show: !!me.canView },
     { key: 'adjustments', label: 'Adjustments & loans', group: 'Manage payroll', show: !!me.canView },

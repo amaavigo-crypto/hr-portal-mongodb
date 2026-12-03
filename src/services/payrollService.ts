@@ -17,6 +17,7 @@ export const payrollService = {
   proposePolicy: (b: unknown) => post('policy-propose', b),
   decidePolicy: (b: unknown) => post('policy-decide', b),
   verifyProfile: (b: unknown) => post('profile-verify', b),
+  payrollException: (body: unknown) => post('governance-exception', body),
   closePeriod: (month: string) => post('close-period', { month }),
   governanceTask: (b: unknown) => post('governance-task', b),
   queries: (queue: boolean) => get<{ items: PayrollQuery[] }>('queries', { scope: queue ? 'queue' : 'mine' }),
@@ -51,6 +52,9 @@ export const payrollService = {
   deleteRun: (month: string) => post('delete-run', { month }),
   exportRun: (month: string, kind: string) => get('export', { month, kind }),
   // accounting export
+  accountingJournal: (month: string) => get('accounting-journal', { month }),
+  prepareAccountingJournal: (month: string) => post('accounting-prepare', { month }),
+  acknowledgeAccountingJournal: (body: unknown) => post('accounting-acknowledge', body),
   accountingMapping: () => get('accounting-mapping'),
   saveAccountingMapping: (b: unknown) => post('save-accounting-mapping', b),
   accountingExport: (month: string, format: 'tally' | 'quickbooks' | 'preview', dateFormat?: string) => get('accounting-export', { month, format, dateFormat }),
@@ -84,7 +88,7 @@ export const payrollService = {
   saveSettlement: (b: unknown) => post('save-settlement', b),
   approveSettlement: (uid: string, expectedNet: number) => post('approve-settlement', { uid, expectedNet }),
   reopenSettlement: (uid: string) => post('reopen-settlement', { uid }),
-  paySettlement: (uid: string, paidOn?: string, ref?: string) => post('pay-settlement', { uid, paidOn, ref }),
+  paySettlement: (uid: string, paidOn: string, ref: string, amount: number, evidence: string) => post('pay-settlement', { uid, paidOn, ref, amount, evidence }),
   deleteSettlement: (uid: string) => post('delete-settlement', { uid }),
   // income tax
   taxDeclaration: (fy?: string, uid?: string) => get('tax-declaration', { fy, uid }),

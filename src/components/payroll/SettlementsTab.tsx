@@ -75,6 +75,8 @@ export const SettlementsTab: React.FC<{ canManage: boolean }> = ({ canManage }) 
   const [form, setForm] = useState(blankForm());
   const [paidOn, setPaidOn] = useState(todayIst());
   const [ref, setRef] = useState('');
+  const [amount, setAmount] = useState('');
+  const [evidence, setEvidence] = useState('');
   const { busy, note, run } = useRunner();
 
   const loadList = useCallback(async () => {
@@ -85,6 +87,9 @@ export const SettlementsTab: React.FC<{ canManage: boolean }> = ({ canManage }) 
 
   const open = useCallback(async (id: string) => {
     setUid(id);
+    setRef('');
+    setAmount('');
+    setEvidence('');
     setDetail(null);
     if (!id) return;
     const r = await payrollService.settlement(id);
@@ -185,19 +190,21 @@ export const SettlementsTab: React.FC<{ canManage: boolean }> = ({ canManage }) 
           {s && (
             <>
               <SettlementStatement s={s} company={detail.company} />
-              {canManage && (
+              {(canManage || detail.canReconcile) && (
                 <div className="mt-4 flex flex-wrap items-end gap-2">
-                  {s.status === 'DRAFT' && <button className={btnPrimary} disabled={busy} onClick={() => run(async () => { await payrollService.approveSettlement(uid, s.calc.totals.net); await after(); }, 'Approved. Mark it paid once the money has gone out.')}>Approve</button>}
-                  {s.status === 'APPROVED' && <>
+                  {canManage && s.status === 'DRAFT' && <button className={btnPrimary} disabled={busy} onClick={() => run(async () => { await payrollService.approveSettlement(uid, s.calc.totals.net); await after(); }, 'Approved. Mark it paid once the money has gone out.')}>Approve</button>}
+                  {s.status === 'APPROVED' && detail.canReconcile && <>
                     <Field label="Paid on"><input type="date" className={input} value={paidOn} onChange={(e) => setPaidOn(e.target.value)} /></Field>
                     <Field label="Bank reference"><input className={input} value={ref} onChange={(e) => setRef(e.target.value)} /></Field>
-                    <button className={btnPrimary} disabled={busy} onClick={() => {
-                      if (!window.confirm('Mark as paid? Loans are closed, claims are marked paid and leave paid out comes off the balance. This cannot be undone.')) return;
-                      run(async () => { await payrollService.paySettlement(uid, paidOn, ref); await after(); }, 'Marked as paid.');
-                    }}>Mark as paid</button>
-                    <button className={btnGhost} disabled={busy} onClick={() => run(async () => { await payrollService.reopenSettlement(uid); await after(); }, 'Reopened as a draft.')}>Reopen</button>
+                    <Field label="Reconciled amount"><input type="number" min="0" step="0.01" className={input} value={amount} onChange={(e) => setAmount(e.target.value)} /></Field>
+                    <Field label="Evidence reference"><input className={input} maxLength={500} value={evidence} onChange={(e) => setEvidence(e.target.value)} /></Field>
+                    <button className={btnPrimary} disabled={busy || !paidOn || !amount || !evidence.trim() || (s.calc.totals.net > 0 && !ref.trim())} onClick={() => {
+                      if (!window.confirm('Finalize this settlement and apply the approved recoveries and leave encashment?')) return;
+                      run(async () => { await payrollService.paySettlement(uid, paidOn, ref, Number(amount), evidence); await after(); }, 'Settlement reconciled.');
+                    }}>Reconcile settlement</button>
                   </>}
-                  {s.status !== 'PAID' && <button className={btnDanger} disabled={busy} onClick={() => {
+                  {canManage && s.status === 'APPROVED' && <button className={btnGhost} disabled={busy} onClick={() => run(async () => { await payrollService.reopenSettlement(uid); await after(); }, 'Reopened as a draft.')}>Reopen</button>}
+                  {canManage && s.status !== 'PAID' && <button className={btnDanger} disabled={busy} onClick={() => {
                     if (!window.confirm('Delete this settlement? The person goes back into regular payroll runs.')) return;
                     run(async () => { await payrollService.deleteSettlement(uid); setUid(''); setDetail(null); await loadList(); }, 'Deleted.');
                   }}>Delete</button>}

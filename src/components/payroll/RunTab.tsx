@@ -15,8 +15,9 @@ const Stat: React.FC<{ label: string; value: string; strong?: boolean }> = ({ la
 );
 
 /** Phases 2 to 4: calculate the month, review, approve, lock (releases payslips) and mark paid. */
-export const RunTab: React.FC<{ canManage: boolean }> = ({ canManage }) => {
-  const [month, setMonth] = useState(previousMonth());
+export const RunTab: React.FC<{ canManage: boolean; fixedMonth?: string }> = ({ canManage, fixedMonth }) => {
+  const [selectedMonth, setMonth] = useState(previousMonth());
+  const month = fixedMonth ?? selectedMonth;
   const [data, setData] = useState<{ run: any; lines: any[] } | null>(null);
   const [slipUid, setSlipUid] = useState<string | null>(null);
   const [ov, setOv] = useState<{ uid: string; delta: string; note: string; date: string } | null>(null);
@@ -70,10 +71,12 @@ export const RunTab: React.FC<{ canManage: boolean }> = ({ canManage }) => {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
+        {!fixedMonth && <>
         <button className={btnGhost} onClick={() => setMonth(shiftMonth(month, -1))}>‹</button>
         <input type="month" className={`${input} max-w-[11rem]`} value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} />
         <button className={btnGhost} onClick={() => setMonth(shiftMonth(month, 1))}>›</button>
         <span className="text-sm font-bold text-slate-800 ml-1">{monthLabel(month)}</span>
+        </>}
       </div>
       {note && <Notice tone={note.tone === 'ok' ? 'ok' : 'error'}>{note.text}</Notice>}
 

@@ -1,9 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { inr, payrollService, previousMonth } from '../../services/payrollService';
+import { ExceptionRegister } from './ExceptionRegister';
 import { Card, Field, Notice, btnGhost, btnPrimary, input, useRunner } from '../leave/ui';
 
-export const GovernanceTab: React.FC<{canManage:boolean}> = ({canManage}) => {
-  const [month,setMonth]=useState(previousMonth());
+export const GovernanceTab: React.FC<{canManage:boolean; fixedMonth?: string}> = ({canManage, fixedMonth}) => {
+  const [selectedMonth,setMonth]=useState(previousMonth());
+  const month = fixedMonth ?? selectedMonth;
   const [data,setData]=useState<any>(null);
   const [effective,setEffective]=useState(previousMonth());
   const [evidence,setEvidence]=useState('');
@@ -18,7 +20,7 @@ export const GovernanceTab: React.FC<{canManage:boolean}> = ({canManage}) => {
   const choose=(kind:string,item:any)=>{setReview({kind,item});setReviewNote('');setBank(false);};
   const totals=data?.run?.totals;
   return <div className="space-y-5">
-    <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-bold text-slate-900">Payroll control centre</h2><p className="text-sm text-slate-500">Review employee readiness, policy versions and monthly evidence.</p></div><input type="month" aria-label="Payroll month" className={input} value={month} onChange={e=>e.target.value&&setMonth(e.target.value)}/></div>
+    <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-bold text-slate-900">Payroll control centre</h2><p className="text-sm text-slate-500">Review employee readiness, policy versions and monthly evidence.</p></div>{!fixedMonth && <input type="month" aria-label="Payroll month" className={input} value={month} onChange={e=>e.target.value&&setMonth(e.target.value)}/>}</div>
     {note&&<Notice tone={note.tone==='ok'?'ok':'error'}>{note.text}</Notice>}
     {!data?<p className="text-sm text-slate-500">Loading payroll controls…</p>:<>
       {!data.strict&&<Notice>Legacy payroll is not compliant with the controlled specification. Configure three independent approval roles, then submit and approve a CA-reviewed policy.</Notice>}
@@ -39,9 +41,10 @@ export const GovernanceTab: React.FC<{canManage:boolean}> = ({canManage}) => {
       <Card title="Monthly exceptions" subtitle="Resolve source-data problems before approval. Evidence tasks do not override calculation blockers.">
         {data.exceptions.length?data.exceptions.map((e:string,i:number)=><div className="rounded-lg bg-amber-50 text-amber-900 px-3 py-2 mb-2 text-sm" key={i}>{e}</div>):<p className="text-sm text-slate-500">No exceptions recorded for this run.</p>}
       </Card>
+      <ExceptionRegister key={month} month={month} entries={data.exceptionRegister} canCreate={canManage} closed={!!data.run?.closedAt} onChange={load} />
       <Card title="Period closure" subtitle="Record filing, accounting and document references after reconciliation."
         right={data.run?.closedAt ? <span className="text-sm font-medium text-slate-600">Closed</span> : data.canClose && data.run?.status === 'PAID' &&
-          <button className={btnPrimary} disabled={busy || data.tasks.some((task: any) => task.status !== 'DONE')}
+          <button className={btnPrimary} disabled={busy || data.tasks.some((task: any) => task.status !== 'DONE') || data.exceptionRegister.some((entry: any) => entry.status !== 'RESOLVED')}
             onClick={() => act(() => payrollService.closePeriod(month), 'Payroll period closed.')}>Close period</button>}>
 
         <div className="divide-y divide-slate-100">{data.tasks.map((t:any)=><div key={t.code} className="py-3 flex flex-wrap justify-between items-center gap-2"><div><div className="font-medium text-sm">{t.title}</div><div className="text-xs text-slate-500">{t.owner} · {t.status}{t.evidence?' · '+t.evidence:''}</div></div>{canManage&&!data.run?.closedAt&&<button className={btnGhost} onClick={()=>choose('task',t)}>{t.status==='DONE'?'Update evidence':'Record evidence'}</button>}</div>)}</div>

@@ -199,6 +199,22 @@ assert.ok(sales && support);
 assert.equal(r2(sales.gross + support.gross), emp.line.gross, 'split adds back to the whole, to the paisa');
 assert.ok(rep.rows.find((r: any) => r.id === '__none'), 'people without an allocation are shown, not hidden');
 
+// Freeze the accounting journal and require a separate reviewer to reconcile the posted total.
+await ok(PM, 'POST', 'save-accounting-mapping', { ledgers: {}, company: 'Acme Test' });
+const journal = (await ok(PM, 'POST', 'accounting-prepare', { month: M1 })).record;
+await ok(PM, 'POST', 'save-accounting-mapping', { company: 'Different Test Company' });
+const exported = await ok(PV, 'GET', 'accounting-export', {}, { month: M1, format: 'tally' });
+assert.ok(exported.text.includes('Acme Test'));
+assert.ok(!exported.text.includes('Different Test Company'));
+const acknowledgement = {
+  month: M1, expectedHash: journal.hash, system: 'TALLY', reference: 'JV-123',
+  amount: journal.journal.debit, evidence: 'Matched ledger export',
+};
+assert.equal((await call(PM, 'POST', 'accounting-acknowledge', acknowledgement)).status, 403);
+assert.equal((await call(FIN, 'POST', 'accounting-acknowledge', { ...acknowledgement, amount: acknowledgement.amount + 1 })).status, 409);
+const recorded = await ok(FIN, 'POST', 'accounting-acknowledge', acknowledgement);
+assert.equal(recorded.record.acknowledgement.reference, 'JV-123');
+
 // Closure verifies the controlled policy and captured evidence beyond bank payment.
 assert.equal((await call(PM, 'POST', 'close-period', { month: M1 })).status, 403);
 assert.equal((await call(SIG, 'POST', 'close-period', { month: M1 })).status, 409);
@@ -211,12 +227,24 @@ assert.match((await call(SIG, 'POST', 'close-period', { month: M1 })).json.error
 const evidence = { month: M1, status: 'DONE', evidence: 'Reconciled test reference' };
 const codes = ['INPUTS', 'REVIEW', 'BANK', 'STATUTORY', 'ACCOUNTING', 'DOCUMENTS'];
 for (const code of codes) await ok(PM, 'POST', 'governance-task', { ...evidence, code });
+const reported = await ok(PM, 'POST', 'governance-exception', {
+  month: M1, summary: 'Verify transfer acknowledgement', owner: 'FINANCE',
+});
+const resolveException = { month: M1, id: reported.id, status: 'RESOLVED', note: 'Acknowledgement reconciled' };
+assert.equal((await call(H2, 'POST', 'governance-exception', resolveException)).status, 403);
+assert.equal((await call(FIN, 'POST', 'governance-exception', { ...resolveException, month: M2 })).status, 404);
+assert.equal((await call(SIG, 'POST', 'close-period', { month: M1 })).status, 409);
+await ok(FIN, 'POST', 'governance-exception', resolveException);
+const register = (await ok(PV, 'GET', 'governance', {}, { month: M1 })).exceptionRegister;
+assert.equal(register[0].status, 'RESOLVED');
+assert.equal(register[0].events.length, 2);
 const period = await ok(SIG, 'POST', 'close-period', { month: M1 });
 assert.ok(period.closedAt);
 assert.equal((await ok(SIG, 'POST', 'close-period', { month: M1 })).closedAt, period.closedAt, 'closure is idempotent');
 const closedPeriod = (await ok(PV, 'GET', 'run', {}, { month: M1 })).run;
 assert.equal(closedPeriod.status, 'PAID', 'closure preserves employee payslip release');
 assert.equal(closedPeriod.closureEvidence.length, 6);
+assert.equal((await call(FIN, 'POST', 'governance-exception', { ...resolveException, status: 'OPEN' })).status, 409);
 assert.equal((await call(PM, 'POST', 'governance-task', { ...evidence, code: 'BANK' })).status, 409);
 assert.equal((await call(PM, 'POST', 'save-challan', { month: M1, authority: 'PF', amount: 10 })).status, 409);
 
