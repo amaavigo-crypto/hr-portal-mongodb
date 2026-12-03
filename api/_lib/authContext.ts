@@ -37,7 +37,9 @@ export async function authenticate(headers: Record<string, any> | undefined): Pr
   let decoded: any;
   try {
     decoded = await adminAuth().verifyIdToken(token);
-  } catch {
+  } catch (err: any) {
+    // The person only sees a generic message; the server log says why (missing or wrong service account, expired token, ...).
+    console.error('[auth] sign-in token could not be verified:', err?.code || '', err?.message || err);
     throw new AuthError(401, 'Your session has expired. Please sign in again.');
   }
 
