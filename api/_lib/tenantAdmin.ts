@@ -15,6 +15,7 @@ import { checkProfile } from '../../shared/companyProfile.js';
 import { randomBytes } from 'node:crypto';
 import type { DocumentReference, Firestore, Query } from 'firebase-admin/firestore';
 import { FieldValue } from './fieldValue.js';
+import { removeCompanyLibraryFiles } from './libraryApi.js';
 import { auditTrailRoute } from './auditTrailApi.js';
 import { routeData } from './dataApi.js';
 import { adminApp, adminAuth, adminDb, isAdminConfigured } from './firebaseAdmin.js';
@@ -448,6 +449,9 @@ async function deleteCompany(headers: Record<string, any>, body: any): Promise<T
       if (Date.now() > deadline) return finish(false);
     }
   }
+
+  // Library files on disk; their records are removed with the other collections below.
+  await removeCompanyLibraryFiles(companyId);
 
   // 3. Every other collection, discovered at run time so new features are covered without changing this code.
   const names = (await db().listCollections()).map((c) => c.id).filter((n) => !PURGE_SKIP.has(n) && !purged.has(n));

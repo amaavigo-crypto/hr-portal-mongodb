@@ -1,10 +1,29 @@
 /** Supporting records: company registration details, uploads, email limits, profile photos and Ask HR. */
-import { collection, defineSchema, reqStr, tenant, Mixed } from './helpers.js';
+import { collection, defineSchema, oneOf, reqStr, tenant, Mixed } from './helpers.js';
 
 export const support = {
   companyProfiles: collection(
     'Registration details of a company: contact mobile, head office, branches and GSTIN. Document id = company id.',
     defineSchema({ ...tenant, mobile: Mixed, headOffice: Mixed, branches: [Mixed], gstin: String, updatedAt: String }),
+  ),
+  libraryEntries: collection(
+    'File Library folders and files. Server-only; file bytes are on disk in data/library/<companyId>/<id>.',
+    defineSchema({
+      id: String,
+      ...tenant,
+      ownerId: reqStr,
+      parentId: String,
+      kind: oneOf(['folder', 'file'], true),
+      name: reqStr,
+      access: oneOf(['private', 'company', 'department']),
+      departmentId: String,
+      createdAt: String,
+      size: Number,
+      sha256: String,
+      deletedAt: String,
+      deletedBy: String,
+      deletedWith: String,
+    }),
   ),
   storageUploads: collection(
     "Document files saved on the server's disk and the company that owns each one.",
