@@ -215,6 +215,18 @@ assert.equal((await call(FIN, 'POST', 'accounting-acknowledge', { ...acknowledge
 const recorded = await ok(FIN, 'POST', 'accounting-acknowledge', acknowledgement);
 assert.equal(recorded.record.acknowledgement.reference, 'JV-123');
 
+const statutory = await ok(PV, 'GET', 'statutory-dues', {}, { month: M1 });
+const pf = statutory.rows.find((row: any) => row.authority === 'PF');
+const receipt = { month: M1, authority: 'PF', reference: 'Receipt-123', evidence: 'Matched remittance statement' };
+assert.equal((await call(FIN, 'POST', 'statutory-confirm-remittance', receipt)).status, 409, 'deposit has not been recorded');
+const deposit = await ok(PM, 'POST', 'save-challan', {
+  month: M1, authority: 'PF', amount: pf.amount, challanNo: 'Deposit-123', paidOn: istToday(),
+});
+assert.equal((await call(PM, 'POST', 'statutory-confirm-remittance', receipt)).status, 403);
+const reviewed = await ok(FIN, 'POST', 'statutory-confirm-remittance', receipt);
+assert.equal(reviewed.record.amount, pf.amount);
+assert.equal((await call(PM, 'POST', 'delete-challan', { id: deposit.id })).status, 409);
+
 // Closure verifies the controlled policy and captured evidence beyond bank payment.
 assert.equal((await call(PM, 'POST', 'close-period', { month: M1 })).status, 403);
 assert.equal((await call(SIG, 'POST', 'close-period', { month: M1 })).status, 409);

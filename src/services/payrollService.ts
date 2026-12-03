@@ -59,6 +59,7 @@ export const payrollService = {
   saveAccountingMapping: (b: unknown) => post('save-accounting-mapping', b),
   accountingExport: (month: string, format: 'tally' | 'quickbooks' | 'preview', dateFormat?: string) => get('accounting-export', { month, format, dateFormat }),
   // statutory filings
+  confirmStatutoryRemittance: (body: unknown) => post('statutory-confirm-remittance', body),
   statutoryDues: (month: string) => get('statutory-dues', { month }),
   statutoryFile: (month: string, kind: 'ecr' | 'esi' | 'lwf') => get('statutory-file', { month, kind }),
   statutoryTds: (fy: string, quarter: number) => get('statutory-tds', { fy, quarter: String(quarter) }),
