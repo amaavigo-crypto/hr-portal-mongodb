@@ -20,6 +20,7 @@ export function HistoricalPayroll({ canManage }: { canManage: boolean }) {
   const [people, setPeople] = useState<{ uid: string; name: string }[]>([]);
   const [uid, setUid] = useState('');
   const [source, setSource] = useState<any>(null);
+  const [revisionId, setRevisionId] = useState('');
   const [component, setComponent] = useState('');
   const [segment, setSegment] = useState('');
   const [amount, setAmount] = useState('');
@@ -51,6 +52,7 @@ export function HistoricalPayroll({ canManage }: { canManage: boolean }) {
   const openEmployee = (employeeUid: string) => {
     setUid(employeeUid);
     setSource(null);
+    setRevisionId('');
     setComponent('');
     setSegment('');
     setAmount('');
@@ -60,8 +62,8 @@ export function HistoricalPayroll({ canManage }: { canManage: boolean }) {
   };
 
   const change = {
-    ...(segment ? { salarySegmentStart: segment } : {}),
-    salary: component && amount !== '' ? { [component]: Number(amount) } : {},
+    ...(revisionId ? { revisionId } : segment ? { salarySegmentStart: segment } : {}),
+    salary: !revisionId && component && amount !== '' ? { [component]: Number(amount) } : {},
     attendance: date ? [{ date, fraction: Number(fraction) }] : [],
   };
 
@@ -80,7 +82,14 @@ export function HistoricalPayroll({ canManage }: { canManage: boolean }) {
         run(async () => setPreview((await payrollService.previewHistoricalPayroll({ month, uid, change })).preview));
       }} onChange={() => setPreview(null)}>
         <div className="grid gap-3 sm:grid-cols-2">
-          {!!source.salarySegments.length && <Field label="Effective salary segment">
+          {source.revisions?.length > 0 && <Field label="Approved salary revision">
+            <select className={input} value={revisionId} onChange={(event) => setRevisionId(event.target.value)}>
+              <option value="">Enter a correction manually</option>
+              {source.revisions.map((revision: { id: string; effectiveFrom: string }) =>
+                <option key={revision.id} value={revision.id}>Effective {revision.effectiveFrom}</option>)}
+            </select>
+          </Field>}
+          {!revisionId && !!source.salarySegments.length && <Field label="Effective salary segment">
             <select className={input} value={segment} onChange={(event) => {
               setSegment(event.target.value);
               setComponent('');
@@ -89,7 +98,7 @@ export function HistoricalPayroll({ canManage }: { canManage: boolean }) {
               {source.salarySegments.map((entry: any) => <option key={entry.effectiveFrom}>{entry.effectiveFrom}</option>)}
             </select>
           </Field>}
-          <Field label="Salary component"><select className={input} value={component} disabled={!!source.salarySegments.length && !segment} onChange={(event) => {
+          {!revisionId && <><Field label="Salary component"><select className={input} value={component} disabled={!!source.salarySegments.length && !segment} onChange={(event) => {
             setComponent(event.target.value);
             const selected = source.salarySegments.find((entry: any) => entry.effectiveFrom === segment);
             setAmount((selected?.amounts ?? source.amounts)[event.target.value] ?? '');
@@ -97,7 +106,7 @@ export function HistoricalPayroll({ canManage }: { canManage: boolean }) {
             <option value="">No salary change</option>
             {source.components.map((item: any) => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select></Field>
-          <Field label="Corrected full-month amount"><input type="number" step="0.01" min="0" className={input} disabled={!component} value={amount} onChange={(event) => setAmount(event.target.value)} /></Field>
+          <Field label="Corrected full-month amount"><input type="number" step="0.01" min="0" className={input} disabled={!component} value={amount} onChange={(event) => setAmount(event.target.value)} /></Field></>}
           {Object.keys(source.payableByDate).length > 0 && <>
             <Field label="Corrected attendance date"><select className={input} value={date} onChange={(event) => setDate(event.target.value)}>
               <option value="">No attendance change</option>
@@ -106,7 +115,7 @@ export function HistoricalPayroll({ canManage }: { canManage: boolean }) {
             <Field label="Corrected payable fraction"><input className={input} type="number" min="0" max="1" step="0.01" required={!!date} disabled={!date} value={fraction} onChange={(event) => setFraction(event.target.value)} /></Field>
           </>}
         </div>
-        <button className={btnPrimary} disabled={busy || (!component && !date)}>Calculate difference</button>
+        <button className={btnPrimary} disabled={busy || (!revisionId && !component && !date)}>Calculate difference</button>
       </form>}
       {preview && <div className="mt-4 space-y-3">
         <Differences report={preview.report} />

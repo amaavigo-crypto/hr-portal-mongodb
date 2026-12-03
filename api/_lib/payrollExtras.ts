@@ -10,6 +10,7 @@
  *   payrollClaimFiles/{claimId}           the bill, kept apart from the claim so lists stay small
  *   payrollSettlements/{companyId__uid}   one full and final settlement per person: DRAFT > APPROVED > PAID
  */
+import { historicalRevisionHash } from './payrollHistoricalApi.js';
 import { base64Bytes, ensureStorageRoom } from './usage.js';
 import {
   addDays, cycleOf, daysBetween, isIsoDate, istToday, typeStartMonth,
@@ -100,6 +101,12 @@ async function revisionsList(who: Who, q: any): Promise<Result> {
   return ok({ items, strict: await strictPayroll(who.cid), canReview: await canReviewPayroll(who) });
 }
 
+async function hasReconciledRevisionCorrection(cid: string, id: string) {
+  const records = await db().collection('payrollHistoricalCorrections').where('companyId', '==', cid)
+    .where('revisionId', '==', id).where('status', 'in', ['QUEUED', 'POSTED']).limit(1).get();
+  return !records.empty;
+}
+
 async function saveRevision(who: Who, body: any): Promise<Result> {
   needManage(who);
   const { settings, configured } = await loadPayrollSettings(who.cid);
@@ -130,6 +137,7 @@ async function saveRevision(who: Who, body: any): Promise<Result> {
     const snap = await db().collection('payrollRevisions').doc(id).get();
     if (!snap.exists || snap.get('companyId') !== who.cid) return fail(404, 'Revision not found.');
     if (!['SCHEDULED','PENDING_REVIEW'].includes(snap.get('status'))) throw new PayrollError(409, 'Only an unapplied revision can be edited.');
+    if (await hasReconciledRevisionCorrection(who.cid, id)) return fail(409, 'Reconcile the posted or queued historical correction before editing this revision.');
   }
   const ref = db().collection('payrollRevisions').doc(id || db().collection('payrollRevisions').doc().id);
   const doc: RevisionDoc = {
@@ -158,6 +166,7 @@ async function cancelRevision(who: Who, body: any): Promise<Result> {
   const snap = await ref.get();
   if (!snap.exists || snap.get('companyId') !== who.cid) return fail(404, 'Revision not found.');
   if (!['SCHEDULED','PENDING_REVIEW'].includes(snap.get('status'))) throw new PayrollError(409, 'Only an unapplied revision can be cancelled.');
+  if (await hasReconciledRevisionCorrection(who.cid, ref.id)) return fail(409, 'Reconcile the posted or queued historical correction before cancelling this revision.');
   await ref.update({ status: 'CANCELLED' });
   return ok({});
 }
@@ -180,10 +189,15 @@ async function applyRevisions(who: Who, body: any): Promise<Result> {
     .sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom) || a.createdAt.localeCompare(b.createdAt));
   if (due.length === 0) return ok({ month, items: [], applied: false });
   if(strict && due.some(r=>!r.reviewedByUid)) return fail(409,'Re-submit legacy scheduled revisions for independent review before applying.');
-  if(strict && due.some(r=>r.effectiveFrom.slice(0,7)<month)) return fail(409,'Historical revisions need a Finance-reviewed original-rule arrears calculation before application.');
+
+  const retroactive = strict ? due.filter((revision) => revision.effectiveFrom.slice(0, 7) < month) : [];
+  if (retroactive.some((revision) => due.filter((candidate) => candidate.uid === revision.uid).length > 1)) {
+    return fail(409, 'Apply one backdated revision per employee at a time to avoid overlapping historical corrections.');
+  }
 
   const earliest = due[0].effectiveFrom.slice(0, 7);
   const paidByMonth = new Map<string, Map<string, PayrollLine>>();
+  const sourceRuns = new Map<string, { status: string; contentHash: string }>();
   const runSnap = await db().collection('payrollRuns').where('companyId', '==', who.cid).get();
   for (const d of runSnap.docs) {
     const m = String(d.get('month'));
@@ -191,9 +205,39 @@ async function applyRevisions(who: Who, body: any): Promise<Result> {
       throw new PayrollError(409, `The ${m} payroll is still ${String(d.get('status')).toLowerCase()}. Lock or delete it first so the arrears for that month are worked out correctly.`);
     }
     if (m < earliest || m >= month || !['LOCKED', 'PAID'].includes(String(d.get('status')))) continue;
+    sourceRuns.set(m, { status: d.get('status'), contentHash: d.get('contentHash') });
     const map = new Map<string, PayrollLine>();
     (await loadLines(who.cid, m)).forEach((l) => map.set(l.uid, l.line));
     paidByMonth.set(m, map);
+  }
+
+  const reconciled = new Map<string, { month: string; amount: number }[]>();
+  for (const revision of retroactive) {
+    if (!revision.reviewedByUid || !revision.reviewedAt) return fail(409, 'The backdated revision requires independent approval.');
+    const revisionHash = historicalRevisionHash({
+      effectiveFrom: revision.effectiveFrom, amounts: revision.amounts, reviewedByUid: revision.reviewedByUid, reviewedAt: revision.reviewedAt,
+    });
+    const [corrections, versions] = await Promise.all([
+      db().collection('payrollHistoricalCorrections').where('companyId', '==', who.cid).where('uid', '==', revision.uid)
+        .where('revisionHash', '==', revisionHash).get(),
+      db().collection('payrollSalaryVersions').where('companyId', '==', who.cid).where('uid', '==', revision.uid).get(),
+    ]);
+    if (!versions.docs.length || versions.docs.some((doc) => doc.get('effectiveFrom') >= revision.effectiveFrom)) {
+      return fail(409, 'Reconcile existing salary versions before applying a backdated revision.');
+    }
+    const periods: { month: string; amount: number }[] = [];
+    for (const [period, lines] of paidByMonth) {
+      if (period < revision.effectiveFrom.slice(0, 7) || !lines.has(revision.uid)) continue;
+      const sourceRun = sourceRuns.get(period)!;
+      const correction = corrections.docs.find((doc) => doc.get('month') === period && doc.get('change')?.revisionId === revision.id &&
+        doc.get('sourceHash') === sourceRun.contentHash && ['QUEUED', 'POSTED'].includes(doc.get('status')) &&
+        doc.get('postingMonth') <= month && (doc.get('status') !== 'QUEUED' || doc.get('postingMonth') === month));
+      if (sourceRun.status !== 'PAID' || !correction) {
+        return fail(409, `Reconcile the approved revision using the historical payroll correction for ${period} before applying it.`);
+      }
+      periods.push({ month: period, amount: correction.get('report').net });
+    }
+    reconciled.set(revision.id, periods.sort((a, b) => a.month.localeCompare(b.month)));
   }
 
   const items: any[] = [];
@@ -209,7 +253,14 @@ async function applyRevisions(who: Who, body: any): Promise<Result> {
     }
     const attributed = new Map<string, { month: string; amount: number }[]>();
     const monthsOut: { month: string; amount: number }[] = [];
-    for (const [m, lines] of [...paidByMonth.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+    if (strict) {
+      for (const revision of mine) {
+        const matched = reconciled.get(revision.id) || [];
+        attributed.set(revision.id, matched);
+        monthsOut.push(...matched);
+      }
+    }
+    for (const [m, lines] of (strict ? [] : [...paidByMonth.entries()]).sort((a, b) => a[0].localeCompare(b[0]))) {
       const line = lines.get(uid);
       if (!line) continue;
       const rev = [...mine].reverse().find((r) => r.effectiveFrom.slice(0, 7) <= m);
@@ -241,7 +292,17 @@ async function applyRevisions(who: Who, body: any): Promise<Result> {
       },
     });
     for (const r of mine) {
-      await recordVersion(who.cid, uid, { effectiveFrom: r.effectiveFrom, amounts: r.amounts, annualCtc: r.annualCtc, source: 'REVISION', by, note: r.note });
+      if (strict) {
+        const versions = db().collection('payrollSalaryVersions');
+        const first = (await versions.where('companyId', '==', who.cid).where('uid', '==', uid).get()).empty;
+        ops.push({
+          ref: versions.doc(`${structureId(who.cid, uid)}__revision__${r.id}`),
+          data: { companyId: who.cid, uid, effectiveFrom: first ? '2000-01-01' : r.effectiveFrom,
+            amounts: r.amounts, annualCtc: r.annualCtc, source: 'REVISION', revisionId: r.id, by, note: r.note, at: now },
+        });
+      } else {
+        await recordVersion(who.cid, uid, { effectiveFrom: r.effectiveFrom, amounts: r.amounts, annualCtc: r.annualCtc, source: 'REVISION', by, note: r.note });
+      }
       const rows = attributed.get(r.id) || [];
       ops.push({
         ref: db().collection('payrollRevisions').doc(r.id),
@@ -251,7 +312,7 @@ async function applyRevisions(who: Who, body: any): Promise<Result> {
         }),
       });
     }
-    if (total !== 0) {
+    if (!strict && total !== 0) {
       const first = monthsOut[0].month;
       const lastM = monthsOut[monthsOut.length - 1].month;
       ops.push({
@@ -263,7 +324,10 @@ async function applyRevisions(who: Who, body: any): Promise<Result> {
       });
     }
   }
-  if (!dryRun) await commitChunks(ops);
+  if (!dryRun && strict) {
+    if (ops.length > 400) return fail(409, 'Apply fewer salary revisions in one operation.');
+    await runPayrollTransaction(async (tx) => { for (const operation of ops) tx.set(operation.ref, clean(operation.data)); });
+  } else if (!dryRun) await commitChunks(ops);
   return ok({ month, items, applied: !dryRun });
 }
 

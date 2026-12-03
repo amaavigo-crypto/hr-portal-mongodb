@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { isIsoDate } from '../../shared/leaveEngine.js';
 import { r2, sum } from '../../shared/payrollDecimal.js';
 import { calculateLine, type HistoricalMovement, type LineInput } from '../../shared/payrollEngine.js';
 import { db, nowIso, str } from './leaveCore.js';
@@ -11,6 +12,7 @@ import { fullMonthFacts, monthlyTds } from './payrollTax.js';
 interface Change {
   salary: Record<string, number>;
   salarySegmentStart?: string;
+  revisionId?: string;
   attendance: { date: string; fraction: number }[];
 }
 
@@ -35,7 +37,18 @@ function requireReplay(line: LineDoc) {
   return { ...source, structure: source.structure };
 }
 
-function correction(line: LineDoc, value: any, componentIds: Set<string>): Change {
+export interface HistoricalSalaryRevision {
+  effectiveFrom: string;
+  amounts: Record<string, number>;
+  reviewedByUid: string;
+  reviewedAt: string;
+}
+
+export function historicalRevisionHash(revision: HistoricalSalaryRevision) {
+  return fingerprint([revision.effectiveFrom, revision.amounts, revision.reviewedByUid, revision.reviewedAt]);
+}
+
+function correction(line: LineDoc, value: any, componentIds: Set<string>, revisionId: string): Change {
   const salary: Record<string, number> = {};
   if (value?.salary != null) {
     if (typeof value.salary !== 'object' || Array.isArray(value.salary)) throw new PayrollError(400, 'Enter salary changes by component.');
@@ -62,20 +75,37 @@ function correction(line: LineDoc, value: any, componentIds: Set<string>): Chang
       attendance.push({ date, fraction });
     }
   }
-  if (!attendance.length && !Object.keys(salary).length) throw new PayrollError(400, 'Provide at least one historical correction.');
+  if (revisionId && Object.keys(salary).length) throw new PayrollError(400, 'Use the independently approved revision amounts for a revision replay.');
+  if (!attendance.length && !Object.keys(salary).length && !revisionId) throw new PayrollError(400, 'Provide at least one historical correction.');
   const segments = line.calculationSnapshot?.salarySegments;
   const salarySegmentStart = value?.salarySegmentStart;
   if (segments && Object.keys(salary).length && !segments.some((segment) => segment.effectiveFrom === salarySegmentStart)) {
     throw new PayrollError(400, 'Select the archived effective salary segment to correct.');
   }
-  return { salary, attendance, ...(segments && Object.keys(salary).length ? { salarySegmentStart } : {}) };
+  return { salary, attendance, ...(revisionId ? { revisionId } : {}), ...(segments && Object.keys(salary).length ? { salarySegmentStart } : {}) };
 }
 
 async function replay(who: Who, month: string, uid: string, value: unknown) {
   const { run, line } = await loadSource(who, month, uid);
   const source = requireReplay(line);
   const settings = run.calculationRules!;
-  const change = correction(line, value, new Set(settings.components.filter((component) => component.active).map((component) => component.id)));
+  const revisionId = str((value as { revisionId?: unknown } | null)?.revisionId, 128);
+  const componentIds = new Set(settings.components.filter((component) => component.active).map((component) => component.id));
+  const change = correction(line, value, componentIds, revisionId);
+  let revision: HistoricalSalaryRevision | undefined;
+  if (revisionId) {
+    if (!/^[a-zA-Z0-9_-]+$/.test(revisionId)) throw new PayrollError(400, 'Choose an approved salary revision.');
+    const doc = (await db().collection('payrollRevisions').doc(revisionId).get()).data();
+    if (!doc || doc.companyId !== who.cid || doc.uid !== uid) throw new PayrollError(404, 'Salary revision not found.');
+    if (!['SCHEDULED', 'APPLIED'].includes(doc.status) || !doc.reviewedByUid || !doc.reviewedAt ||
+      !isIsoDate(doc.effectiveFrom) || doc.effectiveFrom > dateRange(line).end) {
+      throw new PayrollError(409, 'An independently approved revision effective in this payroll is required.');
+    }
+    if (Object.entries(doc.amounts).some(([id, amount]) => !componentIds.has(id) && amount !== 0)) {
+      throw new PayrollError(409, 'The approved revision uses components missing from the archived policy.');
+    }
+    revision = doc as HistoricalSalaryRevision;
+  }
   const byDate = { ...source.payableByDate };
   for (const edit of change.attendance) byDate[edit.date] = edit.fraction * dateRange(line).unit;
   const baseline: LineInput = {
@@ -106,10 +136,23 @@ async function replay(who: Who, month: string, uid: string, value: unknown) {
   }
   const paidDays = change.attendance.length ? r2(sum(Object.values(byDate))) : baseline.paidDays;
   let amounts = { ...source.salaryAmounts, ...change.salary };
-  if (source.salarySegments?.length) {
-    const segments = source.salarySegments.map((segment) => segment.effectiveFrom === change.salarySegmentStart
-      ? { ...segment, amounts: { ...segment.amounts, ...change.salary } }
-      : segment);
+  let segments = source.salarySegments?.map((segment) => segment.effectiveFrom === change.salarySegmentStart
+    ? { ...segment, amounts: { ...segment.amounts, ...change.salary } }
+    : segment);
+  if (revision) {
+    const employmentStart = [month + '-01', dateRange(line).start || month + '-01'].sort().at(-1)!;
+    const effectiveFrom = revision.effectiveFrom > employmentStart ? revision.effectiveFrom : employmentStart;
+    const prior = segments || [{ effectiveFrom: employmentStart, amounts: source.salaryAmounts }];
+    if (prior.some((segment) => segment.effectiveFrom > effectiveFrom)) {
+      throw new PayrollError(409, 'A later archived salary version overlaps this revision. Reconcile the effective dates before applying it.');
+    }
+    const revisedAmounts = Object.fromEntries([...componentIds].map((id) => [id, revision.amounts[id] || 0]));
+    segments = [...prior.filter((segment) => segment.effectiveFrom < effectiveFrom), { effectiveFrom, amounts: revisedAmounts }];
+    if (segments.length > 1 && !source.payableByDate && (settings.daysBasis !== 'CALENDAR' || paidDays !== line.inputs.monthDays)) {
+      throw new PayrollError(409, 'The revision needs archived daily payable units for this period.');
+    }
+  }
+  if (segments?.length) {
     const blended = blendSalarySegments(segments, { monthDays: line.inputs.monthDays, paidDays }, settings,
       source.payableByDate ? byDate : undefined);
     if (blended.errors.length) throw new PayrollError(409, blended.errors[0]);
@@ -129,6 +172,7 @@ async function replay(who: Who, month: string, uid: string, value: unknown) {
   };
   const result = {
     month, uid, sourceVersionId: run.calculationVersionId, sourceHash: run.contentHash, change,
+    ...(revision ? { revisionId, revisionHash: historicalRevisionHash(revision) } : {}),
     original: financial(original), corrected: financial(corrected), report,
   };
   return { ...result, hash: fingerprint(result) };
@@ -228,6 +272,12 @@ async function unscheduleHistoricalCorrection(who: Who, body: any): Promise<Resu
   if (prior.status !== 'QUEUED' || prior.hash !== body?.hash || !reason) return fail(409, 'Confirm the scheduled correction and enter a reason.');
   await needOpenMonth(who.cid, prior.postingMonth);
   await guardFrozen(who.cid, prior.postingMonth);
+  if (prior.revisionId) {
+    const revision = (await db().collection('payrollRevisions').doc(prior.revisionId).get()).data();
+    if (revision?.companyId === who.cid && revision.status === 'APPLIED') {
+      return fail(409, 'This correction is committed to an applied salary revision. Reconcile it in the assigned period.');
+    }
+  }
   await runPayrollTransaction(async (tx) => {
     if (fingerprint((await tx.get(target)).data()) !== fingerprint(prior)) throw new PayrollError(409, 'The correction changed.');
     const linked = await Promise.all((prior.leaveCorrectionIds || []).map(async (id: string) => {
@@ -253,7 +303,11 @@ export async function routeHistoricalPayroll(action: string, method: string, who
   if (action === 'historical-source' && method === 'GET') {
     const { run, line } = await loadSource(who, needMonth(query.month), str(query.uid, 128));
     const source = requireReplay(line);
+    const revisions = await db().collection('payrollRevisions').where('companyId', '==', who.cid).where('uid', '==', line.uid)
+      .where('status', '==', 'SCHEDULED').get();
     return ok({
+      revisions: revisions.docs.filter((doc) => doc.get('reviewedByUid') && doc.get('effectiveFrom') <= dateRange(line).end)
+        .map((doc) => ({ id: doc.id, effectiveFrom: doc.get('effectiveFrom') })),
       amounts: source.salaryAmounts, salarySegments: source.salarySegments || [], components: run.calculationRules?.components.filter((component) => component.active),
       payableByDate: source.payableByDate || {}, ...dateRange(line),
     });

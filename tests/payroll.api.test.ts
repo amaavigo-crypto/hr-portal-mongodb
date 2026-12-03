@@ -455,4 +455,33 @@ assert.equal(forecastReport.forecast.gross, r2((forecastReport.totals.gross + pa
 assert.ok(forecastReport.operational);
 assert.equal((await ok(analyst, 'GET', 'analytics', {}, { month: NEXT })).operational, null);
 
+// Independently approved backdated salary revisions must reconcile the original payroll before application.
+const revisedSource = await ok(PV, 'GET', 'historical-source', {}, { month: postingMonth, uid: 'u_other' });
+const effectiveFrom = `${postingMonth}-16`;
+const revisionTarget = addDays(`${postingMonth}-01`, 40).slice(0, 7);
+fdb.seed('payrollGovernance', `${CID}__POLICY__revision-test`, {
+  companyId: CID, kind: 'POLICY', status: 'APPROVED', effectiveMonth: revisionTarget, settings: paid.run.calculationRules,
+});
+fdb.seed('payrollControls', CID, { companyId: CID, chain: { finance: ['u_fin'] } });
+const revision = await ok(PM, 'POST', 'save-revision', {
+  uid: 'u_other', effectiveFrom, amounts: { ...revisedSource.amounts, [basic]: revisedSource.amounts[basic] + 1000 },
+  note: 'Approved backdated increase',
+});
+const revisionReplay = { month: postingMonth, uid: 'u_other', change: { revisionId: revision.id } };
+assert.equal((await call(PM, 'POST', 'historical-preview', revisionReplay)).status, 409);
+await ok(reviewer, 'POST', 'decide-revision', { id: revision.id, decision: 'APPROVE', note: 'Reviewed compensation approval' });
+assert.equal((await call(PM, 'POST', 'apply-revisions', { month: revisionTarget })).status, 409);
+const revisionPreview = (await ok(PM, 'POST', 'historical-preview', revisionReplay)).preview;
+assert.equal(revisionPreview.revisionId, revision.id);
+assert.ok(revisionPreview.report.gross > 0 && revisionPreview.report.gross < 1000, 'the archived attendance weights the mid-month increase');
+const proposal = await ok(PM, 'POST', 'historical-propose', { ...revisionReplay, hash: revisionPreview.hash, evidence: 'Approved revision' });
+await ok(reviewer, 'POST', 'historical-review', { id: proposal.id, hash: revisionPreview.hash, status: 'REVIEWED', note: 'Reviewed archived inputs' });
+await ok(reviewer, 'POST', 'historical-post', { id: proposal.id, hash: revisionPreview.hash, postingMonth: revisionTarget, accountingReference: 'Journal 81', statutoryReference: 'Disposition 81' });
+assert.equal((await call(PM, 'POST', 'cancel-revision', { id: revision.id })).status, 409);
+const appliedRevision = await ok(PM, 'POST', 'apply-revisions', { month: revisionTarget });
+assert.equal(appliedRevision.items[0].arrearsTotal, revisionPreview.report.net);
+assert.equal((await fdb.collection('payrollRevisions').doc(revision.id).get()).get('status'), 'APPLIED');
+assert.equal((await call(reviewer, 'POST', 'historical-unschedule', { id: proposal.id, hash: revisionPreview.hash, reason: 'Test applied revision' })).status, 409);
+assert.equal(fdb.all('payrollAdjustments').filter((entry) => entry.month === revisionTarget && entry.source === 'REVISION').length, 0);
+
 console.log('payroll api tests passed');
