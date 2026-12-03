@@ -190,8 +190,8 @@ assert.equal(loanBefore.balance, 3000);
 const locked = await ok(PM, 'POST', 'lock', { month: MONTH });
 assert.equal(locked.run.status, 'LOCKED');
 const loanAfter = (await ok(PV, 'GET', 'loans')).items[0];
-assert.equal(loanAfter.balance, 1000, 'the instalment came off the loan once');
-assert.deepEqual(loanAfter.appliedMonths, [MONTH]);
+assert.equal(loanAfter.balance, 3000, 'locking does not recover an unpaid loan');
+assert.deepEqual(loanAfter.appliedMonths, []);
 assert.equal((await call(PM, 'POST', 'reopen', { month: MONTH })).status, 409, 'locked runs stay locked');
 assert.equal((await call(PM, 'POST', 'save-adjustment', { uid: 'u_emp', month: MONTH, label: 'x', amount: 1 })).status, 409);
 
@@ -203,6 +203,7 @@ const batch = await ok(PM, 'POST', 'payment-create', { month: MONTH });
 for (const i of batch.payment.instructions) await ok(PM, 'POST', 'payment-mark', { month: MONTH, uid: i.uid, status: 'PAID', ref: 'UTR-' + i.uid });
 const paid = await ok(PM, 'POST', 'payment-close', { month: MONTH, paidOn: nextMonthStart });
 assert.equal(paid.run.status, 'PAID');
+assert.equal((await ok(PV,'GET','loans')).items[0].balance,1000,'reconciliation settles the recovery');
 const mine = await ok(EMP, 'GET', 'my-payslips');
 assert.equal(mine.items.length, 1);
 assert.equal(mine.items[0].net, esha.net);
@@ -233,7 +234,11 @@ assert.ok(c2.run.warnings.some((w: string) => w.includes('has not ended')));
 assert.equal((await call(PM, 'POST', 'approve', { month: NEXT, expectedHash: c2.run.contentHash, expectedNet: c2.run.totals.net })).status, 409, 'month not over');
 await ok(PM, 'POST', 'approve', { month: NEXT, expectedHash: c2.run.contentHash, expectedNet: c2.run.totals.net, force: true });
 await ok(PM, 'POST', 'lock', { month: NEXT });
-assert.equal((await ok(PV, 'GET', 'loans')).items[0].active, false, 'a repaid loan closes itself');
+assert.equal((await ok(PV, 'GET', 'loans')).items[0].active, true, 'locked payroll has not recovered the final instalment');
+const nextBatch=await ok(PM,'POST','payment-create',{month:NEXT});
+for(const i of nextBatch.payment.instructions) await ok(PM,'POST','payment-mark',{month:NEXT,uid:i.uid,status:'PAID',ref:'NEXT-'+i.uid});
+await ok(PM,'POST','payment-close',{month:NEXT});
+assert.equal((await ok(PV,'GET','loans')).items[0].active,false,'reconciled loan closes itself');
 assert.equal((await ok(PV, 'GET', 'runs')).items.length, 2);
 
 // a draft can be deleted

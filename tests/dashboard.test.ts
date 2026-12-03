@@ -177,11 +177,14 @@ fdb.seed('lifecycleTasks', 't1', { companyId: CID, status: 'OPEN', assigneeUid: 
 fdb.seed('lifecycleTasks', 't2', { companyId: CID, status: 'DONE', assigneeUid: 'u_hr', uid: 'u_new', title: 'Done already' });
 
 assert.equal((await pcall(PM, 'POST', 'apply-starter')).status, 200);
-fdb.seed('payrollRuns', 'r_aug', { companyId: CID, month: '2026-08', status: 'LOCKED' });
+fdb.seed('payrollRuns', 'r_aug', { companyId: CID, month: '2026-08', status: 'PAID' });
 fdb.seed('payrollRuns', 'r_sep', { companyId: CID, month: '2026-09', status: 'DRAFT' });
 fdb.seed('payrollRunLines', 'l1', { companyId: CID, uid: 'u_emp', month: '2026-08', line: { gross: 50000, totalDeductions: 5000, net: 45000 } });
 fdb.seed('payrollRunLines', 'l2', { companyId: CID, uid: 'u_emp', month: '2026-09', line: { gross: 99999, totalDeductions: 1, net: 99998 } });
 fdb.seed('payrollRunLines', 'l3', { companyId: CID, uid: 'u_other', month: '2026-08', line: { gross: 777, totalDeductions: 7, net: 770 } });
+
+fdb.seed('payrollRuns', 'r_oct', { companyId: CID, month: '2026-10', status: 'LOCKED' });
+fdb.seed('payrollRunLines', 'l4', { companyId: CID, uid: 'u_emp', month: '2026-10', line: { gross: 88888, totalDeductions: 1, net: 88887 } });
 
 // ---- a plain employee: their own things only
 const emp = await widgetsOf(EMP);
@@ -191,7 +194,7 @@ assert.equal(acks.data.count, 1, 'only their own, current pending acknowledgemen
 assert.equal(acks.data.items[0].title, 'Leave Policy');
 assert.ok(!JSON.stringify(emp).includes('Omars private pending'), 'never another person\'s acknowledgement');
 const slip = emp.find((w) => w.id === 'latest-payslip')!;
-assert.equal(slip.data.net, 45000, 'their payslip, only from a locked run (the draft month stays hidden)');
+assert.equal(slip.data.net, 45000, 'their payslip, only from a paid run (the draft month stays hidden)');
 assert.equal(slip.data.month, '2026-08');
 assert.equal(emp.find((w) => w.id === 'leave-balance')!.data.balances.find((b: any) => b.code === 'CL').balance > 0, true);
 assert.ok(emp.every((w) => w.group !== 'team'), 'employees get no team or company widgets');

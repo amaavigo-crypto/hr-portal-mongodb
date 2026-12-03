@@ -20,7 +20,6 @@
 import { authErrorResponse, featureGate } from './authContext.js';
 import { monthRange } from './leaveApi.js';
 import { companyLedger, companyRequests, db, loadPeople, nowIso, personByUid, str } from './leaveCore.js';
-import { markCorrectionsApplied } from './leavePayroll.js';
 import { isIsoDate, istToday } from '../../shared/leaveEngine.js';
 import {
   INDIAN_STATES, calculateLine, isTdsComponent, lineFacts, maskAccount, r2, splitCtc, starterPayrollSettings, totalsOf,
@@ -466,6 +465,8 @@ async function calculateRun(who: Who, month: string): Promise<{ run: RunDoc; lin
     auto ? paidLinesInFy(who.cid, fy, month) : Promise.resolve(new Map()),
     auto ? loadDeclarations(who.cid, fy) : Promise.resolve(new Map()),
   ]);
+  const reserved = await db().collection('payrollRuns').where('companyId','==',who.cid).where('status','==','LOCKED').get();
+  if (reserved.docs.some(d=>d.get('month')!==month && d.get('deferredRecoveries')===true)) throw new PayrollError(409, 'Reconcile the existing locked payroll before calculating another period; its claims and loan recoveries are reserved.');
   const adj = adjSnap.docs.map((d) => d.data() as any);
   const lines: LineDoc[] = [];
   const skipped: RunDoc['skipped'] = [];
@@ -675,25 +676,14 @@ async function lock(who: Who, body: any): Promise<Result> {
   const lines = await loadLines(who.cid, month);
   await requireControlledApproval(who, run);
   if (!run.contentHash || runHash(month, lines) !== run.contentHash) throw new PayrollError(409, 'Approved payroll no longer matches its fingerprint. Reopen and approve again.');
-  // apply loan recoveries once per month
-  const loanList = await loadLoans(who.cid);
-  const ops: { ref: any; data: any }[] = [];
-  for (const l of loanList) {
-    if (l.appliedMonths.includes(month)) continue;
-    const taken = lines.flatMap((x) => x.line.loans).filter((x) => x.id === l.id).reduce((n, x) => n + x.amount, 0);
-    if (taken <= 0) continue;
-    const balance = r2(Math.max(0, l.balance - taken));
-    const { id, ...rest } = l;
-    ops.push({ ref: db().collection('payrollLoans').doc(id), data: { ...rest, balance, active: balance > 0 && l.active, appliedMonths: [...l.appliedMonths, month] } });
-  }
-  // claims paid with this run are done
-  for (const id of new Set(lines.flatMap((x) => x.line.reimbursements || []).map((x) => x.id))) {
-    const cs = await db().collection('payrollClaims').doc(id).get();
-    if (cs.exists && cs.get('status') === 'APPROVED') ops.push({ ref: cs.ref, data: { ...(cs.data() as any), status: 'PAID', paidMonth: month } });
-  }
-  await commitChunks(ops);
-  await markCorrectionsApplied(who.cid, month);
-  const { next } = await pushEvent(who, month, { status: 'LOCKED', lockedAt: nowIso(), lockedBy: await actorName(who) }, 'LOCKED', 'awaiting payment reconciliation');
+  const by = await actorName(who);
+  const next: RunDoc = { ...run, status: 'LOCKED', deferredRecoveries: true, lockedAt: nowIso(), lockedBy: by, events: [...run.events, { at: nowIso(), by, action: 'LOCKED', note: 'awaiting payment reconciliation' }] };
+  const ref = db().collection('payrollRuns').doc(runId(who.cid, month));
+  await db().runTransaction(async (tx: any) => {
+    const old = await tx.get(ref);
+    if (old.get('status') !== 'APPROVED' || old.get('contentHash') !== run.contentHash) throw new PayrollError(409, 'Payroll changed before lock.');
+    tx.set(ref, clean(next));
+  });
   return ok({ run: next });
 }
 

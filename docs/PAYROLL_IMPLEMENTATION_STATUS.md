@@ -28,3 +28,9 @@ Working branch only. Not a certified payroll system. Main and production unchang
 - Full exception register with owners and resolution workflow; task checklist is evidence tracking only, not automated statutory or accounting integration or Document Governance publication.
 - Automated calendar reminders and twenty n8n workflows, PostgreSQL architecture if required, accounting system import/acknowledgement, bank-specific integrations, F&F payment reconciliation and payroll query workflow.
 - Comprehensive UAT, load/concurrency tests, migration rehearsal and two parallel payroll cycles before live use.
+
+## Follow-up implementation
+- Fixed dashboard fixture to use paid rather than locked payroll; added a locked-period privacy regression fixture.
+- New locks defer claims and loan recoveries until reconciliation, with atomic updates and legacy-lock compatibility. Unreconciled deferred runs block calculation of a second period.
+- Controlled reconciliation requires exact bank amount and unique reference per batch; manual entry now includes evidence and actual amount. CSV imports accept an Amount column.
+- Previous CI: typecheck passed, 98 test files passed, 1 dashboard test failed. Latest commit still requires full CI validation. Remaining gaps listed above still apply except deferred recovery finalization and the added amount checks.

@@ -14,6 +14,8 @@
  *   payrollCostAllocations/{companyId__uid}  how one person's cost is shared between cost centres
  */
 import { createHash } from 'node:crypto';
+import { pendingCorrections } from './leavePayroll.js';
+import { prepareRecoveryWrites } from './payrollRecoveries.js';
 import { requireControlledApproval, readiness, strictPayroll } from './payrollGovernance.js';
 import { db, loadPeople, nowIso, personByUid, str } from './leaveCore.js';
 import { istToday } from '../../shared/leaveEngine.js';
@@ -342,7 +344,7 @@ async function paymentImport(who: Who, body: any): Promise<Result> {
   if (await strictPayroll(who.cid) && p.submittedByUid === who.ctx.uid) return fail(403, 'An independent reviewer must import the bank response.');
   const parsed = parseBankResponse(csv);
   if (!parsed.rows.length) return fail(400, parsed.problems[0] || 'No rows were found.');
-  const r = applyBankRows(p.instructions, parsed.rows, nowIso());
+  const r = applyBankRows(p.instructions, parsed.rows, nowIso(), await strictPayroll(who.cid));
   const next = await save(who, month, { ...p, instructions: r.instructions }, 'BANK_RESPONSE', `${r.updated} updated`);
   return ok({ payment: view(next), updated: r.updated, unknownEmployees: r.unknown, skipped: r.skipped, problems: parsed.problems });
 }
@@ -361,7 +363,8 @@ async function paymentMark(who: Who, body: any): Promise<Result> {
   if (await strictPayroll(who.cid)) {
     if (target.status !== 'SUBMITTED') return fail(409, 'Only a submitted payment can be reconciled. Retry a failed payment before submitting it again.');
     if (p.submittedByUid === who.ctx.uid) return fail(403, 'An independent reviewer must reconcile this payment.');
-    if (status === 'PAID' && (!ref || !reason)) return fail(400, 'Enter the bank reference and independent reconciliation evidence.');
+    if (status === 'PAID' && (!ref || !reason || !Number.isFinite(Number(body.amount)) || r2(Number(body.amount))!==r2(target.amount))) return fail(400, 'Enter the matching paid amount, bank reference and independent reconciliation evidence.');
+    if (status === 'PAID' && p.instructions.some((i:Instruction)=>i.uid!==uid&&i.status==='PAID'&&i.ref===ref)) return fail(409,'This bank reference is already used in this batch.');
   }
   if (status === 'PAID' && !ref) return fail(400, 'Enter the bank reference (UTR) or a note saying how it was paid.');
   if (status !== 'PAID' && !reason) return fail(400, 'Write the reason, so it is on record.');
@@ -442,11 +445,18 @@ async function paymentClose(who: Who, body: any): Promise<Result> {
   if (why) throw new PayrollError(403, why);
   const runRef = db().collection('payrollRuns').doc(runId(who.cid, month));
   const batchRef = payRef(who.cid, month);
+  const lines = await loadLines(who.cid, month);
+  if (run.deferredRecoveries && runHash(month, lines) !== run.contentHash) throw new PayrollError(409, 'Locked payroll fingerprint changed.');
+  const corrections = run.deferredRecoveries ? await pendingCorrections(who.cid, month) : [];
   const next = { ...p, status: 'CLOSED', closedAt: now, closedBy: by, events: [...p.events, { at: now, by, action: 'CLOSED', note: 'reconciled' }] };
   await db().runTransaction(async (tx: any) => {
     const currentRun = await tx.get(runRef);
     const currentBatch = await tx.get(batchRef);
     if (currentRun.get('status') !== 'LOCKED' || currentRun.get('contentHash') !== run.contentHash || !currentBatch.exists || currentBatch.get('status') === 'CLOSED' || JSON.stringify(currentBatch.get('events')) !== JSON.stringify(p.events)) throw new PayrollError(409, 'Payroll or payment batch changed. Refresh and reconcile again.');
+    if (run.deferredRecoveries) {
+      const writes = await prepareRecoveryWrites(tx, who.cid, month, lines, corrections.map(c=>c.id), now);
+      for (const w of writes) tx.set(w.ref, clean(w.data));
+    }
     tx.set(runRef, clean(nextRun));
     tx.set(batchRef, clean(next));
   });

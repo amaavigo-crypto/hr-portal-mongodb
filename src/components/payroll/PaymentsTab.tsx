@@ -15,7 +15,7 @@ export const PaymentsTab: React.FC<{ canManage: boolean }> = ({ canManage }) => 
   const [runStatus, setRunStatus] = useState('');
   const [csv, setCsv] = useState('');
   const [ref, setRef] = useState('');
-  const [mark, setMark] = useState<{ uid: string; status: string; ref: string; reason: string } | null>(null);
+  const [mark, setMark] = useState<{ uid: string; status: string; ref: string; reason: string; amount: string } | null>(null);
   const { busy, note, setNote, run } = useRunner();
 
   const load = useCallback(async () => {
@@ -68,7 +68,7 @@ export const PaymentsTab: React.FC<{ canManage: boolean }> = ({ canManage }) => 
                       <td className="p-1.5 text-right tabular-nums">{inr(i.amount)}</td>
                       <td className="p-1.5"><span className={`px-2 py-0.5 rounded-full font-bold ${TONE[i.status]}`}>{i.status.toLowerCase()}</span></td>
                       <td className="p-1.5 text-slate-600">{i.ref || i.reason || ''}</td>
-                      <td className="p-1.5 text-right">{canManage && pay.status !== 'CLOSED' && <button className="text-[#6d4cf0] font-bold" onClick={() => setMark({ uid: i.uid, status: 'PAID', ref: '', reason: '' })}>Record result</button>}</td>
+                      <td className="p-1.5 text-right">{canManage && pay.status !== 'CLOSED' && <button className="text-[#6d4cf0] font-bold" onClick={() => setMark({ uid: i.uid, status: 'PAID', ref: '', reason: '', amount: '' })}>Record result</button>}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -77,8 +77,8 @@ export const PaymentsTab: React.FC<{ canManage: boolean }> = ({ canManage }) => 
             {mark && (
               <div className="mt-3 flex flex-wrap items-end gap-2 border-t border-slate-100 pt-3">
                 <Field label="Result"><select className={input} value={mark.status} onChange={(e) => setMark({ ...mark, status: e.target.value })}><option value="PAID">Paid</option><option value="FAILED">Failed</option><option value="RETURNED">Returned</option></select></Field>
-                {mark.status === 'PAID' ? <Field label="Bank reference (UTR)"><input className={input} value={mark.ref} onChange={(e) => setMark({ ...mark, ref: e.target.value })} /></Field>
-                  : <Field label="Reason"><input className={input} value={mark.reason} onChange={(e) => setMark({ ...mark, reason: e.target.value })} /></Field>}
+                {mark.status === 'PAID' && <><Field label="Bank reference (UTR)"><input className={input} value={mark.ref} onChange={(e) => setMark({ ...mark, ref: e.target.value })} /></Field><Field label="Actual paid amount"><input type="number" step="0.01" className={input} value={mark.amount} onChange={e=>setMark({...mark,amount:e.target.value})}/></Field></>}
+                <Field label="Reason / evidence reference"><input className={input} value={mark.reason} onChange={(e) => setMark({ ...mark, reason: e.target.value })} /></Field>
                 <button className={btnPrimary} disabled={busy} onClick={() => act(() => payrollService.paymentMark({ month, ...mark }).then(() => setMark(null)), 'Recorded.')}>Save</button>
                 <button className={btnGhost} onClick={() => setMark(null)}>Cancel</button>
               </div>
@@ -87,7 +87,7 @@ export const PaymentsTab: React.FC<{ canManage: boolean }> = ({ canManage }) => 
         )}
       </Card>
       {pay && canManage && pay.status !== 'CLOSED' && (
-        <Card title="Bank response" subtitle="Paste or upload the bank's result file. Columns: Employee ID, Status (paid / failed / returned), Reference or UTR, Reason.">
+        <Card title="Bank response" subtitle="Paste or upload the bank's result file. Columns: Employee ID, Status (paid / failed / returned), Reference or UTR, Amount, Reason.">
           <input type="file" accept=".csv,text/csv,text/plain" className="text-xs mb-2" onChange={async (e) => { const f = e.target.files?.[0]; if (f) setCsv(await f.text()); }} />
           <textarea className={`${input} w-full h-24 font-mono`} value={csv} onChange={(e) => setCsv(e.target.value)} />
           <button className={`${btnPrimary} mt-2`} disabled={busy || !csv.trim()} onClick={() => run(async () => { const r = await payrollService.paymentImport(month, csv); setCsv(''); setNote({ tone: 'ok', text: `${r.updated} updated${r.unknownEmployees?.length ? `; not found: ${r.unknownEmployees.join(', ')}` : ''}.` }); await load(); })}>Apply response</button>

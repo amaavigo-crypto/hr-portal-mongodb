@@ -260,6 +260,9 @@ export interface RunDoc {
   policyVersionId?: string;
   policyHash?: string;
   validationErrors?: string[];
+  deferredRecoveries?: boolean;
+  closedAt?: string;
+  closedByUid?: string;
   companySnapshot?: PayrollSettings['company'] & { pfRegNo: string; esiRegNo: string; ptRegNo: string; lwfRegNo: string };
   approvals?: Approvals;
   approvedAt?: string;

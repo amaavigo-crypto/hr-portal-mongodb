@@ -177,7 +177,7 @@ export function parseStatus(v: unknown): PayStatus | '' {
   return '';
 }
 
-export interface BankRow { empId: string; status: PayStatus | ''; ref: string; reason: string }
+export interface BankRow { empId: string; status: PayStatus | ''; ref: string; reason: string; amount?: number }
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z]/g, '');
 const split = (line: string): string[] => {
   const out: string[] = []; let cur = ''; let q = false;
@@ -200,6 +200,7 @@ export function parseBankResponse(csv: string, maxRows = 5000): { rows: BankRow[
   const iSt = find(['status', 'paymentstatus', 'result']);
   const iRef = find(['reference', 'utr', 'utrno', 'transactionid', 'txnid', 'ref', 'bankreference']);
   const iWhy = find(['reason', 'remarks', 'remark', 'message', 'failurereason']);
+  const iAmount = find(['amount','netpay','paidamount','paymentamount']);
   if (iId < 0 || iSt < 0) return { rows: [], problems: ['The first row must name an Employee ID column and a Status column.'] };
   const problems: string[] = [];
   const rows: BankRow[] = [];
@@ -208,13 +209,13 @@ export function parseBankResponse(csv: string, maxRows = 5000): { rows: BankRow[
     const empId = (c[iId] || '').trim();
     const status = parseStatus(c[iSt]);
     if (!empId) { if (problems.length < 20) problems.push(`Row ${i + 2}: no employee id.`); return; }
-    rows.push({ empId, status, ref: iRef >= 0 ? (c[iRef] || '').slice(0, 60) : '', reason: iWhy >= 0 ? (c[iWhy] || '').slice(0, 200) : '' });
+    rows.push({ empId, status, ref: iRef >= 0 ? (c[iRef] || '').slice(0, 60) : '', reason: iWhy >= 0 ? (c[iWhy] || '').slice(0, 200) : '', ...(iAmount >= 0 && c[iAmount] ? {amount:Number(c[iAmount])} : {}) });
   });
   return { rows, problems };
 }
 
 /** Apply a bank response to the instructions. Only instructions that were submitted can change. */
-export function applyBankRows(instr: Instruction[], rows: BankRow[], now: string): { instructions: Instruction[]; updated: number; unknown: string[]; skipped: string[] } {
+export function applyBankRows(instr: Instruction[], rows: BankRow[], now: string, strict = false): { instructions: Instruction[]; updated: number; unknown: string[]; skipped: string[] } {
   const byEmp = new Map(instr.map((i) => [i.empId.trim().toLowerCase(), i]));
   const next = instr.map((i) => ({ ...i }));
   const unknown: string[] = []; const skipped: string[] = [];
@@ -225,6 +226,7 @@ export function applyBankRows(instr: Instruction[], rows: BankRow[], now: string
     if (!r.status) continue; // pending or unreadable: leave as it is
     if (r.status === 'PAID' && !r.ref.trim()) { if (skipped.length < 50) skipped.push(`${r.empId}: bank reference required`); continue; }
     const t = next.find((i) => i.uid === byEmp.get(key)!.uid)!;
+    if (strict && (t.status !== 'SUBMITTED' || (r.status === 'PAID' && (!Number.isFinite(r.amount) || Math.round(r.amount!*100)!==Math.round(t.amount*100) || next.some(i=>i.uid!==t.uid&&i.status==='PAID'&&i.ref===r.ref))))) { if (skipped.length<50) skipped.push(t.name+': submission, amount or unique bank reference could not be verified'); continue; }
     if (!['SUBMITTED', 'FAILED', 'RETURNED', 'PAID'].includes(t.status)) { if (skipped.length < 50) skipped.push(`${t.name}: not submitted yet`); continue; }
     if (t.status === r.status && (!r.ref || r.ref === t.ref)) continue;
     t.status = r.status; if (r.ref) t.ref = r.ref;

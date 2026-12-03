@@ -60,6 +60,9 @@ const runMonth = async (month: string) => {
   const c = await ok(PM, 'POST', 'calculate', { month });
   await ok(PM, 'POST', 'approve', { month, expectedHash: c.run.contentHash, expectedNet: c.run.totals.net });
   await ok(PM, 'POST', 'lock', { month });
+  const batch=await ok(PM,'POST','payment-create',{month});
+  for(const i of batch.payment.instructions) await ok(PM,'POST','payment-mark',{month,uid:i.uid,status:'PAID',ref:month+'-'+i.uid});
+  await ok(PM,'POST','payment-close',{month});
   return c;
 };
 
@@ -123,12 +126,13 @@ assert.equal(lineOf(r2calc.lines, 'u_low').line.reimbursementTotal, 0, 'rejected
 await ok(PM, 'POST', 'approve', { month: M2, expectedHash: r2calc.run.contentHash, expectedNet: r2calc.run.totals.net });
 assert.equal((await ok(EMP, 'GET', 'my-claims')).items[0].status, 'APPROVED', 'still approved until the run is locked');
 await ok(PM, 'POST', 'lock', { month: M2 });
-const paidClaim = (await ok(EMP, 'GET', 'my-claims')).items[0];
-assert.equal(paidClaim.status, 'PAID');
-assert.equal(paidClaim.paidMonth, M2);
+assert.equal((await ok(EMP,'GET','my-claims')).items[0].status,'APPROVED','locked is not paid');
 const batch = await ok(PM, 'POST', 'payment-create', { month: M2 });
 for (const i of batch.payment.instructions) await ok(PM, 'POST', 'payment-mark', { month: M2, uid: i.uid, status: 'PAID', ref: 'UTR-' + i.uid });
 await ok(PM, 'POST', 'payment-close', { month: M2 });
+const paidClaim=(await ok(EMP,'GET','my-claims')).items[0];
+assert.equal(paidClaim.status,'PAID');
+assert.equal(paidClaim.paidMonth,M2);
 const slip = await ok(EMP, 'GET', 'payslip', undefined, { month: M2 });
 assert.equal(slip.line.reimbursementTotal, 1000);
 const reg = await ok(PM, 'GET', 'export', undefined, { month: M2, kind: 'register' });
