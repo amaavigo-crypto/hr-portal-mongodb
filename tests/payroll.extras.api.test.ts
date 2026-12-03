@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { __useFakeAdmin } from '../api/_lib/firebaseAdmin.ts';
 import { FakeFirestore } from './fakeFirestore.ts';
 import { routeLeave } from '../api/_lib/leaveApi.ts';
+import { routeLifecycle } from '../api/_lib/lifecycleApi.ts';
+import { settledMap } from '../api/_lib/payrollExtras.ts';
 import { routePayroll } from '../api/_lib/payrollApi.ts';
 import { addDays, istToday } from '../shared/leaveEngine.ts';
 import { r2 } from '../shared/payrollEngine.ts';
@@ -340,5 +342,26 @@ await ok(PM, 'POST', 'close-loan', { id: (await ok(PV, 'GET', 'loans')).items.fi
 const c = await ok(PM, 'POST', 'calculate', { month: CUR });
 await ok(PM, 'POST', 'approve', { month: CUR, expectedHash: c.run.contentHash, expectedNet: c.run.totals.net, force: true });
 assert.equal((await call(PM, 'POST', 'save-settlement', { uid: 'u_low', reason: 'RESIGNATION', lastWorkingDay: `${CUR}-10` })).status, 409);
+
+const automatedExit = addDays(`${CUR}-01`, 39);
+const exitMonth = automatedExit.slice(0, 7);
+fdb.seed('payrollGovernance', `${CID}__POLICY__exit-fixture`, {
+  companyId: CID, kind: 'POLICY', status: 'APPROVED', effectiveMonth: exitMonth,
+});
+const lifecycleManager = tokenFor('u_hr', ['lifecycle.manage']);
+const exitCreated = await routeLifecycle({
+  method: 'POST', action: 'exit-start', query: {}, headers: lifecycleManager,
+  body: { uid: 'u_low', reason: 'RESIGNATION', resignationDate: istToday(), lastWorkingDay: automatedExit },
+});
+assert.equal(exitCreated.status, 200);
+const staged = (await ok(PV, 'GET', 'settlement', {}, { uid: 'u_low' })).settlement;
+assert.ok(staged?.provisionalExitEvent, 'an approved lifecycle exit stages a provisional settlement');
+assert.equal((await settledMap(CID)).has('u_low'), false);
+assert.equal((await call(PM, 'POST', 'approve-settlement', { uid: 'u_low', expectedNet: staged.calc.totals.net })).status, 409);
+const savedExit = await ok(PM, 'POST', 'save-settlement', { ...staged.input, uid: 'u_low' });
+assert.equal(savedExit.settlement.provisionalExitEvent, undefined);
+assert.equal((await settledMap(CID)).get('u_low'), exitMonth);
+const receipt = (await ok(PV, 'GET', 'automation', {}, { month: exitMonth })).receipts.find((entry: any) => entry.workflow === 'PAY-WF-017');
+assert.deepEqual(receipt.outcome, { draftPrepared: true });
 
 console.log('payroll extras api tests passed');

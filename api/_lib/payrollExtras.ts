@@ -10,6 +10,7 @@
  *   payrollClaimFiles/{claimId}           the bill, kept apart from the claim so lists stay small
  *   payrollSettlements/{companyId__uid}   one full and final settlement per person: DRAFT > APPROVED > PAID
  */
+import { hasFeature, serviceHasEnded } from './access.js';
 import { historicalRevisionHash } from './payrollHistoricalApi.js';
 import { base64Bytes, ensureStorageRoom } from './usage.js';
 import {
@@ -639,6 +640,7 @@ export interface SettlementDoc {
   paidOn?: string;
   paidRef?: string;
   companySnapshot?: PayrollSettings['company'];
+  provisionalExitEvent?: string;
   approvedByUid?: string;
   approvedHash?: string;
   paymentEvidence?: { amount: number; reference: string; evidence: string; reconciledByUid: string; reconciledAt: string };
@@ -649,7 +651,7 @@ const settlementId = (cid: string, uid: string) => `${cid}__${uid}`;
 export async function settledMap(cid: string): Promise<Map<string, string>> {
   const snap = await db().collection('payrollSettlements').where('companyId', '==', cid).get();
   const m = new Map<string, string>();
-  snap.docs.forEach((d) => { const x = d.data() as SettlementDoc; m.set(x.uid, x.input.lastWorkingDay.slice(0, 7)); });
+  snap.docs.forEach((d) => { const x = d.data() as SettlementDoc; if (!x.provisionalExitEvent) m.set(x.uid, x.input.lastWorkingDay.slice(0, 7)); });
   return m;
 }
 
@@ -785,6 +787,63 @@ function employeeBlock(person: Person, st: SalaryStructure & { pan?: string; ban
   };
 }
 
+function exitSettlementInputs(exit: { lastWorkingDay: string; resignationDate: string; reason: string; noticeRequiredDays: number; noticeServedDays: number; clearance?: { status: string; dues: number; label: string }[] }) {
+  return {
+    lastWorkingDay: exit.lastWorkingDay, resignationDate: exit.resignationDate,
+    reason: ({ END_OF_CONTRACT: 'OTHER', ABSCONDING: 'TERMINATION' } as Record<string, string>)[exit.reason] || exit.reason,
+    noticeRequiredDays: exit.noticeRequiredDays, noticeServedDays: exit.noticeServedDays,
+    extras: (exit.clearance || []).filter((item) => item.status === 'DUES' && item.dues > 0)
+      .map((item) => ({ kind: 'DEDUCTION', label: `No-dues: ${item.label.slice(0, 60)}`, amount: item.dues })),
+  };
+}
+
+/** Called by the authorized Lifecycle approval path after its source transaction commits. */
+export async function draftPayrollForApprovedExit(cid: string, uid: string, actorUid: string) {
+  if (!(await hasFeature(cid, 'payroll')) || await serviceHasEnded(cid) || !(await strictPayroll(cid))) return;
+  const exitRef = db().collection('lifecycleExits').doc(settlementId(cid, uid));
+  const target = db().collection('payrollSettlements').doc(settlementId(cid, uid));
+  const exit = (await exitRef.get()).data();
+  if (!exit || exit.companyId !== cid || exit.uid !== uid || exit.status !== 'APPROVED' || !isDate(exit.lastWorkingDay)) return;
+  const inputSeed = exitSettlementInputs(exit as Parameters<typeof exitSettlementInputs>[0]);
+  const eventId = fingerprint([uid, exit.createdAt, inputSeed]);
+  const workflow = 'PAY-WF-017';
+  const month = exit.lastWorkingDay.slice(0, 7);
+  const receipt = db().collection('payrollWorkflowReceipts').doc(fingerprint([cid, workflow, eventId]));
+  if ((await receipt.get()).exists) return;
+  let draft: SettlementDoc | undefined;
+  try {
+    const [{ settings, configured }, person, structures] = await Promise.all([
+      loadPayrollSettings(cid), personByUid(cid, uid), loadStructures(cid),
+    ]);
+    const structure = structures.get(uid);
+    if (configured && person && structure && inputSeed.extras.length <= 20) {
+      const input = parseSettlementInput(inputSeed, settings);
+      const calc = await computeSettlement(cid, person, structure, input, settings);
+      const at = nowIso();
+      draft = {
+        companyId: cid, uid, status: 'DRAFT', employee: employeeBlock(person, structure), input, calc,
+        provisionalExitEvent: eventId, createdAt: at,
+        events: [{ at, by: 'Payroll automation', action: 'CREATED', note: 'Prepared from an approved exit for payroll review' }],
+      };
+    }
+  } catch {
+    // The source approval is already committed. The payroll operator owns reconciliation.
+  }
+  await runPayrollTransaction(async (tx) => {
+    const [source, current, recorded] = await Promise.all([tx.get(exitRef), tx.get(target), tx.get(receipt)]);
+    if (recorded.exists || !source.exists || fingerprint(source.data()) !== fingerprint(exit)) return;
+    const existing = current.data() as SettlementDoc | undefined;
+    if (existing && !existing.provisionalExitEvent) return;
+    const at = nowIso();
+    if (draft) tx.set(target, clean(draft));
+    tx.set(receipt, {
+      companyId: cid, month, workflow, eventId, requestHash: eventId, actorUid, createdAt: at, completedAt: at,
+      status: draft ? 'COMPLETED' : 'REVIEW_REQUIRED',
+      result: ok({ outcome: { draftPrepared: !!draft } }),
+    });
+  });
+}
+
 async function settlementsList(who: Who): Promise<Result> {
   needView(who);
   const [snap, exits, people] = await Promise.all([
@@ -792,7 +851,9 @@ async function settlementsList(who: Who): Promise<Result> {
     db().collection('lifecycleExits').where('companyId', '==', who.cid).where('status', 'in', ['APPROVED', 'COMPLETED']).get(),
     loadPeople(who.cid),
   ]);
-  const items = snap.docs.map((d) => d.data() as SettlementDoc).map((s) => ({
+  const activeExits = new Set(exits.docs.map((exit) => exit.get('uid')));
+  const items = snap.docs.map((d) => d.data() as SettlementDoc)
+    .filter((entry) => !entry.provisionalExitEvent || activeExits.has(entry.uid)).map((s) => ({
     uid: s.uid, name: s.employee.name, empId: s.employee.empId, status: s.status, reason: s.input.reason, lastWorkingDay: s.input.lastWorkingDay,
     net: s.calc.totals.net, payable: s.calc.totals.payable, recoverable: s.calc.totals.recoverable, paidOn: s.paidOn || '',
   })).sort((a, b) => b.lastWorkingDay.localeCompare(a.lastWorkingDay));
@@ -835,10 +896,7 @@ async function settlementOf(who: Who, q: any): Promise<Result> {
     const es = await db().collection('lifecycleExits').doc(`${who.cid}__${uid}`).get();
     const ex: any = es.exists ? es.data() : null;
     if (ex && ex.companyId === who.cid && ['APPROVED', 'COMPLETED'].includes(ex.status)) {
-      exitHint = {
-        lastWorkingDay: ex.lastWorkingDay, resignationDate: ex.resignationDate, reason: ({ END_OF_CONTRACT: 'OTHER', ABSCONDING: 'TERMINATION' } as Record<string, string>)[ex.reason] || ex.reason, noticeRequiredDays: ex.noticeRequiredDays, noticeServedDays: ex.noticeServedDays,
-        extras: (ex.clearance || []).filter((c: any) => c.status === 'DUES' && c.dues > 0).map((c: any) => ({ kind: 'DEDUCTION', label: `No-dues: ${String(c.label).slice(0, 60)}`, amount: c.dues })),
-      };
+      exitHint = exitSettlementInputs(ex);
     }
   }
   const canReconcile = who.canView && (await strictPayroll(who.cid)
@@ -862,6 +920,15 @@ async function saveSettlement(who: Who, body: any): Promise<Result> {
   if (!structure) throw new PayrollError(409, `${person.name} has no salary on file, so a settlement cannot be worked out.`);
   const prev = await loadSettlement(who.cid, uid);
   if (prev && prev.status !== 'DRAFT') throw new PayrollError(409, prev.status === 'PAID' ? 'This settlement has been paid and cannot change.' : 'Reopen the settlement before changing it.');
+  const exitRef = db().collection('lifecycleExits').doc(settlementId(who.cid, uid));
+  const source = prev?.provisionalExitEvent ? (await exitRef.get()).data() : undefined;
+  if (prev?.provisionalExitEvent) {
+    const exit = source;
+    if (!exit || exit.companyId !== who.cid || !['APPROVED', 'COMPLETED'].includes(exit.status) ||
+      exit.lastWorkingDay !== body?.lastWorkingDay || exit.resignationDate !== body?.resignationDate) {
+      return fail(409, 'Confirm the dates against the approved exit before saving the proposed settlement.');
+    }
+  }
   const input = parseSettlementInput(body, settings);
   const calc = await computeSettlement(who.cid, person, structure, input, settings);
   const by = await actorName(who);
@@ -871,7 +938,20 @@ async function saveSettlement(who: Who, body: any): Promise<Result> {
     events: [...(prev?.events || []), { at: now, by, action: prev ? 'RECALCULATED' : 'CREATED', note: `net ${calc.totals.net}` }].slice(-50),
     createdAt: prev?.createdAt || now,
   };
-  await db().collection('payrollSettlements').doc(settlementId(who.cid, uid)).set(clean(doc));
+  const target = db().collection('payrollSettlements').doc(settlementId(who.cid, uid));
+  if (source && prev?.provisionalExitEvent) {
+    return runPayrollTransaction(async (tx) => {
+      const latest = await tx.get(exitRef);
+      const current = await tx.get(target);
+      if (!latest.exists || fingerprint(latest.data()) !== fingerprint(source) ||
+        current.get('provisionalExitEvent') !== prev.provisionalExitEvent) {
+        return fail(409, 'The approved exit or the provisional settlement changed. Refresh the draft before saving.');
+      }
+      tx.set(target, clean(doc));
+      return ok({ settlement: doc });
+    });
+  }
+  await target.set(clean(doc));
   return ok({ settlement: doc });
 }
 
@@ -889,6 +969,7 @@ async function approveSettlement(who: Who, body: any): Promise<Result> {
   const uid = str(body?.uid, 128);
   const doc = await loadSettlement(who.cid, uid);
   if (!doc) throw new PayrollError(404, 'No settlement for this person.');
+  if (doc.provisionalExitEvent) return fail(409, 'Review the approved exit details and save the draft before approval.');
   if (doc.status !== 'DRAFT') throw new PayrollError(409, `This settlement is already ${doc.status.toLowerCase()}.`);
   if (body?.expectedNet === undefined || !Number.isFinite(Number(body.expectedNet))) throw new PayrollError(400, 'Send the net amount you reviewed.');
   const { settings } = await loadPayrollSettings(who.cid);

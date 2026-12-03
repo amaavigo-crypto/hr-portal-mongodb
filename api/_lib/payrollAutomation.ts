@@ -48,7 +48,7 @@ export async function recordUnexpectedPayrollFailure(who: Who, request: PayrollR
   const timestamp = nowIso();
   const target = db().collection('payrollWorkflowReceipts').doc(fingerprint([who.cid, workflow, eventId]));
   await target.set({
-    companyId: who.cid, workflow, month, eventId, actorUid: who.ctx.uid, status: 'REVIEW_REQUIRED',
+    companyId: who.cid, workflow, month, eventId, requestHash: eventId, actorUid: who.ctx.uid, status: 'REVIEW_REQUIRED',
     createdAt: timestamp, completedAt: timestamp, errorCode: 'PAYROLL_ACTION_UNCERTAIN',
     result: ok({ outcome: { action: /^[a-z-]{1,64}$/.test(request.action) ? request.action : 'unknown' } }),
   });
@@ -174,7 +174,7 @@ async function recordNativeResult(who: Who, workflow: PayrollWorkflow, month: st
     if ((await tx.get(target)).exists) return;
     const at = nowIso();
     tx.set(target, {
-      companyId: who.cid, workflow: workflow.id, month, eventId, actorUid: who.ctx.uid,
+      companyId: who.cid, workflow: workflow.id, month, eventId, requestHash: fingerprint(outcome), actorUid: who.ctx.uid,
       status: 'COMPLETED', createdAt: at, completedAt: at,
       result: ok({ workflow: workflow.id, month, eventId, outcome }),
     });

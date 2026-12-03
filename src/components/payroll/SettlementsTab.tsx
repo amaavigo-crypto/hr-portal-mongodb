@@ -99,7 +99,7 @@ export const SettlementsTab: React.FC<{ canManage: boolean }> = ({ canManage }) 
     if (!id) return;
     const r = await payrollService.settlement(id);
     setDetail(r);
-    const i = r.settlement?.input;
+    const i = r.settlement?.provisionalExitEvent ? null : r.settlement?.input;
     setForm(i ? {
       reason: i.reason, lastWorkingDay: i.lastWorkingDay, resignationDate: i.resignationDate || '',
       noticeRequiredDays: i.noticeRequiredDays ?? '', noticeServedDays: i.noticeServedDays ?? '', recoverNotice: i.recoverNotice,
@@ -160,6 +160,7 @@ export const SettlementsTab: React.FC<{ canManage: boolean }> = ({ canManage }) 
 
       {uid && detail && (
         <Card title={`Settlement · ${s?.employee.name || detail.defaults?.name || ''}`} right={s && <Pill status={s.status} />}>
+          {s?.provisionalExitEvent && <Notice>Payroll prepared a draft from the approved exit. Review the current clearance and save the calculation before approval.</Notice>}
           {detail.exitHint && !s && <Notice tone="ok">Filled in from the accepted exit in People: dates, notice period and no-dues recoveries. Check them, then calculate.</Notice>}
           {!detail.defaults?.hasStructure && !s && <Notice tone="error">This person has no salary on file yet, so a settlement cannot be worked out.</Notice>}
           {editable && (
@@ -205,7 +206,7 @@ export const SettlementsTab: React.FC<{ canManage: boolean }> = ({ canManage }) 
               <SettlementStatement s={s} company={detail.company} />
               {(canManage || detail.canReconcile) && (
                 <div className="mt-4 flex flex-wrap items-end gap-2">
-                  {canManage && s.status === 'DRAFT' && <button className={btnPrimary} disabled={busy} onClick={() => run(async () => { await payrollService.approveSettlement(uid, s.calc.totals.net); await after(); }, 'Approved. Mark it paid once the money has gone out.')}>Approve</button>}
+                  {canManage && s.status === 'DRAFT' && !s.provisionalExitEvent && <button className={btnPrimary} disabled={busy} onClick={() => run(async () => { await payrollService.approveSettlement(uid, s.calc.totals.net); await after(); }, 'Approved. Mark it paid once the money has gone out.')}>Approve</button>}
                   {s.status === 'APPROVED' && detail.canReconcile && <>
                     <Field label="Paid on"><input type="date" className={input} value={paidOn} onChange={(e) => setPaidOn(e.target.value)} /></Field>
                     <Field label="Bank reference"><input className={input} value={ref} onChange={(e) => setRef(e.target.value)} /></Field>

@@ -9,6 +9,7 @@
  *   lifecycleExits/{cid__uid}      one exit case per person: resignation, approvals, notice, clearance
  *   lifecycleLetters/{id}          letters issued (the text is stored as issued)
  */
+import { draftPayrollForApprovedExit } from './payrollExtras.js';
 import { base64Bytes, ensureStorageRoom } from './usage.js';
 import { authErrorResponse, requireActiveTenant, type AuthContext, featureGate } from './authContext.js';
 import { readProfilePhoto, writeProfilePhoto } from './profilePhoto.js';
@@ -464,6 +465,7 @@ async function exitStart(w: Who, body: any): Promise<Result> {
   applyNotice(e, req === undefined || req === '' ? settings.noticeDays : Math.max(0, Math.min(365, Math.round(Number(req) || 0))));
   await saveExit(e);
   await setMappingStatus(w.cid, uid, 'NOTICE');
+  await draftPayrollForApprovedExit(w.cid, uid, w.uid).catch(() => undefined);
   return ok({ exit: await view(w.cid, e) });
 }
 
@@ -500,6 +502,7 @@ async function exitDecide(w: Who, body: any): Promise<Result> {
   await setMappingStatus(w.cid, uid, 'NOTICE');
   const person = await personByUid(w.cid, uid);
   if (person?.email) await notify(w.cid, [person.email], 'Your resignation has been accepted', `Your last working day is ${prettyDate(last)}. Please complete the no-dues clearance before then.`);
+  await draftPayrollForApprovedExit(w.cid, uid, w.uid).catch(() => undefined);
   return ok({ exit: await view(w.cid, next) });
 }
 
@@ -515,6 +518,7 @@ async function exitSetDates(w: Who, body: any): Promise<Result> {
   applyNotice(next, req === undefined || req === '' ? e.noticeRequiredDays : Math.max(0, Math.min(365, Math.round(Number(req) || 0))));
   next.events = [...e.events, ev(await actorOf(w), 'DATES_CHANGED', `Last working day ${last}, notice ${next.noticeRequiredDays} day(s)`)];
   await saveExit(next);
+  await draftPayrollForApprovedExit(w.cid, uid, w.uid).catch(() => undefined);
   return ok({ exit: await view(w.cid, next) });
 }
 

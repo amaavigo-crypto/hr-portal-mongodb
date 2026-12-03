@@ -1476,6 +1476,8 @@ Original-rule historical payroll replay proposals and independent review evidenc
 | `companyId` | string | required |  |
 | `month` | string | required |  |
 | `uid` | string | required |  |
+| `revisionId` | string |  |  |
+| `revisionHash` | string |  |  |
 | `sourceVersionId` | string | required |  |
 | `hash` | string | required |  |
 | `status` | string | required | `PROPOSED`, `REVIEWED`, `REJECTED`, `QUEUED`, `POSTED` |
@@ -1679,6 +1681,8 @@ Full and final settlements for leavers.
 | `uid` | string |  |  |
 | `status` | string |  |  |
 | `createdAt` | string |  |  |
+| `provisionalExitEvent` | string |  |  |
+| `companySnapshot` | object |  |  |
 
 Indexes: `{ companyId: 1 }`
 
@@ -1713,11 +1717,15 @@ Tenant workflow event receipts with stable idempotency keys and outcomes.
 | `eventId` | string | required |  |
 | `requestHash` | string | required |  |
 | `month` | string | required |  |
-| `status` | string | required | `PROCESSING`, `COMPLETED`, `REJECTED` |
+| `status` | string | required | `PROCESSING`, `COMPLETED`, `REJECTED`, `REVIEW_REQUIRED`, `REVIEWED` |
 | `actorUid` | string | required |  |
 | `result` | object |  |  |
 | `createdAt` | string | required |  |
 | `completedAt` | string |  |  |
+| `errorCode` | string |  |  |
+| `reviewedAt` | string |  |  |
+| `reviewedByUid` | string |  |  |
+| `reviewEvidence` | string |  |  |
 
 Indexes: `{ companyId: 1 }`, `{ companyId: 1, month: 1, createdAt: -1 }`
 

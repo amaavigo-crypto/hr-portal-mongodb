@@ -142,9 +142,14 @@ A disposable MongoDB 8 replica-set smoke passed two synthetic payroll cycles wit
 - Bank failures, returns and failed statutory filing attempts create Finance-owned business exceptions in the same transaction that records the source event. Each exception requires disposition before period closure.
 - The settlement workspace lists approved exits awaiting settlement directly from employee lifecycle records. Opening an exit starts its review using the saved dates and clearance inputs.
 - The reporting workspace adds variable earnings detail, current recovery balances, settlement totals, open business cases and workflow status counts. Operational details require full payroll view. Settlement and earnings reports support CSV export.
-- Remaining engineering work includes unattended exit and retrospective-revision handoff, automatic offline escalation delivery, persisted governed release documents and the wider redesign, plus the outstanding module-specific gaps above. Production acceptance still requires the external inputs listed separately.
+- Remaining engineering work includes unattended retrospective-revision proposal creation, automatic offline escalation delivery, persisted governed release documents and the wider redesign, plus the outstanding module-specific gaps above. Production acceptance still requires the external inputs listed separately.
 
 
 ### Backdated salary revisions
 
 Select an independently approved revision in Historical Payroll Corrections for each affected paid period. The replay uses the archived policy and daily payroll inputs, including the approved effective date for a mid-month revision. Finance reviews the result and records the original accounting and statutory disposition before queuing it. A controlled revision can then be applied to salary history once every affected paid period has a matching queued or posted correction. The regular payroll reads the queued net movement, and application creates no duplicate earnings adjustment. Overlapping salary versions and missing archival evidence require reconciliation before application.
+
+
+### Approved exit automation
+
+For controlled payroll, an approved exit prepares a provisional full-and-final calculation when the necessary employee, salary and attendance data is available. The receipt records when an operator needs to reconcile missing inputs. Payroll must review the latest exit dates and clearance, recalculate and save before approval. A provisional draft leaves regular salary eligibility intact. Lifecycle date changes refresh provisional drafts and preserve manually reviewed settlements.

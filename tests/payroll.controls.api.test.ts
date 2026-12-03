@@ -242,7 +242,7 @@ assert.deepEqual(filings.records[0].attempts.map((attempt: any) => attempt.statu
 
 const reviewEventId = 'a'.repeat(64);
 fdb.seed('payrollWorkflowReceipts', reviewEventId, {
-  companyId: CID, month: M1, workflow: 'PAY-WF-020', status: 'REVIEW_REQUIRED', actorUid: 'u_rel', createdAt: new Date().toISOString(),
+  companyId: CID, month: M1, workflow: 'PAY-WF-020', eventId: reviewEventId, requestHash: reviewEventId, status: 'REVIEW_REQUIRED', actorUid: 'u_rel', createdAt: new Date().toISOString(),
 });
 const reviewEvent = { id: reviewEventId, month: M1, evidence: 'Bank audit and batch history reconciled' };
 assert.equal((await call(PM, 'POST', 'automation-review', reviewEvent)).status, 403);

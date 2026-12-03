@@ -262,7 +262,10 @@ export async function createStructureFromOffer(cid: string, uid: string, ctcLpa:
     const at = nowIso();
     const sourceHash = fingerprint([cid, uid, source.offerId, source.joiningDate, annual]);
     const version = db().collection('payrollSalaryVersions').doc(`${structureId(cid, uid)}__${sourceHash}`);
-    const receipt = db().collection('payrollWorkflowReceipts').doc(sourceHash);
+    const receipts = db().collection('payrollWorkflowReceipts');
+    const receipt = receipts.doc(sourceHash);
+    const activationId = fingerprint([cid, 'PAY-WF-002', sourceHash]);
+    const activation = receipts.doc(activationId);
     const created = await runPayrollTransaction(async (tx) => {
       if ((await tx.get(ref)).exists) return false;
       if ((await tx.get(version)).exists) throw new PayrollError(409, 'A salary version already exists for this accepted offer.');
@@ -275,6 +278,12 @@ export async function createStructureFromOffer(cid: string, uid: string, ctcLpa:
         companyId: cid, month: source.joiningDate.slice(0, 7), workflow: 'PAY-WF-003', eventId: sourceHash,
         requestHash: sourceHash, status: 'COMPLETED', actorUid: 'payroll-onboarding',
         createdAt: at, completedAt: at, result: ok({ outcome: { salaryAssigned: true } }),
+      });
+      tx.set(activation, {
+        companyId: cid, month: source.joiningDate.slice(0, 7), workflow: 'PAY-WF-002', eventId: sourceHash,
+        requestHash: sourceHash, status: 'COMPLETED', actorUid: 'payroll-onboarding',
+        createdAt: at, completedAt: at,
+        result: ok({ outcome: { salaryAssigned: true, requiresProfileVerification: true } }),
       });
       return true;
     });
