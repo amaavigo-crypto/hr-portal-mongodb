@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { PayrollQuery, PayrollQueryMessage } from '../../shared/payrollQueries.js';
 import { db, nowIso } from './leaveCore.js';
-import { actorName, fail, needManage, needMonth, ok, PayrollError, type Result, type Who } from './payrollKit.js';
+import { actorName, canManagePayrollQueries, fail, needMonth, ok, PayrollError, type Result, type Who } from './payrollKit.js';
 
 type QueryRecord = Omit<PayrollQuery, 'id' | 'messages'> & {
   companyId: string;
@@ -21,7 +21,7 @@ function present(id: string, { companyId: _companyId, uid: _uid, ...record }: Qu
 
 export async function listPayrollQueries(who: Who, queue: boolean): Promise<Result> {
   const tenant = db().collection('payrollEmployeeQueries').where('companyId', '==', who.cid);
-  if (queue) needManage(who);
+  if (queue && !canManagePayrollQueries(who)) return fail(403, 'Payroll query inbox access is required.');
   const result = await (queue ? tenant : tenant.where('uid', '==', who.ctx.uid)).get();
   const items = result.docs.flatMap((doc) => {
     const record = doc.data() as QueryRecord;
@@ -49,7 +49,7 @@ export async function replyToPayrollQuery(who: Who, body: Record<string, unknown
   if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id)) return fail(400, 'Invalid query ID.');
   const fromPayroll = body.fromPayroll === true;
   const resolve = body.resolve === true;
-  if (fromPayroll || resolve) needManage(who);
+  if ((fromPayroll || resolve) && !canManagePayrollQueries(who)) return fail(403, 'Payroll query inbox access is required.');
   if (resolve && !fromPayroll) return fail(400, 'Resolve the query from the payroll inbox.');
   const text = validatedText(body.message, 2000, 'Message');
   const ref = db().collection('payrollEmployeeQueries').doc(id);

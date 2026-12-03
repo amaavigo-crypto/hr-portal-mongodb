@@ -28,7 +28,7 @@ import {
 } from '../../shared/payrollEngine.js';
 import { fyStartYear, sanitizeTaxSettings } from '../../shared/taxEngine.js';
 import {
-  PayrollError, actorName, clean, commitChunks, fail, grossOf, lineId, loadInputs, loadLines, loadLoans, loadPayrollSettings, loadStructures,
+  PayrollError, actorName, canManagePayrollQueries, canViewPayrollAnalytics, clean, commitChunks, fail, grossOf, lineId, loadInputs, loadLines, loadLoans, loadPayrollSettings, loadStructures,
   money, needManage, needMonth, needOpenMonth, needView, num, ok, runId, runOf, runPayrollTransaction, slug, stripBank, structureId, whoIs,
   type InputRow, type LineDoc, type LoanDoc, type PayrollRequestIn, type Result, type RunDoc, type StructureDoc, type Who,
 } from './payrollKit.js';
@@ -812,7 +812,7 @@ async function deleteRun(who: Who, body: any): Promise<Result> {
 
 async function me(who: Who): Promise<Result> {
   const [{ configured, settings }, isManager] = await Promise.all([loadPayrollSettings(who.cid), isLineManager(who.cid, who.ctx.uid)]);
-  return ok({ configured, canManage: who.canManage, canView: who.canView, isCompanyAdmin: !!who.ctx.isCompanyAdmin, isManager, taxMode: settings.tax.mode });
+  return ok({ configured, canManage: who.canManage, canView: who.canView, canViewAnalytics: canViewPayrollAnalytics(who), canManageQueries: canManagePayrollQueries(who), isCompanyAdmin: !!who.ctx.isCompanyAdmin, isManager, taxMode: settings.tax.mode });
 }
 
 async function myPayslips(who: Who): Promise<Result> {

@@ -305,7 +305,14 @@ assert.equal((await call(PM, 'GET', 'nope')).status, 404);
 
 // HRBP reports use the allocation captured on the paid run and reconcile to total employer cost.
 assert.equal((await call(EMP, 'GET', 'analytics', {}, { month: MONTH })).status, 403);
+const analyst = tokenFor('u_analyst', ['payroll.analytics']);
+assert.equal((await call(analyst, 'GET', 'run', {}, { month: MONTH })).status, 403);
+const limitedAnalytics = await ok(analyst, 'GET', 'analytics', {}, { month: MONTH });
+assert.ok(!limitedAnalytics.projects.some((row: any) => row.id === 'project-1'), 'aggregate-only roles cannot read single-person groups');
 const analytics = await ok(PV, 'GET', 'analytics', {}, { month: MONTH });
+const caseWorker = tokenFor('u_case', ['payroll.query.resolve']);
+assert.equal((await call(caseWorker, 'GET', 'structures')).status, 403);
+assert.equal((await ok(caseWorker, 'GET', 'queries', {}, { scope: 'queue' })).items[0].id, query.id);
 assert.ok(analytics.projects.some((row: any) => row.id === 'project-1' && row.employerCost > 0));
 assert.equal(r2(analytics.projects.reduce((sum: number, row: any) => sum + row.employerCost, 0)), paid.run.totals.employerCost);
 await fdb.collection('hrbpItems').doc('allocation-1').update({ pct: 100 });

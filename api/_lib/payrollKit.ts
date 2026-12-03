@@ -57,6 +57,9 @@ export async function whoIs(headers: Record<string, any>): Promise<Who> {
   return { ctx, cid: ctx.companyId, canManage, canView: canManage || hasPerm(ctx.perms, 'payroll.view') };
 }
 
+export const canViewPayrollAnalytics = (w: Who) => w.canView || hasPerm(w.ctx.perms, 'payroll.analytics');
+export const canManagePayrollQueries = (w: Who) => w.canManage || hasPerm(w.ctx.perms, 'payroll.query.resolve');
+
 export const needManage = (w: Who) => {
   if (!w.canManage) throw new PayrollError(403, 'You do not have permission to run payroll.');
 };

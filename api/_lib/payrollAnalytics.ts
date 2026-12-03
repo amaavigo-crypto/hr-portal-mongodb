@@ -2,7 +2,7 @@ import { isIsoDate } from '../../shared/leaveEngine.js';
 import { PayrollDecimal, r2, sum } from '../../shared/payrollDecimal.js';
 import { totalsOf } from '../../shared/payrollEngine.js';
 import { db } from './leaveCore.js';
-import { loadLines, needMonth, needView, ok, runOf, type InputRow, type LineDoc, type Result, type Who } from './payrollKit.js';
+import { canViewPayrollAnalytics, fail, loadLines, needMonth, ok, runOf, type InputRow, type LineDoc, type Result, type Who } from './payrollKit.js';
 
 type ProjectSource = { planId: string; planName: string; uid: string; from: string; to: string; status: string; pct: number; endedAt?: string };
 export interface ProjectCostShare { id: string; name: string; share: string }
@@ -87,7 +87,7 @@ function groupCost(lines: LineDoc[], dimension: 'department' | 'project') {
 }
 
 export async function payrollAnalytics(who: Who, monthValue: unknown): Promise<Result> {
-  needView(who);
+  if (!canViewPayrollAnalytics(who)) return fail(403, 'Payroll analytics access is required.');
   const month = needMonth(monthValue);
   const [year, period] = month.split('-').map(Number);
   const previous = period === 1 ? `${year - 1}-12` : `${year}-${String(period - 1).padStart(2, '0')}`;
@@ -97,11 +97,20 @@ export async function payrollAnalytics(who: Who, monthValue: unknown): Promise<R
     isPaid(run?.status) ? loadLines(who.cid, month) : [],
     isPaid(previousRun?.status) ? loadLines(who.cid, previous) : [],
   ]);
+  const minimum = who.canView ? 0 : 3;
+  const suppressed = isPaid(run?.status) && current.length < minimum;
+  const hasComparison = isPaid(previousRun?.status) && prior.length >= minimum && !suppressed;
+  const summarize = (rows: LineDoc[]) => totalsOf(rows.map((line) => line.line));
+  const breakdown = (dimension: 'department' | 'project') => {
+    const rows = groupCost(current, dimension);
+    // Suppress the breakdown as a whole so a small group cannot be recovered by subtraction.
+    return suppressed || rows.some((row) => row.people < minimum) ? [] : rows;
+  };
   return ok({
-    month, previous, status: run?.status || 'NOT_RUN', hasComparison: isPaid(previousRun?.status),
-    totals: totalsOf(current.map((line) => line.line)), prior: totalsOf(prior.map((line) => line.line)),
-    departments: groupCost(current, 'department'), projects: groupCost(current, 'project'),
-    projectCoverage: current.filter((line) => line.calculationSnapshot?.projectCostShares).length,
-    allocationConflicts: current.filter((line) => line.calculationSnapshot?.projectAllocationConflict).length,
+    month, previous, status: run?.status || 'NOT_RUN', hasComparison, suppressed,
+    totals: summarize(suppressed ? [] : current), prior: summarize(hasComparison ? prior : []),
+    departments: breakdown('department'), projects: breakdown('project'),
+    projectCoverage: suppressed ? 0 : current.filter((line) => line.calculationSnapshot?.projectCostShares).length,
+    allocationConflicts: suppressed ? 0 : current.filter((line) => line.calculationSnapshot?.projectAllocationConflict).length,
   });
 }

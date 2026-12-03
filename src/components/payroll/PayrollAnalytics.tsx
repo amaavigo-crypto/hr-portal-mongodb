@@ -6,7 +6,7 @@ import { btnGhost, Card, Field, input, Notice } from '../leave/ui';
 interface CostRow { id: string; name: string; people: number; employerCost: number }
 interface Metrics { gross: number; deductions: number; net: number; employerCost: number; headcount: number }
 interface Analytics {
-  status: string; hasComparison: boolean; previous: string; totals: Metrics; prior: Metrics;
+  status: string; hasComparison: boolean; suppressed: boolean; previous: string; totals: Metrics; prior: Metrics;
   departments: CostRow[]; projects: CostRow[]; projectCoverage: number; allocationConflicts: number;
 }
 
@@ -19,13 +19,14 @@ function CostTable({ title, rows, month }: { title: string; rows: CostRow[]; mon
       ]),
     ]);
   }}>Export CSV</button>}>
-    <table className="w-full text-sm">
+    {rows.length === 0 && <p className="text-sm text-slate-600">No groups available for this period.</p>}
+    {rows.length > 0 && <table className="w-full text-sm">
       <thead className="border-b border-slate-200 text-slate-600"><tr><th className="p-2 text-left">Group</th><th className="p-2 text-right">Employees</th><th className="p-2 text-right">Employer cost</th></tr></thead>
       <tbody className="divide-y divide-slate-100">{rows.map((row) => <tr key={row.id}>
         <td className="p-2">{row.name}</td><td className="p-2 text-right">{row.people}</td>
         <td className="p-2 text-right tabular-nums">{inr(row.employerCost)}</td>
       </tr>)}</tbody>
-    </table>
+    </table>}
   </Card>;
 }
 
@@ -52,7 +53,8 @@ export function PayrollAnalytics() {
       {error && <Notice tone="error">{error}</Notice>}
       {!report && !error && <p role="status" className="text-sm text-slate-500">Loading payroll report…</p>}
       {report?.status && report.status !== 'PAID' && <p className="text-sm text-slate-600">Reports are available after payment reconciliation.</p>}
-      {report?.status === 'PAID' && <dl className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+      {report?.suppressed && <Notice>Payroll totals are withheld for periods with fewer than three employees.</Notice>}
+      {report?.status === 'PAID' && !report.suppressed && <dl className="grid grid-cols-2 gap-3 sm:grid-cols-5">
         {metrics.map(([key, title]) => {
           const value = report.totals[key];
           const delta = value - report.prior[key];
@@ -64,7 +66,7 @@ export function PayrollAnalytics() {
         })}
       </dl>}
     </Card>
-    {report?.status === 'PAID' && <>
+    {report?.status === 'PAID' && !report.suppressed && <>
       <CostTable title="Department cost" rows={report.departments} month={month} />
       <CostTable title="HRBP project cost" rows={report.projects} month={month} />
       {report.projectCoverage < report.totals.headcount && <Notice>Employees without a saved project allocation appear under Unallocated.</Notice>}
