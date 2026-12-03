@@ -574,6 +574,7 @@ export interface SettlementDoc {
   createdAt: string;
   paidOn?: string;
   paidRef?: string;
+  companySnapshot?: PayrollSettings['company'];
   approvedByUid?: string;
   approvedHash?: string;
   paymentEvidence?: { amount: number; reference: string; evidence: string; reconciledByUid: string; reconciledAt: string };
@@ -722,12 +723,25 @@ function employeeBlock(person: Person, st: SalaryStructure & { pan?: string; ban
 
 async function settlementsList(who: Who): Promise<Result> {
   needView(who);
-  const snap = await db().collection('payrollSettlements').where('companyId', '==', who.cid).get();
+  const [snap, exits, people] = await Promise.all([
+    db().collection('payrollSettlements').where('companyId', '==', who.cid).get(),
+    db().collection('lifecycleExits').where('companyId', '==', who.cid).where('status', 'in', ['APPROVED', 'COMPLETED']).get(),
+    loadPeople(who.cid),
+  ]);
   const items = snap.docs.map((d) => d.data() as SettlementDoc).map((s) => ({
     uid: s.uid, name: s.employee.name, empId: s.employee.empId, status: s.status, reason: s.input.reason, lastWorkingDay: s.input.lastWorkingDay,
     net: s.calc.totals.net, payable: s.calc.totals.payable, recoverable: s.calc.totals.recoverable, paidOn: s.paidOn || '',
   })).sort((a, b) => b.lastWorkingDay.localeCompare(a.lastWorkingDay));
-  return ok({ items });
+  const settled = new Set(items.map((item) => item.uid));
+  const byUid = new Map(people.map((person) => [person.uid, person]));
+  const pendingExits = exits.docs.flatMap((exit) => {
+    const uid = exit.get('uid');
+    const person = byUid.get(uid);
+    const lastWorkingDay = exit.get('lastWorkingDay');
+    if (settled.has(uid) || !person || !isIsoDate(lastWorkingDay)) return [];
+    return [{ uid, name: person.name, empId: person.empId, lastWorkingDay }];
+  }).sort((a, b) => a.lastWorkingDay.localeCompare(b.lastWorkingDay) || a.name.localeCompare(b.name));
+  return ok({ items, pendingExits });
 }
 
 async function leaveBalances(cid: string, uid: string, lwd: string) {
@@ -768,7 +782,7 @@ async function settlementOf(who: Who, q: any): Promise<Result> {
     : who.canManage);
   const statement = doc && !who.canView ? { ...doc, paymentEvidence: undefined, approvedByUid: undefined, approvedHash: undefined } : doc;
   return ok({
-    settlement: statement, canReconcile, company: settings.company,
+    settlement: statement, canReconcile, company: doc?.companySnapshot || settings.company,
     exitHint, defaults: { name: person.name, joinDate: profile?.joinDate || '', noticeDays: settings.defaultNoticeDays, leaveBalances: balances, hasStructure: (await loadStructures(who.cid)).has(uid) },
   });
 }
@@ -875,6 +889,7 @@ async function paySettlement(who: Who, body: any): Promise<Result> {
     if (line.exists) return fail(409, 'Reconcile the locked monthly payroll for this employee first.');
   }
 
+  const { settings: { company } } = await loadPayrollSettings(who.cid);
   const by = await actorName(who);
   const now = nowIso();
   const extra = doc.calc.inputs.encashLedgerExtra;
@@ -901,7 +916,7 @@ async function paySettlement(who: Who, body: any): Promise<Result> {
     const writes = await prepareRecoveryWrites(tx, who.cid, 'FNF', [{ uid, line: doc.calc.line }], [], now);
     if (encashment) writes.push(encashment);
     const next: SettlementDoc = {
-      ...current, status: 'PAID', paidOn, paidRef: reference,
+      ...current, status: 'PAID', paidOn, paidRef: reference, companySnapshot: company,
       paymentEvidence: { amount, reference, evidence, reconciledByUid: who.ctx.uid, reconciledAt: now },
       events: [...current.events, { at: now, by, action: 'PAID', note: `Reconciled on ${paidOn}` }].slice(-50),
     };

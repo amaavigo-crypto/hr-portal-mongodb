@@ -181,6 +181,17 @@ export async function newCalculationExceptions(
   });
 }
 
+export function preparePayrollSourceException(cid: string, month: string, actorUid: string, source: string, eventId: string, summary: string) {
+  const at = nowIso();
+  return {
+    ref: ref(cid, 'EXCEPTION', fingerprint([month, source, eventId])),
+    data: {
+      companyId: cid, kind: 'EXCEPTION', month, summary, owner: 'FINANCE', status: 'OPEN',
+      source, at, updatedAt: at, events: [{ at, status: 'OPEN', note: 'Recorded from ' + source, actorUid }],
+    },
+  };
+}
+
 function canHandleException(who: Who, c: Awaited<ReturnType<typeof controls>>, owner: PayrollExceptionOwner) {
   if (!c.chain.enabled) return who.canManage;
   return (owner === 'HR' ? c.chain.hr : c.chain.finance).includes(actor(who));
@@ -313,7 +324,7 @@ export async function routeGovernance(action: string, method: string, who: Who, 
     if (!['APPROVED','REJECTED'].includes(decision)||!note||b.expectedHash!==p.hash) return fail(400,'Choose a decision, review the fingerprint, and enter a reason.');
     if (decision==='APPROVED'&&!readyControls(c)) return fail(409,'Configure independent approvers, separation of duties and mandatory input freeze first.');
     await pRef.update({status:decision,approvedBy:actor(who),approvedAt:nowIso(),decisionNote:note});
-    return ok({});
+    return ok({ status: decision, month: p.effectiveMonth });
   }
   if (action === 'profile-verify') {
     needView(who);

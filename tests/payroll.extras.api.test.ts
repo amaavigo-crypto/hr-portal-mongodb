@@ -243,6 +243,14 @@ assert.equal((await ok(PM, 'GET', 'export', undefined, { month: M2, kind: 'tds' 
 // ================================================================ full and final settlement
 const LWD = `${CUR}-15`;
 await ok(PM, 'POST', 'save-loan', { uid: 'u_other', label: 'Laptop loan', principal: 3000, installment: 1000 });
+fdb.seed('lifecycleExits', 'approved-exit', {
+  companyId: CID, uid: 'u_other', status: 'APPROVED', lastWorkingDay: LWD,
+});
+fdb.seed('lifecycleExits', 'foreign-exit', {
+  companyId: 'other-company', uid: 'u_emp', status: 'APPROVED', lastWorkingDay: LWD,
+});
+assert.deepEqual((await ok(PV, 'GET', 'settlements')).pendingExits.map((row: any) => row.uid), ['u_other']);
+
 assert.equal((await call(PV, 'POST', 'save-settlement', { uid: 'u_other', lastWorkingDay: LWD })).status, 403);
 assert.equal((await call(PM, 'POST', 'save-settlement', { uid: 'u_other' })).status, 400, 'needs a last working day');
 assert.equal((await call(PM, 'POST', 'save-settlement', { uid: 'u_mgr', lastWorkingDay: LWD })).status, 409, 'no salary on file');
@@ -274,7 +282,9 @@ assert.equal(lineOf(afterSettle.lines, 'u_other'), undefined);
 assert.equal((await ok(OTHER, 'GET', 'settlement')).settlement, null, 'not visible to the employee before it is paid');
 assert.equal((await call(EMP, 'GET', 'settlement', {}, { uid: 'u_other' })).status, 403);
 assert.equal((await ok(PV, 'GET', 'settlement', undefined, { uid: 'u_other' })).settlement.status, 'DRAFT');
-assert.equal((await ok(PV, 'GET', 'settlements')).items.length, 1);
+const settlementList = await ok(PV, 'GET', 'settlements');
+assert.equal(settlementList.items.length, 1);
+assert.deepEqual(settlementList.pendingExits, []);
 
 // approve needs the reviewed amount, then freezes
 assert.equal((await call(PM, 'POST', 'approve-settlement', { uid: 'u_other', expectedNet: sc.totals.net + 500 })).status, 409);

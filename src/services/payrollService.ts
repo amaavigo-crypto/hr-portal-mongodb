@@ -28,6 +28,7 @@ export const payrollService = {
   parallelPayroll: (month: string) => get('parallel-payroll', { month }),
   reviewParallelPayroll: (body: unknown) => post('parallel-payroll', body),
   payrollAutomation: (month: string) => get('automation', { month }),
+  reviewPayrollAutomation: (month: string, id: string, evidence: string) => post('automation-review', { month, id, evidence }),
   runPayrollAutomation: (month: string, workflow: string, eventId: string, input: unknown = {}) =>
     post('automation', { month, workflow, eventId, input }),
   historicalPayroll: (month: string) => get('historical-payroll', { month }),

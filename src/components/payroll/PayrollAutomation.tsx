@@ -3,14 +3,25 @@ import { payrollService, previousMonth } from '../../services/payrollService';
 import { btnGhost, Card, Field, input, Notice, useRunner } from '../leave/ui';
 
 type Workflow = { id: string; name: string; method: 'GET' | 'POST' };
-interface Receipt { id: string; workflow: string; eventId: string; status: string; createdAt: string; outcome: Record<string, string | number | boolean | null> | null }
+interface Receipt { id: string; workflow: string; eventId: string; status: string; createdAt: string; reviewedAt: string; outcome: Record<string, string | number | boolean | null> | null }
 
 export function PayrollAutomation() {
   const [month, setMonth] = useState(previousMonth());
-  const [data, setData] = useState<{ workflows: Workflow[]; receipts: Receipt[] } | null>(null);
+  const [attentionOnly, setAttentionOnly] = useState(false);
+  const [data, setData] = useState<{ workflows: Workflow[]; receipts: Receipt[]; canReview: boolean } | null>(null);
   const { note, busy, run, setNote } = useRunner();
   const load = useCallback(async () => { setData(await payrollService.payrollAutomation(month)); }, [month]);
-  useEffect(() => { setData(null); load().catch((error) => setNote({ tone: 'error', text: error.message })); }, [load, setNote]);
+  useEffect(() => {
+    let active = true;
+    setData(null);
+    setNote(null);
+    payrollService.payrollAutomation(month).then((result) => { if (active) setData(result); })
+      .catch((error) => { if (active) setNote({ tone: 'error', text: error.message }); });
+    return () => { active = false; };
+  }, [month, setNote]);
+  const needsAttention = (receipt: Receipt) => ['REVIEW_REQUIRED', 'REJECTED', 'PROCESSING'].includes(receipt.status) ||
+    Object.entries(receipt.outcome || {}).some(([key, value]) => key.endsWith('Attention') && value === true);
+  const receipts = data?.receipts.filter((receipt) => !attentionOnly || needsAttention(receipt)) || [];
 
   return <div className="space-y-4">
     {note && <Notice tone={note.tone === 'ok' ? 'ok' : 'error'}>{note.text}</Notice>}
@@ -27,12 +38,29 @@ export function PayrollAutomation() {
         </li>)}
       </ul>
     </Card>
-    <Card title="Workflow activity">
-      {data?.receipts.length === 0 && <p className="text-sm text-slate-600">No workflow events this period.</p>}
+    <Card title="Workflow activity" right={<button className={btnGhost} disabled={busy} onClick={() => run(load)}>Refresh</button>}>
+      <label className="mb-3 flex items-center gap-2 text-sm text-slate-700">
+        <input type="checkbox" checked={attentionOnly} onChange={(event) => setAttentionOnly(event.target.checked)} />
+        Needs attention ({data?.receipts.filter(needsAttention).length || 0})
+      </label>
+      {!data && !note && <p role="status" className="text-sm text-slate-600">Loading workflow activity…</p>}
+      {data && receipts.length === 0 && <p className="text-sm text-slate-600">{attentionOnly ? 'No events need attention.' : 'No workflow events this period.'}</p>}
       <ul className="divide-y divide-slate-100">
-        {data?.receipts.map((receipt) => <li key={receipt.id} className="py-2 text-sm">
+        {data && receipts.map((receipt) => <li key={receipt.id} className="py-2 text-sm">
           <strong>{data.workflows.find((workflow) => workflow.id === receipt.workflow)?.name || receipt.workflow}</strong>
-          <span className="ml-2 text-slate-600">{receipt.status.toLowerCase()} · {new Date(receipt.createdAt).toLocaleString()}</span>
+          <span className="ml-2 text-slate-600">{receipt.status.toLowerCase().replaceAll('_', ' ')} · {new Date(receipt.createdAt).toLocaleString()}</span>
+          {receipt.status === 'REVIEW_REQUIRED' && <p className="mt-1 text-xs text-amber-800">Check the payroll audit and the original action before retrying this event.</p>}
+          {data.canReview && receipt.status === 'REVIEW_REQUIRED' && <form className="mt-2 flex flex-wrap items-end gap-2" onSubmit={(event) => {
+            event.preventDefault();
+            const evidence = String(new FormData(event.currentTarget).get('evidence') || '');
+            void run(async () => {
+              await payrollService.reviewPayrollAutomation(month, receipt.id, evidence);
+              await load();
+            }, 'Workflow review recorded.');
+          }}>
+            <Field label="Reconciliation evidence"><input className={input} name="evidence" maxLength={500} required /></Field>
+            <button className={btnGhost} disabled={busy}>Record review</button>
+          </form>}
           {receipt.outcome && <dl className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600">
             {Object.entries(receipt.outcome).filter(([, value]) => value !== null).map(([key, value]) => <div key={key} className="flex gap-1">
               <dt>{key.replace(/([A-Z])/g, ' $1').toLowerCase()}</dt><dd>{typeof value === 'boolean' ? (value ? 'Yes' : 'No') : value}</dd>

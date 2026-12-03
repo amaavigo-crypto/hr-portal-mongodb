@@ -1,11 +1,12 @@
+import { randomUUID } from 'node:crypto';
 import { PAYROLL_WORKFLOWS, type PayrollWorkflow } from '../../shared/payrollWorkflows.js';
 import { addDays, istToday } from '../../shared/leaveEngine.js';
-import { periodDates, periodOf, stageOf } from '../../shared/payrollControls.js';
+import { nextStep, periodDates, periodOf, stageOf } from '../../shared/payrollControls.js';
 import { hasFeature, serviceHasEnded } from './access.js';
 import { db, nowIso, str } from './leaveCore.js';
-import { fingerprint, strictPayroll } from './payrollGovernance.js';
-import { fail, needMonth, needView, ok, runId, runOf, runPayrollTransaction, type PayrollRequestIn, type Result, type Who } from './payrollKit.js';
-import { loadControls } from './payrollControlsApi.js';
+import { canReviewPayroll, fingerprint, strictPayroll } from './payrollGovernance.js';
+import { fail, loadLines, needMonth, needView, ok, runId, runOf, runPayrollTransaction, type PayrollRequestIn, type Result, type Who } from './payrollKit.js';
+import { loadControls, runHash } from './payrollControlsApi.js';
 
 function summarize(workflow: PayrollWorkflow, month: string, json: any) {
   const rows = Array.isArray(json.rows) ? json.rows : Array.isArray(json.items) ? json.items : [];
@@ -26,7 +27,7 @@ function summarize(workflow: PayrollWorkflow, month: string, json: any) {
     case 'PAY-WF-011': return { nextApproval: json.next, requiresApproval: !!json.next, fingerprint: json.hash };
     case 'PAY-WF-012': return { paymentStatus: json.payment?.status || 'READY' };
     case 'PAY-WF-013': return { updated: json.updated || 0, unmatched: json.unknownEmployees?.length || 0, problems: json.problems?.length || 0 };
-    case 'PAY-WF-014': return { released: rows.some((row: any) => row.month === month) };
+    case 'PAY-WF-014': return { released: json.released, payslips: json.payslips };
     case 'PAY-WF-015': return { journalFingerprint: json.record.hash, acknowledged: !!json.record.acknowledgement };
     case 'PAY-WF-016': return { correctionId: json.id, fingerprint: json.preview.hash };
     case 'PAY-WF-017': return { status: json.settlement.status };
@@ -35,6 +36,40 @@ function summarize(workflow: PayrollWorkflow, month: string, json: any) {
     case 'PAY-WF-020': return { exceptionId: json.id };
     default: return { processed: rows.length };
   }
+}
+
+/** Give an operator a durable correlation ID without retaining request data or exception text. */
+export async function recordUnexpectedPayrollFailure(who: Who, request: PayrollRequestIn) {
+  if (!who.canView && !who.canManage) return;
+  const candidate = request.body?.month;
+  const month = typeof candidate === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(candidate) ? candidate : istToday().slice(0, 7);
+  const eventId = randomUUID();
+  const workflow = 'PAY-WF-020';
+  const timestamp = nowIso();
+  const target = db().collection('payrollWorkflowReceipts').doc(fingerprint([who.cid, workflow, eventId]));
+  await target.set({
+    companyId: who.cid, workflow, month, eventId, actorUid: who.ctx.uid, status: 'REVIEW_REQUIRED',
+    createdAt: timestamp, completedAt: timestamp, errorCode: 'PAYROLL_ACTION_UNCERTAIN',
+    result: ok({ outcome: { action: /^[a-z-]{1,64}$/.test(request.action) ? request.action : 'unknown' } }),
+  });
+}
+
+export async function reviewPayrollWorkflow(who: Who, request: PayrollRequestIn): Promise<Result> {
+  if (request.method !== 'POST') return fail(405, 'Method not allowed.');
+  needView(who);
+  if (!(await canReviewPayroll(who))) return fail(403, 'Finance or signatory review is required.');
+  const id = request.body?.id;
+  const month = needMonth(request.body?.month);
+  const evidence = str(request.body?.evidence, 500);
+  if (typeof id !== 'string' || !/^[a-f0-9]{64}$/.test(id) || !evidence) return fail(400, 'Select an event and record reconciliation evidence.');
+  const target = db().collection('payrollWorkflowReceipts').doc(id);
+  return runPayrollTransaction(async (tx) => {
+    const prior = (await tx.get(target)).data();
+    if (!prior || prior.companyId !== who.cid || prior.month !== month) return fail(404, 'Payroll workflow event not found.');
+    if (prior.status !== 'REVIEW_REQUIRED') return fail(409, 'This event is not awaiting review.');
+    tx.update(target, { status: 'REVIEWED', reviewedAt: nowIso(), reviewedByUid: who.ctx.uid, reviewEvidence: evidence });
+    return ok({ id });
+  });
 }
 
 export async function runPayrollWorkflow(
@@ -47,9 +82,9 @@ export async function runPayrollWorkflow(
     const month = needMonth(request.query.month);
     const records = await db().collection('payrollWorkflowReceipts').where('companyId', '==', who.cid)
       .where('month', '==', month).orderBy('createdAt', 'desc').limit(100).get();
-    return ok({ workflows: PAYROLL_WORKFLOWS, receipts: records.docs.map((doc) => ({
+    return ok({ workflows: PAYROLL_WORKFLOWS, canReview: await canReviewPayroll(who), receipts: records.docs.map((doc) => ({
       id: doc.id, workflow: doc.get('workflow'), eventId: doc.get('eventId'), status: doc.get('status'),
-      createdAt: doc.get('createdAt'), outcome: doc.get('result')?.json?.outcome || null,
+      createdAt: doc.get('createdAt'), reviewedAt: doc.get('reviewedAt') || '', outcome: doc.get('result')?.json?.outcome || null,
     })) });
   }
   if (request.method !== 'POST') return fail(405, 'Method not allowed.');
@@ -95,16 +130,55 @@ export async function runPayrollWorkflow(
     return null;
   });
   if (claim) return claim;
-  const result = await dispatch({
-    ...request, automated: true, action: workflow.action, method: workflow.method,
-    query: workflow.method === 'GET' ? { month } : {},
-    body: workflow.method === 'POST' ? command : {},
+  let summary: Result;
+  let receiptStatus: string;
+  try {
+    const result = workflow.id === 'PAY-WF-014'
+      ? await payslipRelease(who.cid, month)
+      : await dispatch({
+          ...request, automated: true, action: workflow.action, method: workflow.method,
+          query: workflow.method === 'GET' ? { month } : {},
+          body: workflow.method === 'POST' ? command : {},
+        });
+    if (result.status >= 200 && result.status < 300) {
+      summary = ok({ workflow: workflow.id, eventId, month, outcome: summarize(workflow, month, result.json) });
+      receiptStatus = 'COMPLETED';
+    } else {
+      summary = fail(result.status, 'The payroll action was refused. Review the tenant payroll audit.');
+      receiptStatus = result.status >= 500 ? 'REVIEW_REQUIRED' : 'REJECTED';
+    }
+  } catch {
+    summary = fail(500, 'Payroll automation needs reconciliation. Check the payroll audit before retrying.');
+    receiptStatus = 'REVIEW_REQUIRED';
+  }
+  await receipt.update({
+    result: summary, status: receiptStatus, completedAt: nowIso(),
+    ...(receiptStatus === 'REVIEW_REQUIRED' ? { errorCode: 'WORKFLOW_EXECUTION_UNCERTAIN' } : {}),
   });
-  const summary = result.status >= 200 && result.status < 300
-    ? ok({ workflow: workflow.id, eventId, month, outcome: summarize(workflow, month, result.json) })
-    : fail(result.status, 'The payroll action was refused. Review the event and tenant audit in Payroll.');
-  await receipt.update({ result: summary, status: summary.status === 200 ? 'COMPLETED' : 'REJECTED', completedAt: nowIso() });
   return summary;
+}
+
+async function payslipRelease(cid: string, month: string): Promise<Result> {
+  const run = await runOf(cid, month);
+  if (run?.status !== 'PAID') return fail(409, 'Reconcile payment before releasing payslips.');
+  const lines = await loadLines(cid, month);
+  if (lines.length !== run.totals.headcount || (run.contentHash && runHash(month, lines) !== run.contentHash)) {
+    return fail(500, 'Released payslips do not match the paid payroll calculation.');
+  }
+  return ok({ released: true, payslips: lines.length });
+}
+
+async function recordNativeResult(who: Who, workflow: PayrollWorkflow, month: string, eventId: string, outcome: Record<string, unknown>) {
+  const target = db().collection('payrollWorkflowReceipts').doc(fingerprint([who.cid, workflow.id, eventId]));
+  await runPayrollTransaction(async (tx) => {
+    if ((await tx.get(target)).exists) return;
+    const at = nowIso();
+    tx.set(target, {
+      companyId: who.cid, workflow: workflow.id, month, eventId, actorUid: who.ctx.uid,
+      status: 'COMPLETED', createdAt: at, completedAt: at,
+      result: ok({ workflow: workflow.id, month, eventId, outcome }),
+    });
+  });
 }
 
 /** Refresh the previous wage month's calendar in the native automation register. */
@@ -127,6 +201,8 @@ export async function runPayrollCalendarAll(today = istToday()) {
       const outcome = {
         stage, ...dates,
         inputAttention: today >= dates.cutoff && period.status !== 'FROZEN' && !['APPROVED', 'LOCKED', 'PAID'].includes(run?.status || ''),
+        approvalAttention: today >= dates.cutoff && run?.status === 'DRAFT' && period.status === 'FROZEN',
+        nextApproval: run?.status === 'DRAFT' && period.status === 'FROZEN' && controls.chain.enabled ? nextStep(run.approvals) : null,
         paymentAttention: today >= dates.payDate && run?.status !== 'PAID',
         closureAttention: run?.status === 'PAID' && !run.closedAt,
       };
@@ -165,21 +241,31 @@ export async function followPayrollEvent(
     'profile-verify': ['PAY-WF-002', 'PAY-WF-008'],
     'period-freeze': ['PAY-WF-005', 'PAY-WF-006', 'PAY-WF-007', 'PAY-WF-008', 'PAY-WF-009', 'PAY-WF-010'],
     'approval-step': ['PAY-WF-011'],
+    'decide-adjustment': ['PAY-WF-006'],
+    'review-loan': ['PAY-WF-007'],
+    calculate: ['PAY-WF-010', 'PAY-WF-011'],
+    'set-override': ['PAY-WF-010', 'PAY-WF-011'],
     lock: ['PAY-WF-012', 'PAY-WF-015'],
-    'payment-close': ['PAY-WF-018'],
+    'payment-close': ['PAY-WF-014', 'PAY-WF-018'],
     'close-period': ['PAY-WF-019'],
   };
-  const workflows = events[request.action];
-  if (!workflows || !(await strictPayroll(who.cid))) return;
+  const nativeWorkflow = request.action === 'payment-import' ? PAYROLL_WORKFLOWS.find((entry) => entry.id === 'PAY-WF-013') : undefined;
+  const workflows = events[request.action] || [];
+  if ((!workflows.length && !nativeWorkflow) || !(await strictPayroll(who.cid))) return;
+  if (request.action === 'policy-decide' && result.json.status !== 'APPROVED') return;
+  if (request.action === 'decide-adjustment' && result.json.status !== 'APPROVED') return;
+  if (request.action === 'review-loan' && result.json.status !== 'APPROVED') return;
   if (request.action === 'period-freeze' && result.json.already) return;
-  const month = request.body?.month || addDays(istToday().slice(0, 8) + '01', -1).slice(0, 7);
+  const month = needMonth(result.json.month || request.body?.month || addDays(istToday().slice(0, 8) + '01', -1).slice(0, 7));
   const run = await runOf(who.cid, month);
   const eventId = fingerprint([request.action, month, run?.contentHash || '', request.body, result.json]);
+  if (nativeWorkflow) await recordNativeResult(who, nativeWorkflow, month, eventId, summarize(nativeWorkflow, month, result.json));
   for (const workflow of workflows) {
     try {
       await runPayrollWorkflow(who, { ...request, action: 'automation', body: { workflow, month, eventId } }, dispatch);
     } catch {
-      // The original transaction has committed. A workflow error stays visible in its own receipt.
+      // Receipt persistence can fail after the original action has committed.
+      await recordUnexpectedPayrollFailure(who, request).catch(() => undefined);
     }
   }
 }

@@ -62,6 +62,8 @@ export const MySettlement: React.FC = () => {
   return <Card title="Full and final settlement"><SettlementStatement s={r.settlement} company={r.company} /></Card>;
 };
 
+interface PendingExit { uid: string; name: string; empId: string; lastWorkingDay: string }
+
 const blankForm = () => ({
   reason: 'RESIGNATION', lastWorkingDay: todayIst(), resignationDate: '', noticeRequiredDays: '', noticeServedDays: '', recoverNotice: false,
   encashDays: '', encashTypeId: '', forceGratuity: false, extras: [] as { kind: string; label: string; amount: string }[],
@@ -69,6 +71,7 @@ const blankForm = () => ({
 
 export const SettlementsTab: React.FC<{ canManage: boolean }> = ({ canManage }) => {
   const [list, setList] = useState<any[]>([]);
+  const [pendingExits, setPendingExits] = useState<PendingExit[]>([]);
   const [people, setPeople] = useState<any[]>([]);
   const [uid, setUid] = useState('');
   const [detail, setDetail] = useState<any | null>(null);
@@ -81,9 +84,11 @@ export const SettlementsTab: React.FC<{ canManage: boolean }> = ({ canManage }) 
 
   const loadList = useCallback(async () => {
     const [a, b] = await Promise.all([payrollService.settlements(), payrollService.structures()]);
-    setList(a.items); setPeople(b.rows.filter((x: any) => x.hasStructure));
+    setList(a.items);
+    setPendingExits(a.pendingExits);
+    setPeople(b.rows.filter((x: any) => x.hasStructure));
   }, []);
-  useEffect(() => { loadList().catch(() => undefined); }, [loadList]);
+  useEffect(() => { void run(loadList); }, [loadList, run]);
 
   const open = useCallback(async (id: string) => {
     setUid(id);
@@ -115,8 +120,16 @@ export const SettlementsTab: React.FC<{ canManage: boolean }> = ({ canManage }) 
   return (
     <div className="space-y-4">
       {note && <Notice tone={note.tone === 'ok' ? 'ok' : 'error'}>{note.text}</Notice>}
+      {pendingExits.length > 0 && <Card title={`Approved exits awaiting settlement (${pendingExits.length})`}>
+        <ul className="divide-y divide-slate-100">
+          {pendingExits.map((exit) => <li key={exit.uid} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+            <div><strong>{exit.name}</strong><span className="ml-2 text-slate-600">{exit.empId} · Last day {niceDate(exit.lastWorkingDay)}</span></div>
+            <button className={btnGhost} disabled={busy} onClick={() => run(() => open(exit.uid))}>{canManage ? 'Prepare settlement' : 'Review exit'}</button>
+          </li>)}
+        </ul>
+      </Card>}
       <Card title={`Full and final settlements (${list.length})`}>
-        <p className="text-[11px] text-slate-400 mb-3">When someone leaves: the last month's salary up to the last working day, leave pay-out, gratuity, notice-period recovery, loan balance and approved claims, with income tax on the final amount. After this, the person is left out of regular payroll runs from that month on.</p>
+
         <div className="overflow-x-auto">
           <table className="text-xs min-w-[640px] w-full">
             <thead className="text-left text-slate-500"><tr><th className="p-1.5">Person</th><th className="p-1.5">Last day</th><th className="p-1.5">Reason</th><th className="p-1.5">Status</th><th className="p-1.5 text-right">Net</th><th /></tr></thead>

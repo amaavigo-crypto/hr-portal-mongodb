@@ -4,7 +4,9 @@ import { nextMonthOf } from '../../shared/payrollControls.js';
 import { duesFor } from '../../shared/statutoryFiles.js';
 import { totalsOf } from '../../shared/payrollEngine.js';
 import { db } from './leaveCore.js';
-import { canViewPayrollAnalytics, fail, loadLines, needMonth, ok, runOf, type InputRow, type LineDoc, type Result, type Who } from './payrollKit.js';
+import { canViewPayrollAnalytics, fail, loadLines, loadLoans, needMonth, ok, runOf, type InputRow, type LineDoc, type Result, type Who } from './payrollKit.js';
+
+import type { SettlementDoc } from './payrollExtras.js';
 
 type ProjectSource = { planId: string; planName: string; uid: string; from: string; to: string; status: string; pct: number; endedAt?: string };
 export interface ProjectCostShare { id: string; name: string; share: string }
@@ -131,11 +133,46 @@ export async function payrollAnalytics(who: Who, monthValue: unknown): Promise<R
     ...entry,
     confirmed: remittances.some((review) => review.get('authority') === entry.authority && review.get('runHash') === run?.contentHash),
   }));
+  const operations = who.canView ? await operationsReport(who.cid, month, current) : null;
   return ok({
-    month, previous, status: run?.status || 'NOT_RUN', hasComparison, suppressed, trend, forecast, operational, liabilities,
+    month, previous, status: run?.status || 'NOT_RUN', hasComparison, suppressed, trend, forecast, operational, liabilities, operations,
     totals: summarize(suppressed ? [] : current), prior: summarize(hasComparison ? prior : []),
     departments: breakdown('department'), projects: breakdown('project'),
     projectCoverage: suppressed ? 0 : current.filter((line) => line.calculationSnapshot?.projectCostShares).length,
     allocationConflicts: suppressed ? 0 : current.filter((line) => line.calculationSnapshot?.projectAllocationConflict).length,
   });
+}
+
+async function operationsReport(cid: string, month: string, lines: LineDoc[]) {
+  const [loans, settlements, exceptions, receipts] = await Promise.all([
+    loadLoans(cid),
+    db().collection('payrollSettlements').where('companyId', '==', cid).get(),
+    db().collection('payrollGovernance').where('companyId', '==', cid).where('kind', '==', 'EXCEPTION').where('month', '==', month).get(),
+    db().collection('payrollWorkflowReceipts').where('companyId', '==', cid).where('month', '==', month)
+      .where('status', 'in', ['REVIEW_REQUIRED', 'PROCESSING']).get(),
+  ]);
+  const earnings = new Map<string, number[]>();
+  for (const line of lines) {
+    for (const entry of line.line.adjustments) {
+      if (entry.kind !== 'EARNING') continue;
+      const amounts = earnings.get(entry.label) || [];
+      amounts.push(entry.amount);
+      earnings.set(entry.label, amounts);
+    }
+  }
+  const balances = loans.filter((loan) => (loan.active || loan.approvalStatus === 'PAUSED') && loan.balance > 0);
+  const monthSettlements = settlements.docs.map((entry) => entry.data() as SettlementDoc)
+    .filter((entry) => entry.input.lastWorkingDay.startsWith(month + '-'));
+  return {
+    earnings: [...earnings].map(([label, amounts]) => ({ label, entries: amounts.length, amount: r2(sum(amounts)) }))
+      .sort((a, b) => b.amount - a.amount),
+    outstandingRecoveries: { count: balances.length, balance: r2(sum(balances.map((loan) => loan.balance))) },
+    settlements: (['DRAFT', 'APPROVED', 'PAID'] as const).map((status) => {
+      const group = monthSettlements.filter((entry) => entry.status === status);
+      return { status, count: group.length, amount: r2(sum(group.map((entry) => entry.calc.totals.net))) };
+    }),
+    businessExceptions: exceptions.docs.filter((entry) => entry.get('status') !== 'RESOLVED').length,
+    workflowReviews: receipts.docs.filter((entry) => entry.get('status') === 'REVIEW_REQUIRED').length,
+    processingWorkflows: receipts.docs.filter((entry) => entry.get('status') === 'PROCESSING').length,
+  };
 }

@@ -13,7 +13,7 @@ export const PAYROLL_WORKFLOWS = [
   { id: 'PAY-WF-011', name: 'Payroll approval engine', action: 'approval-state', method: 'GET' },
   { id: 'PAY-WF-012', name: 'Bank payment preparation', action: 'payment-create', method: 'POST' },
   { id: 'PAY-WF-013', name: 'Payment reconciliation', action: 'payment-import', method: 'POST' },
-  { id: 'PAY-WF-014', name: 'Payslip release check', action: 'my-payslips', method: 'GET' },
+  { id: 'PAY-WF-014', name: 'Payslip release', action: 'payslip-release', method: 'GET' },
   { id: 'PAY-WF-015', name: 'Accounting journal sync', action: 'accounting-prepare', method: 'POST' },
   { id: 'PAY-WF-016', name: 'Salary revision and arrears', action: 'historical-propose', method: 'POST' },
   { id: 'PAY-WF-017', name: 'Full-and-final settlement', action: 'save-settlement', method: 'POST' },

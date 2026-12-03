@@ -20,13 +20,13 @@ Working branch only. Not a certified payroll system. Main and production unchang
 - Use a replica-set MongoDB deployment with real transactions. The existing standalone/in-memory fallback cannot guarantee distributed atomicity. Atomic publication currently caps batch operations at 400. Larger runs require a version-pointer strategy.
 - Existing locked runs may lack new fingerprints/snapshots; reconcile or migrate with documented authorization, never rewrite paid history.
 
-## Remaining gaps / release blockers
+## Earlier release assessment
 - Full decimal arithmetic and current statutory rule certification (including wage floors, statutory bonus, ESI contribution continuity, classifications and exemptions).
 - Fully dated attendance allocation, historical monetary corrections, exit proration, approved salary revision workflow and mid-month revision form; historical arrears still need statutory recalculation.
 - Verified variable earnings/recoveries, legal authorization and approval, reservation and finalization of claims and loan recoveries after actual payment (legacy lock behavior remains).
 - Complete immutable calculation versions and input/source snapshots, field-level encryption, fine-grained permission model, independent bank destination change authorization and bank response amount matching.
 - Full exception register with owners and resolution workflow; task checklist is evidence tracking only, not automated statutory or accounting integration or Document Governance publication.
-- Automated calendar reminders and twenty n8n workflows, PostgreSQL architecture if required, accounting system import/acknowledgement, bank-specific integrations, F&F payment reconciliation and payroll query workflow.
+- Calendar reminders, workflow coverage, accounting import acknowledgement, bank-specific integrations, settlement payment reconciliation and employee payroll queries. See the current native workflow and acceptance sections below.
 - Comprehensive UAT, load/concurrency tests, migration rehearsal and two parallel payroll cycles before live use.
 
 ## Follow-up implementation
@@ -133,3 +133,13 @@ Controlled loan and advance recoveries start only after independent Finance revi
 General payroll viewers receive masked bank and statutory identifiers on salary profiles. Controlled statutory exports require Finance/signatory authority or dedicated statutory-export access.
 
 A disposable MongoDB 8 replica-set smoke passed two synthetic payroll cycles with encrypted fields, immutable archival, historical correction posting and the native calendar. Employer-approved parallel baselines and sign-off are separate acceptance work.
+
+
+## Workflow follow-up and finance operations
+
+- Approved adjustments and authorized recovery changes refresh the source workflow counts. Manual draft calculations and overrides refresh validation and approval readiness. Verified bank imports record sanitized outcomes once. Reconciled payment verifies that each payroll line is released through the authorized payslip endpoint. Versioned paid payslips read the integrity-checked archive. New paid settlement statements retain the employer details recorded at reconciliation.
+- The in-app workflow register flags overdue approvals, processing interruptions and rejected events. Unexpected failures receive tenant-scoped correlation IDs. Finance or a signatory can record reconciliation evidence for events requiring review.
+- Bank failures, returns and failed statutory filing attempts create Finance-owned business exceptions in the same transaction that records the source event. Each exception requires disposition before period closure.
+- The settlement workspace lists approved exits awaiting settlement directly from employee lifecycle records. Opening an exit starts its review using the saved dates and clearance inputs.
+- The reporting workspace adds variable earnings detail, current recovery balances, settlement totals, open business cases and workflow status counts. Operational details require full payroll view. Settlement and earnings reports support CSV export.
+- Remaining engineering work includes unattended exit and retrospective-revision handoff, automatic offline escalation delivery, persisted governed release documents and the wider redesign, plus the outstanding module-specific gaps above. Production acceptance still requires the external inputs listed separately.

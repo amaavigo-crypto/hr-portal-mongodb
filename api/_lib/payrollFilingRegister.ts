@@ -4,8 +4,8 @@ import { isIsoDate, istToday } from '../../shared/leaveEngine.js';
 import { r2, sum } from '../../shared/payrollDecimal.js';
 import { db, nowIso, str } from './leaveCore.js';
 import { runHash } from './payrollControlsApi.js';
-import { canReviewPayroll, fingerprint } from './payrollGovernance.js';
-import { fail, loadLines, money, needMonth, needView, ok, runId, runOf, type Result, type Who } from './payrollKit.js';
+import { canReviewPayroll, fingerprint, preparePayrollSourceException } from './payrollGovernance.js';
+import { fail, loadLines, money, needMonth, needView, ok, runId, runOf, runPayrollTransaction, type Result, type Who } from './payrollKit.js';
 
 const register = () => db().collection('payrollFilingRegister');
 
@@ -61,8 +61,16 @@ export async function routePayrollFiling(action: string, method: string, who: Wh
   if (status === 'FILED' && (body?.amount === undefined || body.amount === '' || body.amount === null || money(body.amount, 'Filed liability') !== total)) {
     return fail(409, 'The acknowledgement amount must match the archived payroll liability.');
   }
-  const prior = (await target.get()).data();
+
   const attempt = { status, at: nowIso(), reviewerUid: who.ctx.uid, reference, evidence, filedOn: status === 'FILED' ? filedOn : '' };
-  await target.set({ companyId: who.cid, authority, periodStart, periodEnd, status, total, liabilities, attempts: [...(prior?.attempts || []), attempt] });
+  await runPayrollTransaction(async (tx) => {
+    const prior = (await tx.get(target)).data();
+    if (status === 'FAILED') {
+      const issue = preparePayrollSourceException(who.cid, periodEnd, who.ctx.uid, 'Statutory filing',
+        fingerprint([id, prior?.attempts?.length || 0]), `${authority} filing for ${periodStart} through ${periodEnd} failed. Review the filing attempt and record the resolution.`);
+      tx.set(issue.ref, issue.data);
+    }
+    tx.set(target, { companyId: who.cid, authority, periodStart, periodEnd, status, total, liabilities, attempts: [...(prior?.attempts || []), attempt] });
+  });
   return ok({ id, status, total });
 }

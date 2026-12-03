@@ -164,6 +164,9 @@ const emp1 = made.payment.instructions.find((i: any) => i.uid === 'u_emp');
 const resp = await ok(REL, 'POST', 'payment-import', { month: M1, csv: `Employee ID,Status,Reference,Reason\n${emp1.empId},FAILED,,Account closed\nZZZ,PAID,U1,\n` });
 assert.equal(resp.updated, 1);
 assert.deepEqual(resp.unknownEmployees, ['ZZZ']);
+const bankExceptions = (await ok(PV, 'GET', 'governance', {}, { month: M1 })).exceptionRegister;
+assert.equal(bankExceptions.filter((entry: any) => entry.source === 'Bank reconciliation').length, 1);
+assert.ok(!JSON.stringify(bankExceptions).includes('Account closed'), 'the register does not copy private bank failure details');
 assert.equal((await call(REL, 'POST', 'payment-close', { month: M1 })).status, 409, 'not everything is paid');
 assert.equal((await call(REL, 'POST', 'payment-mark', { month: M1, uid: 'u_emp', status: 'PAID' })).status, 400, 'a reference is needed');
 await ok(REL, 'POST', 'payment-mark', { month: M1, uid: 'u_emp', status: 'PAID', ref: 'UTR1' });
@@ -237,6 +240,20 @@ const filings = await ok(PV, 'GET', 'filing-register', {}, { month: M1 });
 assert.deepEqual(filings.records[0].attempts.map((attempt: any) => attempt.status), ['FAILED', 'FILED']);
 
 
+const reviewEventId = 'a'.repeat(64);
+fdb.seed('payrollWorkflowReceipts', reviewEventId, {
+  companyId: CID, month: M1, workflow: 'PAY-WF-020', status: 'REVIEW_REQUIRED', actorUid: 'u_rel', createdAt: new Date().toISOString(),
+});
+const reviewEvent = { id: reviewEventId, month: M1, evidence: 'Bank audit and batch history reconciled' };
+assert.equal((await call(PM, 'POST', 'automation-review', reviewEvent)).status, 403);
+assert.equal((await call(FIN, 'POST', 'automation-review', { ...reviewEvent, month: M2 })).status, 404);
+await ok(FIN, 'POST', 'automation-review', reviewEvent);
+assert.equal((await call(FIN, 'POST', 'automation-review', reviewEvent)).status, 409);
+const reviewedEvent = (await ok(PV, 'GET', 'automation', {}, { month: M1 })).receipts.find((entry: any) => entry.id === reviewEventId);
+assert.equal(reviewedEvent.status, 'REVIEWED');
+assert.ok(reviewedEvent.reviewedAt);
+assert.equal(reviewedEvent.reviewEvidence, undefined);
+
 // Closure verifies the controlled policy and captured evidence beyond bank payment.
 assert.equal((await call(PM, 'POST', 'close-period', { month: M1 })).status, 403);
 assert.equal((await call(SIG, 'POST', 'close-period', { month: M1 })).status, 409);
@@ -245,6 +262,12 @@ fdb.seed('payrollGovernance', policyId, {
   companyId: CID, kind: 'POLICY', status: 'APPROVED', effectiveMonth: M1, hash: closed.run.policyHash,
 });
 fdb.seed('payrollRuns', `${CID}__${M1}`, { ...closed.run, policyVersionId: policyId });
+const sourceExceptions = (await ok(PV, 'GET', 'governance', {}, { month: M1 })).exceptionRegister;
+assert.deepEqual(sourceExceptions.map((entry: any) => entry.source).sort(), ['Bank reconciliation', 'Statutory filing']);
+assert.match((await call(SIG, 'POST', 'close-period', { month: M1 })).json.error, /open payroll exceptions/i);
+for (const entry of sourceExceptions) {
+  await ok(FIN, 'POST', 'governance-exception', { month: M1, id: entry.id, status: 'RESOLVED', note: 'Retry evidence reviewed' });
+}
 assert.match((await call(SIG, 'POST', 'close-period', { month: M1 })).json.error, /closure evidence/i);
 const evidence = { month: M1, status: 'DONE', evidence: 'Reconciled test reference' };
 const codes = ['INPUTS', 'REVIEW', 'BANK', 'STATUTORY', 'ACCOUNTING', 'DOCUMENTS'];
@@ -258,8 +281,7 @@ assert.equal((await call(FIN, 'POST', 'governance-exception', { ...resolveExcept
 assert.equal((await call(SIG, 'POST', 'close-period', { month: M1 })).status, 409);
 await ok(FIN, 'POST', 'governance-exception', resolveException);
 const register = (await ok(PV, 'GET', 'governance', {}, { month: M1 })).exceptionRegister;
-assert.equal(register[0].status, 'RESOLVED');
-assert.equal(register[0].events.length, 2);
+assert.ok(register.every((entry: any) => entry.status === 'RESOLVED' && entry.events.length === 2));
 const period = await ok(SIG, 'POST', 'close-period', { month: M1 });
 assert.ok(period.closedAt);
 assert.equal((await ok(SIG, 'POST', 'close-period', { month: M1 })).closedAt, period.closedAt, 'closure is idempotent');

@@ -8,6 +8,7 @@ type RegisterEntry = PayrollException & { canUpdate: boolean };
 export function ExceptionRegister({ month, entries, canCreate, closed, onChange }: {
   month: string; entries: RegisterEntry[]; canCreate: boolean; closed: boolean; onChange: () => Promise<void>;
 }) {
+  const [showResolved, setShowResolved] = useState(false);
   const [summary, setSummary] = useState('');
   const [owner, setOwner] = useState<PayrollExceptionOwner>('HR');
   const [error, setError] = useState('');
@@ -30,7 +31,9 @@ export function ExceptionRegister({ month, entries, canCreate, closed, onChange 
     }
   }
 
-  return <Card title="Exception register">
+  const openEntries = entries.filter((entry) => entry.status !== 'RESOLVED');
+  const visible = showResolved ? entries : openEntries;
+  return <Card title={`Exception register · ${openEntries.length} open`}>
     <div className="space-y-4">
       {error && <Notice tone="error">{error}</Notice>}
       {canCreate && !closed && <form onSubmit={(event) => void record(event, { summary, owner })} className="flex flex-wrap items-end gap-3">
@@ -46,9 +49,13 @@ export function ExceptionRegister({ month, entries, canCreate, closed, onChange 
         </Field>
         <button className={btnPrimary} disabled={busy}>Record exception</button>
       </form>}
-      {entries.length === 0 && <p className="text-sm text-slate-600">No exceptions recorded.</p>}
-      {entries.map((entry) => <details key={entry.id} className="rounded-lg border border-slate-200 p-3">
+      {entries.length > openEntries.length && <label className="flex items-center gap-2 text-sm text-slate-700">
+        <input type="checkbox" checked={showResolved} onChange={(event) => setShowResolved(event.target.checked)} /> Show resolved exceptions
+      </label>}
+      {visible.length === 0 && <p className="text-sm text-slate-600">No {entries.length ? 'open ' : ''}exceptions.</p>}
+      {visible.map((entry) => <details key={entry.id} className="rounded-lg border border-slate-200 p-3">
         <summary className="cursor-pointer text-sm font-semibold">{entry.summary} · {entry.owner === 'HR' ? 'HR' : 'Finance'} · {entry.status.toLowerCase()}</summary>
+        {entry.source && <p className="mt-2 text-xs text-slate-600">{entry.source}</p>}
         <ul className="my-2 space-y-1 text-sm text-slate-600">
           {entry.events.map((event, index) => <li key={index}>{new Date(event.at).toLocaleString()} · {event.status.toLowerCase()} · {event.note}</li>)}
         </ul>

@@ -17,7 +17,7 @@ import { createHash } from 'node:crypto';
 import { pendingCorrections } from './leavePayroll.js';
 import { prepareHistoricalSettlement } from './payrollHistoricalApi.js';
 import { prepareRecoveryWrites } from './payrollRecoveries.js';
-import { fingerprint, requireControlledApproval, readiness, strictPayroll } from './payrollGovernance.js';
+import { fingerprint, preparePayrollSourceException, requireControlledApproval, readiness, strictPayroll } from './payrollGovernance.js';
 import { db, loadPeople, nowIso, personByUid, str } from './leaveCore.js';
 import { istToday } from '../../shared/leaveEngine.js';
 import { maskAccount, r2 } from '../../shared/payrollEngine.js';
@@ -334,6 +334,15 @@ const save = async (who: Who, month: string, p: any, action: string, note: strin
     const latest = await tx.get(ref);
     const current = latest.data();
     if (!latest.exists || current.status === 'CLOSED' || JSON.stringify(current.events) !== JSON.stringify(p.events)) throw new PayrollError(409, 'The payment batch changed. Refresh before retrying.');
+    const previous = new Map<string, string>(current.instructions.map((entry: Instruction) => [entry.uid, entry.status]));
+    const failed = (next.instructions as Instruction[]).filter((entry) =>
+      ['FAILED', 'RETURNED'].includes(entry.status) && previous.get(entry.uid) !== entry.status);
+    if (failed.length) {
+      const eventId = fingerprint([next.events.length, failed.map((entry) => [entry.uid, entry.status])]);
+      const issue = preparePayrollSourceException(who.cid, month, who.ctx.uid, 'Bank reconciliation', eventId,
+        `${failed.length} payment(s) failed or were returned. Review the bank batch and record the resolution.`);
+      tx.set(issue.ref, issue.data);
+    }
     tx.set(ref, clean(next));
   });
   return next;

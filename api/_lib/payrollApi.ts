@@ -37,8 +37,8 @@ import { loadPayrollProjectSources, payrollAnalytics, projectCostShares } from '
 import { loadEsiContinuingEmployees } from './payrollEsi.js';
 import { routePayrollParity } from './payrollParityApi.js';
 import { routePayrollFiling } from './payrollFilingRegister.js';
-import { followPayrollEvent, runPayrollWorkflow } from './payrollAutomation.js';
-import { archiveOnLock, archivePayrollVersion } from './payrollArchive.js';
+import { followPayrollEvent, recordUnexpectedPayrollFailure, reviewPayrollWorkflow, runPayrollWorkflow } from './payrollAutomation.js';
+import { archiveOnLock, archivePayrollVersion, loadArchivedPayrollLine } from './payrollArchive.js';
 import { routePayrollDocuments } from './payrollDocuments.js';
 import { loadQueuedHistoricalMovements, routeHistoricalPayroll } from './payrollHistoricalApi.js';
 import { routeAccounting } from './accountingApi.js';
@@ -466,7 +466,8 @@ async function decideAdjustment(who:Who,body:any):Promise<Result>{
   if(!note||!['APPROVE','REJECT'].includes(body?.decision))return fail(400,'Decision and evidence required.');
   await needOpenMonth(who.cid,month);await guardFrozen(who.cid,month);
   await ref.update({approvalStatus:body.decision==='APPROVE'?'APPROVED':'REJECTED',reviewedByUid:who.ctx.uid,reviewNote:note,reviewedAt:nowIso()});
-  await noteChange(who,month,'An adjustment was reviewed');return ok({});
+  await noteChange(who,month,'An adjustment was reviewed');
+  return ok({ month, status: body.decision === 'APPROVE' ? 'APPROVED' : 'REJECTED' });
 }
 
 async function deleteAdjustment(who: Who, body: any): Promise<Result> {
@@ -548,7 +549,7 @@ async function reviewLoan(who: Who, body: any): Promise<Result> {
     recoveryEvents: [...((loan as LoanDoc & { recoveryEvents?: unknown[] }).recoveryEvents || []),
       { status: nextStatus, actorUid: who.ctx.uid, at: nowIso(), evidence }],
   }));
-  return ok({ status: nextStatus });
+  return ok({ status: nextStatus, month: startMonth });
 }
 
 async function closeLoan(who: Who, body: any): Promise<Result> {
@@ -976,16 +977,19 @@ async function payslip(who: Who, q: any): Promise<Result> {
     await auditPayroll(who, 'payslip-access', '403', month, uid);
     return fail(403, 'You do not have access to payroll.');
   }
-  const [lineSnap, run, { settings }] = await Promise.all([
-    db().collection('payrollRunLines').doc(lineId(who.cid, month, uid)).get(), runOf(who.cid, month), loadPayrollSettings(who.cid),
-  ]);
-  if (!lineSnap.exists || !run) return fail(404, 'No payslip for that month.');
-  if (own && !who.canView && run.status !== 'PAID') return fail(404, 'No payslip for that month.');
-  const l = lineSnap.data() as LineDoc;
-  const ctl = await loadControls(who.cid);
-  const { pfRegNo, esiRegNo, ptRegNo, lwfRegNo } = ctl.entity;
+  const run = await runOf(who.cid, month);
+  if (!run || (own && !who.canView && run.status !== 'PAID')) return fail(404, 'No payslip for that month.');
+  const archived = run.status === 'PAID' && run.calculationVersionId ? await loadArchivedPayrollLine(run, uid) : null;
+  const l = archived?.line ?? (await db().collection('payrollRunLines').doc(lineId(who.cid, month, uid)).get()).data() as LineDoc | undefined;
+  if (!l || l.companyId !== who.cid || l.month !== month || l.uid !== uid) return fail(404, 'No payslip for that month.');
+  let company = (archived?.run || run).companySnapshot;
+  if (!company) {
+    const [{ settings }, ctl] = await Promise.all([loadPayrollSettings(who.cid), loadControls(who.cid)]);
+    const { pfRegNo, esiRegNo, ptRegNo, lwfRegNo } = ctl.entity;
+    company = { ...settings.company, pfRegNo, esiRegNo, ptRegNo, lwfRegNo };
+  }
   await auditPayroll(who, 'payslip-access', '200', month, uid);
-  return ok({ month, status: run.status, paidOn: run.paidOn || '', company: run.companySnapshot || { ...settings.company, pfRegNo, esiRegNo, ptRegNo, lwfRegNo }, employee: own || canViewPayrollIdentifiers(who) ? l.employee : maskStatutoryIdentifiers(l.employee), inputs: l.inputs, line: l.line, tax: l.tax || null });
+  return ok({ month, status: run.status, paidOn: run.paidOn || '', company, employee: own || canViewPayrollIdentifiers(who) ? l.employee : maskStatutoryIdentifiers(l.employee), inputs: l.inputs, line: l.line, tax: l.tax || null });
 }
 
 async function exportRun(who: Who, q: any): Promise<Result> {
@@ -1054,6 +1058,7 @@ export async function routePayroll(r: PayrollRequestIn): Promise<Result> {
       if (known) return { status: known.status, json: known.json };
       throw err;
     }
+    if (r.action === 'automation-review') return await reviewPayrollWorkflow(who, r);
     if (r.action === 'automation') return await runPayrollWorkflow(who, r, routePayroll);
     const GET = r.method === 'GET';
     const POST = r.method === 'POST';
@@ -1131,10 +1136,16 @@ export async function routePayroll(r: PayrollRequestIn): Promise<Result> {
       result = await dispatch();
       if (POST) await auditPayroll(who, r.action, String(result.status), typeof body.month === 'string' ? body.month.slice(0,7) : '', typeof body.uid === 'string' ? body.uid.slice(0,128) : '');
     } catch (err) {
-      if (POST) await auditPayroll(who, r.action, err instanceof PayrollError ? String(err.status) : 'ERROR');
+      if (POST) {
+        if (!(err instanceof PayrollError) && !authErrorResponse(err) && !r.automated) {
+          await recordUnexpectedPayrollFailure(who, r).catch(() => undefined);
+        }
+        await auditPayroll(who, r.action, err instanceof PayrollError ? String(err.status) : 'ERROR');
+      }
       throw err;
     } finally { if (release) await release(); }
-    if (POST) await followPayrollEvent(who, r, result, routePayroll).catch(() => undefined);
+    if (POST) await followPayrollEvent(who, r, result, routePayroll)
+      .catch(() => recordUnexpectedPayrollFailure(who, r).catch(() => undefined));
     return result;
   } catch (err: any) {
     if (err instanceof PayrollError) return fail(err.status, err.message);
