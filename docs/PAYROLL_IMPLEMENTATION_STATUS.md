@@ -39,3 +39,6 @@ Working branch only. Not a certified payroll system. Main and production unchang
 - Controlled salary revisions and one-off earnings/deductions require a separate Finance/signatory reviewer and evidence; pending inputs block payroll approval. Mid-month revision dates can be entered in controlled mode. Historical revisions remain blocked pending an original-rule arrears implementation; ambiguous dated attendance remains blocked. Legacy behavior remains for tenants without an approved policy.
 - Fixed dashboard fixture ordering regression and corrected loan status copy.
 - Latest CI must be checked; full specification remains incomplete.
+
+## Dated attendance follow-up
+- Calendar-basis mid-month salary revisions now use reconciled daily payable units for absences, half-days, approved unpaid leave and joining dates. The date allocation is saved with the calculated line. Mismatched totals, fixed-30 periods, late-mark deductions and undated overrides/corrections remain blocked for mid-month changes rather than guessed. Statutory eligibility on segmented salaries still requires CA review. Historical arrears, encryption, DVC, automation and broader UI redesign remain incomplete. Added a unit regression case; CI not yet verified.

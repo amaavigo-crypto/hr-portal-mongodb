@@ -107,7 +107,9 @@ export function salaryForPeriod(st: StructureDoc, versions: SalaryVersion[], inp
   const changes = versions.filter(v => v.effectiveFrom > start && v.effectiveFrom <= end).sort((a,b) => a.effectiveFrom.localeCompare(b.effectiveFrom) || a.at.localeCompare(b.at));
   if (!first) { errors.push('No salary version effective on the first day of the payroll period'); return { structure: st, errors }; }
   if (!changes.length) return { structure: { ...st, amounts: first.amounts, annualCtc: first.annualCtc }, errors };
-  if (settings.daysBasis !== 'CALENDAR' || input.paidDays !== input.monthDays) {
+  const dated=input.payableByDate;
+  const validDated=dated && Object.keys(dated).length===input.monthDays && Object.entries(dated).every(([d,v])=>isIsoDate(d)&&d>=start&&d<=end&&Number.isFinite(v)&&v>=0&&v<=1) && r2(Object.values(dated).reduce((a,b)=>a+b,0))===input.paidDays;
+  if (settings.daysBasis !== 'CALENDAR' || (input.paidDays !== input.monthDays && !validDated)) {
     errors.push('Mid-period revision requires verified dated payable-day allocation'); return { structure: { ...st, amounts: first.amounts, annualCtc: first.annualCtc }, errors };
   }
   const byDate = new Map<string, SalaryVersion>([[start, first]]);
@@ -121,9 +123,11 @@ export function salaryForPeriod(st: StructureDoc, versions: SalaryVersion[], inp
     if ((!component || !component.prorate || component.kind !== 'EARNING') && values.some(v => v !== values[0])) {
       errors.push('Mid-period change to a non-prorated component requires Finance review: ' + id);
     }
+    if (values.every(v=>v===values[0])) { amounts[id]=values[0]; continue; }
     amounts[id] = r2(segments.reduce((sum, [d,v], i) => {
-      const days = (i + 1 < segments.length ? Number(segments[i+1][0].slice(8)) : input.monthDays+1) - Number(d.slice(8));
-      return sum + (v.amounts[id] || 0) * days / input.monthDays;
+      const next=i+1<segments.length?segments[i+1][0]:null;
+      const days = validDated ? Object.entries(dated!).filter(([date])=>date>=d&&(!next||date<next)).reduce((n,[,units])=>n+units,0) : (next ? Number(next.slice(8)) : input.monthDays+1) - Number(d.slice(8));
+      return sum + (v.amounts[id] || 0) * days / (input.paidDays || input.monthDays);
     },0));
   }
   return { structure: { ...st, amounts, annualCtc: changes[changes.length-1].annualCtc }, errors };

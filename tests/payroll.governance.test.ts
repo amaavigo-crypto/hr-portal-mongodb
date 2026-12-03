@@ -14,5 +14,10 @@ assert.equal(salaryForPeriod(st,versions,row,'2026-05',settings).structure.amoun
 assert.equal(salaryForPeriod(st,versions,row,'2026-06',settings).structure.amounts[id],37500);
 assert.equal(salaryForPeriod(st,versions,row,'2026-06',settings).errors.length,0);
 assert.ok(salaryForPeriod(st,versions,{...row,paidDays:29},'2026-06',settings).errors.length);
+const dated=Object.fromEntries(Array.from({length:30},(_,i)=>['2026-06-'+String(i+1).padStart(2,'0'),i===0?0:i===20?0.5:1]));
+const partial=salaryForPeriod(st,versions,{...row,paidDays:28.5,payableByDate:dated},'2026-06',settings);
+assert.equal(partial.errors.length,0);
+assert.equal(Math.round(partial.structure.amounts[id]*28.5/30*100)/100,35750);
+assert.ok(salaryForPeriod(st,versions,{...row,paidDays:29,payableByDate:dated},'2026-06',settings).errors.length);
 assert.ok(salaryForPeriod(st,[],row,'2026-06',settings).errors.length);
 console.log('Payroll governance tests passed');

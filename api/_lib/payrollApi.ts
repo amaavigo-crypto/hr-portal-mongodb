@@ -561,7 +561,7 @@ async function calculateRun(who: Who, month: string): Promise<{ run: RunDoc; lin
         holidays: r.holidays, weeklyOffs: r.weeklyOffs, encashDays: r.encashDays, preJoinDays: r.preJoinDays,
       },
       line, tax: taxFacts.get(r.uid), createdAt: now,
-      calculationSnapshot: { policyHash: policy?.hash || fingerprint(ps), salaryAmounts: st.amounts, annualCtc: st.annualCtc },
+      calculationSnapshot: { policyHash: policy?.hash || fingerprint(ps), salaryAmounts: st.amounts, annualCtc: st.annualCtc, ...(r.payableByDate?{payableByDate:r.payableByDate}:{}) },
     });
   }
   if (auto && lines.some((l) => !decls.get(l.uid))) warnings.push('Some people have not submitted a tax declaration: they are taxed under the default regime with no deductions.');

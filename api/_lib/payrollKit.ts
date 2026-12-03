@@ -157,6 +157,8 @@ export interface InputRow {
   title: string;
   hasStructure: boolean;
   monthDays: number;
+  /** Calendar-day allocation, available only when it reconciles to the aggregate payable days. */
+  payableByDate?: Record<string, number>;
   payDays: number;
   paidDays: number;
   lopDays: number;
@@ -204,12 +206,15 @@ export async function loadInputs(cid: string, month: string, ps: PayrollSettings
     const mine = requests.filter((r) => r.uid === p.uid);
 
     let unpaidLeave = 0;
+    const unpaidByDate: Record<string,number> = {};
     mine.filter((r) => (r.status === 'APPROVED' || r.status === 'CANCEL_REQUESTED') && unpaidTypes.has(r.typeId)).forEach((r) =>
-      r.detail.forEach((d) => { if (d.date >= from && d.date <= to) unpaidLeave += d.value; }));
+      r.detail.forEach((d) => { if (d.date >= from && d.date <= to) { unpaidLeave += d.value; unpaidByDate[d.date]=(unpaidByDate[d.date]||0)+d.value; } }));
 
     let absent = 0, halfDay = 0, late = 0, incomplete = 0, paidLeave = 0, holidays = 0, weeklyOffs = 0;
+    let dayRecords: {date:string;status:string}[] = [];
     if (leaveReady) {
       const m = buildMonth(ls, prof.locationId, prof.joinDate, month, recs.get(p.uid) || new Map(), mine);
+      dayRecords=m.days;
       incomplete = m.summary.incomplete;
       paidLeave = Math.max(0, r2(m.summary.leave - unpaidLeave));
       holidays = m.summary.holidays;
@@ -231,10 +236,18 @@ export async function loadInputs(cid: string, month: string, ps: PayrollSettings
     const corrections = r2(fixes.filter((c) => c.uid === p.uid).reduce((n, c) => n + c.lopDelta, 0));
     if (corrections !== 0) warnings.push(`Includes ${corrections > 0 ? '+' : ''}${corrections} loss-of-pay day(s) corrected from an earlier locked month.`);
     const lopDays = Math.max(0, r2(absent + halfDay + unpaidLeave + late + manual + corrections));
+    const payable: Record<string,number> = {};
+    if (leaveReady && join && ps.daysBasis==='CALENDAR' && !late && !manual && !corrections && !incomplete) {
+      for (const d of dayRecords) {
+        const absence=ps.attendanceMode==='ATTENDANCE' ? (d.status==='ABSENT'?1:d.status==='HALF_DAY'?0.5:0) : 0;
+        payable[d.date]=d.date<join||d.status==='NOT_EMPLOYED'?0:Math.max(0,1-absence-(unpaidByDate[d.date]||0));
+      }
+    }
+    const payableByDate=Object.keys(payable).length===monthDays && r2(Object.values(payable).reduce((a,b)=>a+b,0))===paidDaysFor(payDays,lopDays,preJoin)?payable:undefined;
     const encash = r2(-ledger.filter((e) => e.uid === p.uid && e.kind === 'ENCASH' && e.date >= from && e.date <= to).reduce((n, e) => n + e.delta, 0));
     return {
       uid: p.uid, name: p.name, email: p.email, empId: p.empId, department: p.department, title: p.title,
-      hasStructure: structures.has(p.uid), monthDays, payDays, paidDays: paidDaysFor(payDays, lopDays, preJoin), lopDays,
+      hasStructure: structures.has(p.uid), monthDays, ...(payableByDate?{payableByDate}:{}), payDays, paidDays: paidDaysFor(payDays, lopDays, preJoin), lopDays,
       lop: { absent, halfDay, unpaidLeave: r2(unpaidLeave), late, manual, corrections }, paidLeaveDays: paidLeave, holidays, weeklyOffs,
       incompleteDays: incomplete, preJoinDays: preJoin, encashDays: Math.max(0, encash), joinDate: join, gender: prof.gender || '', warnings,
     };
@@ -324,7 +337,7 @@ export interface LineDoc {
   /** How the income tax for this month was worked out (AUTO tax mode only). */
   tax?: { regime: string; annualTax: number; taxDeductedSoFar: number; monthsLeft: number; taxableIncome: number };
   createdAt: string;
-  calculationSnapshot?: { policyHash: string; salaryAmounts: Record<string, number>; annualCtc: number };
+  calculationSnapshot?: { policyHash: string; salaryAmounts: Record<string, number>; annualCtc: number; payableByDate?: Record<string,number> };
 }
 
 export async function loadLines(cid: string, month: string): Promise<LineDoc[]> {
