@@ -12,8 +12,8 @@
  * perquisites, and exemptions other than HRA.
  */
 
-const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
-const rInt = (n: number) => Math.round(n + 1e-9);
+import { PayrollDecimal, r2, rInt, percentOf, sum } from './payrollDecimal.js';
+
 const nz = (n: unknown) => (Number.isFinite(Number(n)) && Number(n) > 0 ? Number(n) : 0);
 
 export type Regime = 'NEW' | 'OLD';
@@ -166,11 +166,11 @@ export interface TaxComputation {
 }
 
 export function slabTax(taxable: number, slabs: TaxSlab[]): number {
-  let tax = 0;
+  let tax = new PayrollDecimal(0);
   let from = 0;
   for (const s of slabs) {
     const to = s.upTo === null ? Infinity : s.upTo;
-    if (taxable > from) tax += (Math.min(taxable, to) - from) * (s.rate / 100);
+    if (taxable > from) tax = tax.plus(percentOf(new PayrollDecimal(Math.min(taxable, to)).minus(from), s.rate));
     if (taxable <= to) break;
     from = to;
   }
@@ -179,47 +179,47 @@ export function slabTax(taxable: number, slabs: TaxSlab[]): number {
 
 export function hraExemption(hraReceived: number, basic: number, rentPaid: number, metro: boolean): number {
   if (hraReceived <= 0 || rentPaid <= 0) return 0;
-  return r2(Math.max(0, Math.min(hraReceived, rentPaid - 0.1 * basic, (metro ? 0.5 : 0.4) * basic)));
+  return r2(PayrollDecimal.max(0, PayrollDecimal.min(hraReceived, new PayrollDecimal(rentPaid).minus(percentOf(basic, 10)), percentOf(basic, metro ? 50 : 40))));
 }
 
 export function computeAnnualTax(s: TaxSettings, decl: TaxDeclaration, f: AnnualFigures, regime: Regime = decl.regime): TaxComputation {
   const cfg = regime === 'OLD' ? s.old : s.new;
   const old = regime === 'OLD';
   const hra = old ? hraExemption(f.hraAnnual, f.basicAnnual, decl.rentPaidAnnual, decl.metroCity) : 0;
-  const stdDed = Math.min(cfg.standardDeduction, nz(f.grossSalary) + nz(decl.prevIncome));
+  const stdDed = PayrollDecimal.min(cfg.standardDeduction, sum([nz(f.grossSalary), nz(decl.prevIncome)]));
   const pt = old ? nz(f.ptAnnual) : 0;
-  const npsCap = (f.basicAnnual * (old ? s.limits.nps80CCD2PctOld : s.limits.nps80CCD2PctNew)) / 100;
+  const npsCap = percentOf(f.basicAnnual, old ? s.limits.nps80CCD2PctOld : s.limits.nps80CCD2PctNew);
   const ded = {
-    sec80C: old ? Math.min(s.limits.sec80C, nz(decl.sec80C) + nz(f.epfAnnual)) : 0,
+    sec80C: old ? PayrollDecimal.min(s.limits.sec80C, sum([nz(decl.sec80C), nz(f.epfAnnual)])).toNumber() : 0,
     sec80D: old ? Math.min(s.limits.sec80D, nz(decl.sec80D)) : 0,
     sec80CCD1B: old ? Math.min(s.limits.sec80CCD1B, nz(decl.sec80CCD1B)) : 0,
-    nps80CCD2: Math.min(nz(decl.nps80CCD2), npsCap),
+    nps80CCD2: PayrollDecimal.min(nz(decl.nps80CCD2), npsCap).toNumber(),
     homeLoanInterest: old ? Math.min(s.limits.homeLoanInterest, nz(decl.homeLoanInterest)) : 0,
     other: old ? nz(decl.otherDeductions) : 0,
     total: 0,
   };
-  ded.total = r2(ded.sec80C + ded.sec80D + ded.sec80CCD1B + ded.nps80CCD2 + ded.homeLoanInterest + ded.other);
+  ded.total = r2(sum([ded.sec80C, ded.sec80D, ded.sec80CCD1B, ded.nps80CCD2, ded.homeLoanInterest, ded.other]));
 
-  const income = nz(f.grossSalary) + nz(decl.prevIncome) + nz(decl.otherIncome);
-  const taxable = Math.max(0, r2(income - hra - stdDed - pt - ded.total));
-  let tax = slabTax(taxable, cfg.slabs);
+  const income = sum([nz(f.grossSalary), nz(decl.prevIncome), nz(decl.otherIncome)]);
+  const taxable = Math.max(0, r2(income.minus(hra).minus(stdDed).minus(pt).minus(ded.total)));
+  const tax = slabTax(taxable, cfg.slabs);
   let rebate = 0;
   let relief = 0;
   if (taxable <= cfg.rebate.incomeLimit) {
     rebate = Math.min(tax, cfg.rebate.maxRebate);
   } else if (cfg.marginalRelief) {
-    const cap = taxable - cfg.rebate.incomeLimit;
-    if (tax > cap) relief = r2(tax - cap);
+    const cap = new PayrollDecimal(taxable).minus(cfg.rebate.incomeLimit);
+    if (cap.lt(tax)) relief = r2(new PayrollDecimal(tax).minus(cap));
   }
-  const afterRebate = r2(tax - rebate - relief);
+  const afterRebate = r2(sum([tax, -rebate, -relief]));
   let rate = 0;
   for (const band of s.surcharge) if (taxable > band.above) rate = old ? band.rateOld : band.rateNew;
-  const surcharge = r2((afterRebate * rate) / 100);
-  const cess = r2(((afterRebate + surcharge) * s.cessPct) / 100);
+  const surcharge = r2(percentOf(afterRebate, rate));
+  const cess = r2(percentOf(sum([afterRebate, surcharge]), s.cessPct));
   return {
     regime, grossSalary: r2(f.grossSalary), prevIncome: r2(decl.prevIncome), otherIncome: r2(decl.otherIncome), hraExemption: hra,
-    standardDeduction: stdDed, professionalTax: pt, deductions: ded, taxableIncome: taxable, taxOnIncome: tax, rebate, marginalRelief: relief,
-    surcharge, cess, totalTax: rInt(afterRebate + surcharge + cess),
+    standardDeduction: stdDed.toNumber(), professionalTax: pt, deductions: ded, taxableIncome: taxable, taxOnIncome: tax, rebate, marginalRelief: relief,
+    surcharge, cess, totalTax: rInt(sum([afterRebate, surcharge, cess])),
   };
 }
 
@@ -259,14 +259,14 @@ export interface TdsResult {
 
 export function projectTds(p: ProjectionInput): TdsResult {
   const after = p.monthsAfter ?? monthsAfterInFy(p.month);
-  const sum = (k: keyof MonthFacts) => r2(p.paid[k] + p.current[k] + p.fullMonth[k] * after);
-  const figures: AnnualFigures = { grossSalary: sum('gross'), basicAnnual: sum('basic'), hraAnnual: sum('hra'), epfAnnual: sum('epf'), ptAnnual: sum('pt') };
+  const projected = (k: keyof MonthFacts) => r2(sum([p.paid[k], p.current[k], new PayrollDecimal(p.fullMonth[k]).times(after)]));
+  const figures: AnnualFigures = { grossSalary: projected('gross'), basicAnnual: projected('basic'), hraAnnual: projected('hra'), epfAnnual: projected('epf'), ptAnnual: projected('pt') };
   const computation = computeAnnualTax(p.settings, p.decl, figures);
-  const soFar = r2(p.paid.tds + nz(p.decl.prevTds));
+  const soFar = r2(sum([p.paid.tds, nz(p.decl.prevTds)]));
   const monthsLeft = 1 + after;
-  const remaining = Math.max(0, computation.totalTax - soFar);
+  const remaining = PayrollDecimal.max(0, new PayrollDecimal(computation.totalTax).minus(soFar));
   return {
-    regime: computation.regime, tds: rInt(remaining / monthsLeft), annualTax: computation.totalTax, taxDeductedSoFar: soFar, monthsLeft,
+    regime: computation.regime, tds: rInt(remaining.div(monthsLeft)), annualTax: computation.totalTax, taxDeductedSoFar: soFar, monthsLeft,
     taxableIncome: computation.taxableIncome, computation,
   };
 }

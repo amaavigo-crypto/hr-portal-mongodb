@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
+import { calculateSha256 } from '../shared/documentContentHash.ts';
 import { __useFakeAdmin } from '../api/_lib/firebaseAdmin.ts';
 import { FakeFirestore } from './fakeFirestore.ts';
 import { routeLeave } from '../api/_lib/leaveApi.ts';
 import { routePayroll } from '../api/_lib/payrollApi.ts';
 import { addDays, istToday } from '../shared/leaveEngine.ts';
-import { daysInMonth, r2 } from '../shared/payrollEngine.ts';
+import { calculateLine, daysInMonth, r2 } from '../shared/payrollEngine.ts';
 
 const fdb = new FakeFirestore();
 __useFakeAdmin({
@@ -13,8 +14,8 @@ __useFakeAdmin({
 });
 
 const CID = 'c1';
-const tokenFor = (uid: string, perms: string[] = [], adm = false) =>
-  ({ authorization: `Bearer ${Buffer.from(JSON.stringify({ uid, email: `${uid}@acme.com`, cid: CID, cs: 'ACTIVE', perms, adm })).toString('base64')}` });
+const tokenFor = (uid: string, perms: string[] = [], adm = false, cid = CID) =>
+  ({ authorization: `Bearer ${Buffer.from(JSON.stringify({ uid, email: `${uid}@acme.com`, cid, cs: 'ACTIVE', perms, adm })).toString('base64')}` });
 const HR = tokenFor('u_hr', ['leave.manage', 'leave.report']);
 const PM = tokenFor('u_pm', ['payroll.manage']);
 const PV = tokenFor('u_pv', ['payroll.view']);
@@ -56,6 +57,25 @@ assert.equal(me.canView, false);
 assert.equal((await ok(PM, 'GET', 'me')).canManage, true);
 assert.equal((await ok(PV, 'GET', 'me')).canView, true);
 assert.equal((await ok(tokenFor('x', [], true), 'GET', 'me')).canManage, true, 'company admin can manage');
+
+// Employee payroll queries are private to the author and authorized managers of that tenant.
+const query = (await ok(EMP, 'POST', 'query-create', { month: MONTH, subject: 'Paid days', message: 'Please review my payable days.' })).item;
+const reply = { id: query.id, message: 'Attendance was reconciled.', fromPayroll: true, resolve: true };
+assert.equal((await ok(EMP, 'GET', 'queries')).items[0].id, query.id);
+assert.equal((await ok(OTHER, 'GET', 'queries')).items.length, 0);
+assert.equal((await call(PV, 'GET', 'queries', {}, { scope: 'queue' })).status, 403);
+assert.equal((await call(OTHER, 'POST', 'query-reply', { ...reply, fromPayroll: false, resolve: false })).status, 404);
+assert.equal((await call(EMP, 'POST', 'query-reply', reply)).status, 403);
+fdb.seed('companies', 'outside', { name: 'Other employer' });
+const outside = tokenFor('outside_pm', ['payroll.manage'], false, 'outside');
+assert.equal((await ok(outside, 'GET', 'queries', {}, { scope: 'queue' })).items.length, 0);
+assert.equal((await call(outside, 'POST', 'query-reply', reply)).status, 404);
+assert.equal((await ok(PM, 'GET', 'queries', {}, { scope: 'queue' })).items[0].id, query.id);
+assert.equal((await ok(PM, 'POST', 'query-reply', reply)).item.status, 'RESOLVED');
+const reopened = (await ok(EMP, 'POST', 'query-reply', { id: query.id, message: 'I still have a question.' })).item;
+assert.equal(reopened.status, 'OPEN');
+assert.deepEqual(reopened.messages.map((entry: any) => entry.author), ['EMPLOYEE', 'PAYROLL', 'EMPLOYEE']);
+assert.ok(reopened.messages.every((entry: any) => !('authorUid' in entry)));
 
 // ---------------------------------------------------------------- leave setup (join dates, one unpaid leave)
 await lcall(HR, 'POST', 'apply-starter', { yearStartMonth: 4 });
@@ -127,6 +147,11 @@ await ok(PM, 'POST', 'save-loan', { uid: 'u_other', label: 'Laptop loan', princi
 
 // ---------------------------------------------------------------- phases 2-3: run lifecycle
 assert.equal((await call(PM, 'POST', 'approve', { month: MONTH, expectedNet: 1 })).status, 409, 'nothing calculated yet');
+fdb.seed('hrbpItems', 'project-1', { companyId: CID, kind: 'projectPlan', status: 'APPROVED' });
+fdb.seed('hrbpItems', 'allocation-1', {
+  companyId: CID, kind: 'allocation', status: 'ACTIVE', uid: 'u_other', planId: 'project-1',
+  planName: 'Client project', pct: 40, from: `${MONTH}-01`, to: lastOfPrev,
+});
 const calc = await ok(PM, 'POST', 'calculate', { month: MONTH });
 assert.equal(calc.run.status, 'DRAFT');
 assert.equal(calc.lines.length, 4, 'four people have a structure');
@@ -166,6 +191,7 @@ assert.equal(lineOf(again.lines, 'u_low').line.paidDays, MD - 2, 'override survi
 // approval needs the total that was reviewed
 const net = again.run.totals.net;
 assert.equal((await call(PM, 'POST', 'approve', { month: MONTH, expectedNet: net + 100, expectedHash: again.run.contentHash })).status, 409, 'changed figures are refused');
+assert.equal((await call(PM, 'POST', 'approve', { month: MONTH, expectedNet: net + 0.01, expectedHash: again.run.contentHash })).status, 409, 'reviewed net must match to the paise');
 assert.equal((await call(PV, 'POST', 'approve', { month: MONTH, expectedNet: net, expectedHash: again.run.contentHash })).status, 403);
 
 // employees cannot see a payslip before the run is locked
@@ -189,6 +215,25 @@ const loanBefore = (await ok(PV, 'GET', 'loans')).items[0];
 assert.equal(loanBefore.balance, 3000);
 const locked = await ok(PM, 'POST', 'lock', { month: MONTH });
 assert.equal(locked.run.status, 'LOCKED');
+const lockedLine = lineOf(again.lines, 'u_emp');
+const snapshot = lockedLine.calculationSnapshot;
+assert.equal(snapshot.engineVersion, 'monthly-decimal-v1');
+assert.equal(snapshot.policyHash, locked.run.policyHash);
+const replay = calculateLine({
+  settings: locked.run.calculationRules,
+  structure: { ...snapshot.structure, amounts: snapshot.salaryAmounts },
+  month: MONTH,
+  paidDays: lockedLine.inputs.paidDays,
+  payDays: lockedLine.inputs.payDays,
+  encashDays: lockedLine.inputs.encashDays,
+  adjustments: lockedLine.line.adjustments,
+  loanRecoveries: lockedLine.line.loans,
+  reimbursements: lockedLine.line.reimbursements,
+  tds: snapshot.autoTds,
+});
+assert.equal(replay.net, lockedLine.line.net);
+assert.deepEqual(replay.statutory, lockedLine.line.statutory);
+
 const loanAfter = (await ok(PV, 'GET', 'loans')).items[0];
 assert.equal(loanAfter.balance, 3000, 'locking does not recover an unpaid loan');
 assert.deepEqual(loanAfter.appliedMonths, []);
@@ -257,5 +302,67 @@ assert.equal((await call(PM, 'POST', 'approve', { month: M3, expectedHash: bad.r
 const badSettings = await call(PM, 'POST', 'save-settings', { settings: { components: [{ id: 'a', code: 'A', name: 'A', kind: 'EARNING' }], ctcTemplate: [{ componentId: 'a', mode: 'BALANCE' }, { componentId: 'a', mode: 'BALANCE' }] } });
 assert.equal(badSettings.status, 400);
 assert.equal((await call(PM, 'GET', 'nope')).status, 404);
+
+// HRBP reports use the allocation captured on the paid run and reconcile to total employer cost.
+assert.equal((await call(EMP, 'GET', 'analytics', {}, { month: MONTH })).status, 403);
+const analyst = tokenFor('u_analyst', ['payroll.analytics']);
+assert.equal((await call(analyst, 'GET', 'run', {}, { month: MONTH })).status, 403);
+const limitedAnalytics = await ok(analyst, 'GET', 'analytics', {}, { month: MONTH });
+assert.ok(!limitedAnalytics.projects.some((row: any) => row.id === 'project-1'), 'aggregate-only roles cannot read single-person groups');
+const analytics = await ok(PV, 'GET', 'analytics', {}, { month: MONTH });
+const caseWorker = tokenFor('u_case', ['payroll.query.resolve']);
+assert.equal((await call(caseWorker, 'GET', 'structures')).status, 403);
+assert.equal((await ok(caseWorker, 'GET', 'queries', {}, { scope: 'queue' })).items[0].id, query.id);
+assert.ok(analytics.projects.some((row: any) => row.id === 'project-1' && row.employerCost > 0));
+assert.equal(r2(analytics.projects.reduce((sum: number, row: any) => sum + row.employerCost, 0)), paid.run.totals.employerCost);
+await fdb.collection('hrbpItems').doc('allocation-1').update({ pct: 100 });
+assert.deepEqual((await ok(PV, 'GET', 'analytics', {}, { month: MONTH })).projects, analytics.projects);
+
+// Replay from the immutable version even when the active salary is different.
+assert.ok(paid.run.calculationVersionId);
+const reviewer = tokenFor('u_fin', ['payroll.view']);
+fdb.seed('payrollControls', CID, { companyId: CID, chain: { finance: ['u_fin'] } });
+const source = await ok(PV, 'GET', 'historical-source', {}, { month: MONTH, uid: 'u_emp' });
+const basic = source.components.find((component: any) => component.isBasic).id;
+const replayRequest = { month: MONTH, uid: 'u_emp', change: { salary: { [basic]: source.amounts[basic] + 1500 } } };
+assert.equal((await call(EMP, 'GET', 'historical-source', {}, { month: MONTH, uid: 'u_emp' })).status, 403);
+assert.equal((await call(PM, 'GET', 'historical-source', {}, { month: M3, uid: 'u_emp' })).status, 409);
+const historical = (await ok(PM, 'POST', 'historical-preview', replayRequest)).preview;
+assert.equal(historical.original.net, slip.line.net);
+assert.ok(historical.report.gross > 0);
+assert.ok(historical.report.statutory.pfWage > 0);
+const datedSource = await ok(PV, 'GET', 'historical-source', {}, { month: MONTH, uid: 'u_other' });
+const paidDate = Object.keys(datedSource.payableByDate).find((day) => datedSource.payableByDate[day] > 0);
+assert.ok(paidDate, 'historical attendance has a paid date to correct');
+const attendance = (await ok(PM, 'POST', 'historical-preview', {
+  month: MONTH, uid: 'u_other', change: { attendance: [{ date: paidDate, fraction: 0 }] },
+})).preview;
+assert.ok(attendance.report.gross < 0);
+assert.ok(attendance.report.net < 0);
+const submitted = await ok(PM, 'POST', 'historical-propose', { ...replayRequest, hash: historical.hash, evidence: 'Approved original salary evidence' });
+assert.equal((await call(PM, 'POST', 'historical-propose', { ...replayRequest, hash: historical.hash, evidence: 'Duplicate' })).status, 409);
+const review = { id: submitted.id, status: 'REVIEWED', hash: historical.hash, note: 'Reconciled with original payroll' };
+assert.equal((await call(PM, 'POST', 'historical-review', review)).status, 403);
+await ok(reviewer, 'POST', 'historical-review', review);
+assert.equal((await ok(PV, 'GET', 'historical-payroll', {}, { month: MONTH })).records[0].status, 'REVIEWED');
+assert.deepEqual((await ok(EMP, 'GET', 'payslip', {}, { month: MONTH })).line, slip.line);
+const archived = fdb.collection('payrollCalculationVersionLines').doc(`${paid.run.calculationVersionId}__u_emp`);
+const archivedRow = (await archived.get()).data()!;
+await archived.set({ ...archivedRow, snapshot: { ...archivedRow.snapshot, line: { ...archivedRow.snapshot.line, gross: 0 } } });
+assert.equal((await call(PM, 'POST', 'historical-preview', replayRequest)).status, 409, 'a tampered archive cannot be replayed');
+
+// All 15 blank templates enter the existing Document Governance review queue.
+const documentCreator = tokenFor('u_doc', ['payroll.manage', 'doc.create']);
+const dates = { effective: istToday(), reviewDue: addDays(istToday(), 365) };
+assert.equal((await call(PM, 'POST', 'payroll-documents', dates)).status, 403);
+assert.equal((await ok(documentCreator, 'POST', 'payroll-documents', dates)).created, 15);
+assert.equal((await ok(documentCreator, 'POST', 'payroll-documents', dates)).created, 0);
+const templateList = (await ok(PV, 'GET', 'payroll-documents')).templates;
+assert.equal(templateList.length, 15);
+assert.ok(templateList.every((entry: any) => entry.status === 'IN_REVIEW'));
+const template = (await fdb.collection('versions').doc(`${CID}__HR-PAY-DOC-010__1_0`).get()).data()!;
+assert.equal(template.documentMasterId, `${CID}__HR-PAY-DOC-010`);
+assert.ok(!template.rawContent.includes('1234567890'));
+assert.equal(template.contentHash, calculateSha256(template.rawContent));
 
 console.log('payroll api tests passed');

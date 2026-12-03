@@ -3,6 +3,7 @@
  * request/response helpers, access checks and loaders. No handlers live here.
  */
 import { authErrorResponse, requireActiveTenant, type AuthContext } from './authContext.js';
+import { MongoFirestore } from './mongoFirestore.js';
 import { hasPerm } from '../../shared/permissions.js';
 import { buildMonth, monthRange } from './leaveApi.js';
 import { pendingCorrections } from './leavePayroll.js';
@@ -10,6 +11,7 @@ import {
   companyLedger, companyRequests, db, effectiveProfile, loadPeople, loadProfiles, loadSettings, nowIso, personByUid, str,
   type Person,
 } from './leaveCore.js';
+import { allocateAttendance, overrideList, type AttendanceOverrides } from '../../shared/payrollAttendance.js';
 import { daysBetween, isIsoDate } from '../../shared/leaveEngine.js';
 import type { Approvals } from '../../shared/payrollControls.js';
 import {
@@ -55,6 +57,9 @@ export async function whoIs(headers: Record<string, any>): Promise<Who> {
   return { ctx, cid: ctx.companyId, canManage, canView: canManage || hasPerm(ctx.perms, 'payroll.view') };
 }
 
+export const canViewPayrollAnalytics = (w: Who) => w.canView || hasPerm(w.ctx.perms, 'payroll.analytics');
+export const canManagePayrollQueries = (w: Who) => w.canManage || hasPerm(w.ctx.perms, 'payroll.query.resolve');
+
 export const needManage = (w: Who) => {
   if (!w.canManage) throw new PayrollError(403, 'You do not have permission to run payroll.');
 };
@@ -84,6 +89,19 @@ export const clean = <T>(v: T): T => JSON.parse(JSON.stringify(v));
 export const structureId = (cid: string, uid: string) => `${cid}__${uid}`;
 export const runId = (cid: string, month: string) => `${cid}__${month}`;
 export const lineId = (cid: string, month: string, uid: string) => `${cid}__${month}__${uid}`;
+
+export async function runPayrollTransaction<T>(operation: (tx: any) => Promise<T>): Promise<T> {
+  const store = db();
+  try {
+    if (store instanceof MongoFirestore) return await store.runTransaction(operation, { requireAtomic: true });
+    return await store.runTransaction(operation);
+  } catch (error) {
+    if ((error as { code?: string })?.code === 'PAYROLL_TRANSACTION_REQUIRED') {
+      throw new PayrollError(503, 'Payroll reconciliation requires a transaction-capable MongoDB deployment.');
+    }
+    throw error;
+  }
+}
 
 export async function commitChunks(ops: { ref: any; data?: any; del?: boolean }[]) {
   for (let i = 0; i < ops.length; i += 400) {
@@ -159,6 +177,8 @@ export interface InputRow {
   monthDays: number;
   /** Calendar-day allocation, available only when it reconciles to the aggregate payable days. */
   payableByDate?: Record<string, number>;
+  postExitDays?: number;
+  attendanceErrors?: string[];
   payDays: number;
   paidDays: number;
   lopDays: number;
@@ -174,7 +194,7 @@ export interface InputRow {
   warnings: string[];
 }
 
-export async function loadInputs(cid: string, month: string, ps: PayrollSettings, overrides: Record<string, { lopDelta: number; note: string }> = {}, includeUids: string[] = []): Promise<{ rows: InputRow[]; people: Person[]; notes: string[] }> {
+export async function loadInputs(cid: string, month: string, ps: PayrollSettings, overrides: Record<string, AttendanceOverrides> = {}, includeUids: string[] = [], controlled = false, exitOverrides: Record<string,string> = {}): Promise<{ rows: InputRow[]; people: Person[]; notes: string[] }> {
   const { from, to } = monthRange(month);
   const monthDays = daysInMonth(month);
   const payDays = payDaysFor(ps, month);
@@ -197,8 +217,14 @@ export async function loadInputs(cid: string, month: string, ps: PayrollSettings
   const fixes = await pendingCorrections(cid, month);
   const unpaidTypes = new Set(ls.types.filter((t) => t.paid === false || t.isLop).map((t) => t.id));
 
+  const exits = new Map<string,string>();
+  if(controlled){
+    const snap=await db().collection('lifecycleExits').where('companyId','==',cid).get();
+    for(const d of snap.docs){const x=d.data() as any;if(['APPROVED','COMPLETED'].includes(x.status)&&isIsoDate(x.lastWorkingDay))exits.set(x.uid,x.lastWorkingDay);}
+    for(const [uid,date] of Object.entries(exitOverrides))exits.set(uid,date);
+  }
   const extra = new Set(includeUids);
-  const rows: InputRow[] = people.filter((p) => p.active || extra.has(p.uid)).map((p) => {
+  const rows: InputRow[] = people.filter((p) => extra.has(p.uid) || (controlled && exits.has(p.uid) ? exits.get(p.uid)!>=from : p.active)).map((p) => {
     const prof = effectiveProfile(ls, p, profiles.get(p.uid));
     const explicitJoin = profiles.get(p.uid)?.joinDate;
     const join = explicitJoin && isIsoDate(explicitJoin) ? explicitJoin : '';
@@ -232,7 +258,7 @@ export async function loadInputs(cid: string, month: string, ps: PayrollSettings
     else if (join > to) preJoin = payDays;
     else if (join > from) preJoin = Math.min(payDays, daysBetween(from, join));
 
-    const manual = overrides[p.uid]?.lopDelta || 0;
+    const manual = r2(overrideList(overrides[p.uid]).reduce((sum,o)=>sum+o.lopDelta,0));
     const corrections = r2(fixes.filter((c) => c.uid === p.uid).reduce((n, c) => n + c.lopDelta, 0));
     if (corrections !== 0) warnings.push(`Includes ${corrections > 0 ? '+' : ''}${corrections} loss-of-pay day(s) corrected from an earlier locked month.`);
     const lopDays = Math.max(0, r2(absent + halfDay + unpaidLeave + late + manual + corrections));
@@ -243,6 +269,8 @@ export async function loadInputs(cid: string, month: string, ps: PayrollSettings
         payable[d.date]=d.date<join||d.status==='NOT_EMPLOYED'?0:Math.max(0,1-absence-(unpaidByDate[d.date]||0));
       }
     }
+    const allocation=controlled?allocateAttendance({from,to,join,exit:exits.get(p.uid),payDays,days:dayRecords,unpaid:unpaidByDate,attendance:ps.attendanceMode==='ATTENDANCE',lateEvery:ps.attendanceMode==='ATTENDANCE'&&ps.deductLateMarks?ls.lateMarksPerHalfDay:0,override:overrides[p.uid]}):null;
+    if(allocation&&corrections!==0)allocation.errors.push('Historical leave correction requires original-period monetary reconciliation.');
     const payableByDate=Object.keys(payable).length===monthDays && r2(Object.values(payable).reduce((a,b)=>a+b,0))===paidDaysFor(payDays,lopDays,preJoin)?payable:undefined;
     const encash = r2(-ledger.filter((e) => e.uid === p.uid && e.kind === 'ENCASH' && e.date >= from && e.date <= to).reduce((n, e) => n + e.delta, 0));
     return {
@@ -250,6 +278,7 @@ export async function loadInputs(cid: string, month: string, ps: PayrollSettings
       hasStructure: structures.has(p.uid), monthDays, ...(payableByDate?{payableByDate}:{}), payDays, paidDays: paidDaysFor(payDays, lopDays, preJoin), lopDays,
       lop: { absent, halfDay, unpaidLeave: r2(unpaidLeave), late, manual, corrections }, paidLeaveDays: paidLeave, holidays, weeklyOffs,
       incompleteDays: incomplete, preJoinDays: preJoin, encashDays: Math.max(0, encash), joinDate: join, gender: prof.gender || '', warnings,
+      ...(allocation?{payableByDate:allocation.payableByDate,paidDays:allocation.paidDays,preJoinDays:allocation.preJoinDays,postExitDays:allocation.postExitDays,lopDays:allocation.lopDays,lop:{...allocation.lop,corrections},incompleteDays:allocation.incomplete,attendanceErrors:allocation.errors}:{}),
     };
   }).sort((a, b) => a.name.localeCompare(b.name));
   return { rows, people, notes };
@@ -262,7 +291,7 @@ export interface RunDoc {
   totals: RunTotals;
   warnings: string[];
   skipped: { uid: string; name: string; reason: string }[];
-  overrides: Record<string, { lopDelta: number; note: string }>;
+  overrides: Record<string, AttendanceOverrides>;
   calculatedAt: string;
   calculatedBy: string;
   /** Who calculated or changed the run (its makers). Used for separation of duties. */
@@ -271,11 +300,15 @@ export interface RunDoc {
   /** Fingerprint of the calculated figures; the approvals below are valid only while it is unchanged. */
   contentHash?: string;
   policyVersionId?: string;
+  calculationVersionId?: string;
   policyHash?: string;
+  /** Exact rules used by the calculation, retained alongside the locked lines. */
+  calculationRules?: PayrollSettings;
   validationErrors?: string[];
   deferredRecoveries?: boolean;
   closedAt?: string;
   closedByUid?: string;
+  closureEvidence?: { code: string; reference: string; recordedByUid: string; recordedAt: string }[];
   companySnapshot?: PayrollSettings['company'] & { pfRegNo: string; esiRegNo: string; ptRegNo: string; lwfRegNo: string };
   approvals?: Approvals;
   approvedAt?: string;
@@ -332,12 +365,26 @@ export interface LineDoc {
     pan: string; uan: string; esicNo: string; bankName: string; bankAccountMasked: string; ifsc: string;
   };
   bank: { account: string };
-  inputs: Pick<InputRow, 'monthDays' | 'payDays' | 'paidDays' | 'lopDays' | 'lop' | 'paidLeaveDays' | 'holidays' | 'weeklyOffs' | 'encashDays' | 'preJoinDays'>;
+  inputs: Pick<InputRow, 'monthDays' | 'payDays' | 'paidDays' | 'lopDays' | 'lop' | 'paidLeaveDays' | 'holidays' | 'weeklyOffs' | 'encashDays' | 'preJoinDays' | 'postExitDays'>;
   line: PayrollLine;
   /** How the income tax for this month was worked out (AUTO tax mode only). */
   tax?: { regime: string; annualTax: number; taxDeductedSoFar: number; monthsLeft: number; taxableIncome: number };
   createdAt: string;
-  calculationSnapshot?: { policyHash: string; salaryAmounts: Record<string, number>; annualCtc: number; payableByDate?: Record<string,number> };
+  calculationSnapshot?: {
+    policyHash: string;
+    salaryAmounts: Record<string, number>;
+    annualCtc: number;
+    payableByDate?: Record<string, number>;
+    manualAdjustments?: import('../../shared/payrollAttendance.js').DatedOverride[];
+    engineVersion?: 'monthly-decimal-v1';
+    salaryHasSegments?: boolean;
+    projectCostShares?: import('./payrollAnalytics.js').ProjectCostShare[];
+    projectAllocationConflict?: boolean;
+    structure?: Pick<SalaryStructure, 'state' | 'gender' | 'pfApplicable' | 'esicApplicable' | 'pfOnActualWage'>;
+    adjustmentIds?: string[];
+    autoTds?: number;
+    taxReplay?: Pick<Parameters<typeof import('./payrollTax.js').monthlyTds>[0], 'decl' | 'paid' | 'fullMonth'>;
+  };
 }
 
 export async function loadLines(cid: string, month: string): Promise<LineDoc[]> {
@@ -345,4 +392,8 @@ export async function loadLines(cid: string, month: string): Promise<LineDoc[]> 
   return snap.docs.map((d) => d.data() as LineDoc).sort((a, b) => a.employee.name.localeCompare(b.employee.name));
 }
 
-export const stripBank = (l: LineDoc) => { const { bank, ...rest } = l; void bank; return rest; };
+export const stripBank = ({ bank: _bank, calculationSnapshot, ...line }: LineDoc) => {
+  if (!calculationSnapshot) return line;
+  const { taxReplay: _taxReplay, ...snapshot } = calculationSnapshot;
+  return { ...line, calculationSnapshot: snapshot };
+};

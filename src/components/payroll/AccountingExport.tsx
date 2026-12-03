@@ -12,10 +12,34 @@ export const AccountingExport: React.FC<{ month: string; canManage: boolean }> =
   const [map, setMap] = useState<any | null>(null);
   const [company, setCompany] = useState('');
   const [journal, setJournal] = useState<any | null>(null);
+  const [posting, setPosting] = useState<any | null>(null);
+  const [system, setSystem] = useState('TALLY');
+  const [reference, setReference] = useState('');
+  const [evidence, setEvidence] = useState('');
+  const [postedTotal, setPostedTotal] = useState('');
   const [dateFormat, setDateFormat] = useState('DD/MM/YYYY');
   const { busy, note, run } = useRunner();
   useEffect(() => { payrollService.accountingMapping().then((r) => { setMap(r); setCompany(r.company || ''); }).catch(() => undefined); }, []);
-  useEffect(() => { setJournal(null); }, [month]);
+  useEffect(() => {
+    let active = true;
+    setJournal(null);
+    setPosting(null);
+    setReference('');
+    setEvidence('');
+    setPostedTotal('');
+    payrollService.accountingJournal(month).then((result) => {
+      if (!active) return;
+      setPosting(result);
+      setJournal(result.record?.journal || null);
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, [month]);
+
+  const refreshPosting = async () => {
+    const result = await payrollService.accountingJournal(month);
+    setPosting(result);
+    setJournal(result.record?.journal || null);
+  };
 
   const download = (format: 'tally' | 'quickbooks') => run(async () => {
     const r = await payrollService.accountingExport(month, format, dateFormat);
@@ -24,12 +48,39 @@ export const AccountingExport: React.FC<{ month: string; canManage: boolean }> =
   });
 
   return (
-    <Card title="Accounting export (Tally, QuickBooks)">
+    <Card title="Accounting journal">
       {note && <Notice tone={note.tone === 'ok' ? 'ok' : 'error'}>{note.text}</Notice>}
       <div className="flex flex-wrap items-end gap-2 mb-3">
         <button className={btnPrimary} disabled={busy} onClick={() => download('tally')}>Tally XML · {monthLabel(month)}</button>
         <button className={btnPrimary} disabled={busy} onClick={() => download('quickbooks')}>QuickBooks CSV</button>
         <Field label="QuickBooks date format"><select className={input} value={dateFormat} onChange={(e) => setDateFormat(e.target.value)}><option>DD/MM/YYYY</option><option>MM/DD/YYYY</option><option>YYYY-MM-DD</option></select></Field>
+      </div>
+      <div className="mb-3 space-y-3">
+        {!posting?.record && canManage && <button className={btnGhost} disabled={busy} onClick={() => run(async () => {
+          await payrollService.prepareAccountingJournal(month);
+          await refreshPosting();
+        }, 'Journal prepared for import.')}>Prepare journal from locked payroll</button>}
+        {posting?.record && <p className="text-sm text-slate-700">
+          {posting.record.acknowledgement
+            ? `Import reconciled · ${posting.record.acknowledgement.system} · ${posting.record.acknowledgement.reference}`
+            : 'Journal prepared · awaiting import reconciliation'}
+        </p>}
+        {posting?.canAcknowledge && !posting.record.acknowledgement &&
+          <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => {
+            event.preventDefault();
+            run(async () => {
+              await payrollService.acknowledgeAccountingJournal({
+                month, system, reference, evidence, amount: Number(postedTotal), expectedHash: posting.record.hash,
+              });
+              await refreshPosting();
+            }, 'Accounting import reconciled.');
+          }}>
+            <Field label="Accounting system"><select className={input} value={system} onChange={(event) => setSystem(event.target.value)}><option value="TALLY">Tally</option><option value="QUICKBOOKS">QuickBooks</option></select></Field>
+            <Field label="Posted debit total"><input className={input} required type="number" min="0" step="0.01" value={postedTotal} onChange={(event) => setPostedTotal(event.target.value)} /></Field>
+            <Field label="Import reference"><input className={input} required maxLength={120} value={reference} onChange={(event) => setReference(event.target.value)} /></Field>
+            <Field label="Evidence reference"><input className={input} required maxLength={500} value={evidence} onChange={(event) => setEvidence(event.target.value)} /></Field>
+            <button className={btnPrimary} disabled={busy}>Reconcile import</button>
+          </form>}
       </div>
       {journal && (
         <>

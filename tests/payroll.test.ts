@@ -61,6 +61,10 @@ assert.equal(lop.earnings.find((e) => e.id === 'basic')!.amount, Math.round((250
 assert.equal(lop.deductions.find((d) => d.id === 'tds')!.amount, 1000);
 assert.ok(lop.gross < 50000 && lop.gross > 44000);
 
+// One sixth of 12.09 is exactly 2.015 and rounds to 2.02.
+const halfPaise = line(structure({ basic: 12.09 }), '2026-10', 1, { payDays: 6 });
+assert.equal(halfPaise.earnings[0].amount, 2.02);
+
 // --- low earner: ESIC applies and rounds up
 const low = line(structure({ basic: 9000, hra: 3000, special: 3000 }), '2026-10');
 assert.equal(low.gross, 15000);

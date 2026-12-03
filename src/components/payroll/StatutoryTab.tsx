@@ -14,12 +14,14 @@ const fyOf = (month: string) => { const y = +month.slice(0, 4), m = +month.slice
 const quarterOf = (month: string) => { const m = +month.slice(5, 7); return m >= 4 && m <= 6 ? 1 : m <= 9 && m >= 7 ? 2 : m >= 10 ? 3 : 4; };
 
 /** What is due to PF, ESI, PT, TDS and LWF for a month, files to upload, deposits made, and the TDS quarter data pack. */
-export const StatutoryTab: React.FC<{ canManage: boolean }> = ({ canManage }) => {
-  const [month, setMonth] = useState(previousMonth());
+export const StatutoryTab: React.FC<{ canManage: boolean; fixedMonth?: string }> = ({ canManage, fixedMonth }) => {
+  const [selectedMonth, setMonth] = useState(previousMonth());
+  const month = fixedMonth ?? selectedMonth;
   const [dues, setDues] = useState<any | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [problems, setProblems] = useState<string[]>([]);
   const [ch, setCh] = useState({ authority: 'PF', amount: '', paidOn: '', challanNo: '', bsrCode: '', reference: '' });
+  const [receipt, setReceipt] = useState({ authority: '', reference: '', evidence: '' });
   const [tds, setTds] = useState<any | null>(null);
   const [settings, setSettings] = useState<any | null>(null);
   const { busy, note, run } = useRunner();
@@ -28,7 +30,7 @@ export const StatutoryTab: React.FC<{ canManage: boolean }> = ({ canManage }) =>
     setErr(null);
     try { setDues(await payrollService.statutoryDues(month)); } catch (e: any) { setDues(null); setErr(e.message); }
   }, [month]);
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { setReceipt({ authority: '', reference: '', evidence: '' }); load(); }, [load]);
   useEffect(() => { payrollService.settings().then((r) => setSettings(r.settings)).catch(() => undefined); }, []);
 
   const file = (kind: 'ecr' | 'esi' | 'lwf') => run(async () => {
@@ -46,7 +48,7 @@ export const StatutoryTab: React.FC<{ canManage: boolean }> = ({ canManage }) =>
     <div className="space-y-4">
       {note && <Notice tone={note.tone === 'ok' ? 'ok' : 'error'}>{note.text}</Notice>}
       <Card title="Dues and deposits" right={
-        <div className="flex items-center gap-2">
+        !fixedMonth && <div className="flex items-center gap-2">
           <button className={btnGhost} onClick={() => setMonth(shiftMonth(month, -1))}>‹</button>
           <span className="text-xs font-bold w-32 text-center">{monthLabel(month)}</span>
           <button className={btnGhost} onClick={() => setMonth(shiftMonth(month, 1))}>›</button>
@@ -110,6 +112,30 @@ export const StatutoryTab: React.FC<{ canManage: boolean }> = ({ canManage }) =>
           </tbody>
         </table>
       </Card>
+
+      {!!dues?.rows.length && <Card title="Statutory remittance review">
+        {dues.reviews.map((review: any) => <p className="mb-2 text-sm text-slate-700" key={review.authority}>
+          {review.authority} · {inr(review.amount)} · Confirmed · {review.reference}
+        </p>)}
+        {dues.canReview && dues.rows.some((row: any) => !dues.reviews.some((review: any) => review.authority === row.authority)) &&
+          <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => {
+            event.preventDefault();
+            run(async () => {
+              await payrollService.confirmStatutoryRemittance({ month, ...receipt });
+              setReceipt({ authority: '', reference: '', evidence: '' });
+              await load();
+            }, 'Remittance confirmed.');
+          }}>
+            <Field label="Authority"><select required className={input} value={receipt.authority} onChange={(event) => setReceipt({ ...receipt, authority: event.target.value })}>
+              <option value="">Choose authority</option>
+              {dues.rows.filter((row: any) => !dues.reviews.some((review: any) => review.authority === row.authority))
+                .map((row: any) => <option key={row.authority}>{row.authority}</option>)}
+            </select></Field>
+            <Field label="Receipt reference"><input required maxLength={120} className={input} value={receipt.reference} onChange={(event) => setReceipt({ ...receipt, reference: event.target.value })} /></Field>
+            <Field label="Evidence reference"><input required maxLength={500} className={input} value={receipt.evidence} onChange={(event) => setReceipt({ ...receipt, evidence: event.target.value })} /></Field>
+            <button className={btnPrimary} disabled={busy}>Confirm remittance</button>
+          </form>}
+      </Card>}
 
       <Card title="TDS return data (quarter)">
         <div className="flex items-center gap-2 mb-2">

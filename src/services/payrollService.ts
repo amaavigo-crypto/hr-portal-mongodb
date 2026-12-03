@@ -1,3 +1,4 @@
+import type { PayrollQuery } from '../../shared/payrollQueries';
 import { apiJson } from './apiClient';
 
 // Payroll shares the leave serverless function: /api/leave/payroll-<action>
@@ -16,7 +17,19 @@ export const payrollService = {
   proposePolicy: (b: unknown) => post('policy-propose', b),
   decidePolicy: (b: unknown) => post('policy-decide', b),
   verifyProfile: (b: unknown) => post('profile-verify', b),
+  payrollException: (body: unknown) => post('governance-exception', body),
+  closePeriod: (month: string) => post('close-period', { month }),
   governanceTask: (b: unknown) => post('governance-task', b),
+  queries: (queue: boolean) => get<{ items: PayrollQuery[] }>('queries', { scope: queue ? 'queue' : 'mine' }),
+  createQuery: (body: { month: string; subject: string; message: string }) => post<{ item: PayrollQuery }>('query-create', body),
+  replyToQuery: (body: { id: string; message: string; fromPayroll: boolean; resolve: boolean }) => post<{ item: PayrollQuery }>('query-reply', body),
+  payrollDocuments: () => get('payroll-documents'),
+  createPayrollDocuments: (effective: string, reviewDue: string) => post('payroll-documents', { effective, reviewDue }),
+  historicalPayroll: (month: string) => get('historical-payroll', { month }),
+  historicalSource: (month: string, uid: string) => get('historical-source', { month, uid }),
+  previewHistoricalPayroll: (body: unknown) => post('historical-preview', body),
+  proposeHistoricalPayroll: (body: unknown) => post('historical-propose', body),
+  reviewHistoricalPayroll: (body: unknown) => post('historical-review', body),
   myPayslips: () => get('my-payslips'),
   payslip: (month: string, uid?: string) => get('payslip', { month, uid }),
   settings: () => get('settings'),
@@ -35,6 +48,7 @@ export const payrollService = {
   loans: () => get('loans'),
   saveLoan: (b: unknown) => post('save-loan', b),
   closeLoan: (id: string) => post('close-loan', { id }),
+  analytics: (month: string) => get('analytics', { month }),
   runs: () => get('runs'),
   run: (month: string) => get('run', { month }),
   calculate: (month: string) => post('calculate', { month }),
@@ -46,10 +60,14 @@ export const payrollService = {
   deleteRun: (month: string) => post('delete-run', { month }),
   exportRun: (month: string, kind: string) => get('export', { month, kind }),
   // accounting export
+  accountingJournal: (month: string) => get('accounting-journal', { month }),
+  prepareAccountingJournal: (month: string) => post('accounting-prepare', { month }),
+  acknowledgeAccountingJournal: (body: unknown) => post('accounting-acknowledge', body),
   accountingMapping: () => get('accounting-mapping'),
   saveAccountingMapping: (b: unknown) => post('save-accounting-mapping', b),
   accountingExport: (month: string, format: 'tally' | 'quickbooks' | 'preview', dateFormat?: string) => get('accounting-export', { month, format, dateFormat }),
   // statutory filings
+  confirmStatutoryRemittance: (body: unknown) => post('statutory-confirm-remittance', body),
   statutoryDues: (month: string) => get('statutory-dues', { month }),
   statutoryFile: (month: string, kind: 'ecr' | 'esi' | 'lwf') => get('statutory-file', { month, kind }),
   statutoryTds: (fy: string, quarter: number) => get('statutory-tds', { fy, quarter: String(quarter) }),
@@ -79,7 +97,7 @@ export const payrollService = {
   saveSettlement: (b: unknown) => post('save-settlement', b),
   approveSettlement: (uid: string, expectedNet: number) => post('approve-settlement', { uid, expectedNet }),
   reopenSettlement: (uid: string) => post('reopen-settlement', { uid }),
-  paySettlement: (uid: string, paidOn?: string, ref?: string) => post('pay-settlement', { uid, paidOn, ref }),
+  paySettlement: (uid: string, paidOn: string, ref: string, amount: number, evidence: string) => post('pay-settlement', { uid, paidOn, ref, amount, evidence }),
   deleteSettlement: (uid: string) => post('delete-settlement', { uid }),
   // income tax
   taxDeclaration: (fy?: string, uid?: string) => get('tax-declaration', { fy, uid }),

@@ -22,6 +22,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import { MongoClient, type ClientSession, type Collection, type Db, type Document } from 'mongodb';
+import { assertPayrollFieldOperation, decryptPayrollFields, encryptPayrollFields } from './payrollFieldEncryption.js';
 import { checkWrite, indexesFor } from './schemas/index.js';
 
 type Doc = Record<string, any>;
@@ -156,6 +157,12 @@ function mergeOps(data: Doc): Ops {
   return ops;
 }
 
+function validatePayrollOperators(collection: string, ops: Ops) {
+  for (const [operator, values] of Object.entries(ops)) {
+    for (const path of Object.keys(values)) assertPayrollFieldOperation(collection, path, operator === '$set' || operator === '$unset');
+  }
+}
+
 /** `set()` without merge replaces the document, so sentinels are resolved against an empty document. */
 function resolveForReplace(data: Doc): Doc {
   const out: Doc = {};
@@ -200,10 +207,10 @@ export class MongoQuerySnapshot {
   forEach(fn: (s: MongoDocSnapshot) => void) { this.docs.forEach(fn); }
 }
 
-const toDoc = (raw: Document | null | undefined): Doc | undefined => {
+const toDoc = (collection: string, raw: Document | null | undefined): Doc | undefined => {
   if (!raw) return undefined;
   const { _id, ...rest } = raw as Doc;
-  return rest;
+  return decryptPayrollFields(collection, String(_id), rest);
 };
 
 /** Set while a transaction is running so nested reads and writes join it. */
@@ -217,7 +224,7 @@ export class MongoDocRef {
   async getIn(session: Sess): Promise<MongoDocSnapshot> {
     const col = await this.fs.col(this.collectionName);
     const raw = await col.findOne({ _id: this.id as any }, { session });
-    return new MongoDocSnapshot(this.id, toDoc(raw), this);
+    return new MongoDocSnapshot(this.id, toDoc(this.collectionName, raw), this);
   }
 
   async set(data: Doc, opts?: { merge?: boolean }) { await this.setIn(undefined, data, opts); }
@@ -229,11 +236,12 @@ export class MongoDocRef {
     const col = await this.fs.col(this.collectionName);
     await checkWrite(this.collectionName, this.id, opts?.merge ? clean(data) : resolveForReplace(data), opts?.merge ? 'partial' : 'full');
     if (opts?.merge) {
-      const ops = mergeOps(data);
+      const ops = mergeOps(encryptPayrollFields(this.collectionName, this.id, data));
+      validatePayrollOperators(this.collectionName, ops);
       if (!Object.keys(ops).length) await col.updateOne({ _id: this.id as any }, { $setOnInsert: {} }, { upsert: true, session });
       else await col.updateOne({ _id: this.id as any }, ops as Document, { upsert: true, session });
     } else {
-      await col.replaceOne({ _id: this.id as any }, resolveForReplace(data), { upsert: true, session });
+      await col.replaceOne({ _id: this.id as any }, encryptPayrollFields(this.collectionName, this.id, resolveForReplace(data)), { upsert: true, session });
     }
   }
 
@@ -241,6 +249,8 @@ export class MongoDocRef {
     const col = await this.fs.col(this.collectionName);
     await checkWrite(this.collectionName, this.id, clean(data), 'partial');
     const ops = updateOps(data);
+    validatePayrollOperators(this.collectionName, ops);
+    if (ops.$set) ops.$set = encryptPayrollFields(this.collectionName, this.id, ops.$set);
     if (!Object.keys(ops).length) {
       if ((await col.countDocuments({ _id: this.id as any }, { session, limit: 1 })) === 0) throw notFound();
       return;
@@ -254,7 +264,7 @@ export class MongoDocRef {
     const body = resolveForReplace(data);
     await checkWrite(this.collectionName, this.id, body, 'full');
     try {
-      await col.insertOne({ _id: this.id as any, ...body }, { session });
+      await col.insertOne({ _id: this.id as any, ...encryptPayrollFields(this.collectionName, this.id, body) }, { session });
     } catch (err: any) {
       if (err?.code === 11000) throw Object.assign(new Error('6 ALREADY_EXISTS: Document already exists.'), { code: 6 });
       throw err;
@@ -305,11 +315,11 @@ export class MongoQuery {
     return new MongoQuery(this.fs, this.name, patch.conds ?? this.conds, patch.sorts ?? this.sorts, patch.max ?? this.max, patch.skip ?? this.skip, patch.fields ?? this.fields);
   }
 
-  where(field: string, op: string, value: any) { return this.next({ conds: [...this.conds, condition(field, op, value)] }); }
-  orderBy(field: string, dir: 'asc' | 'desc' = 'asc') { return this.next({ sorts: [...this.sorts, [field === '__name__' ? '_id' : field, dir === 'desc' ? -1 : 1]] }); }
+  where(field: string, op: string, value: any) { assertPayrollFieldOperation(this.name, field); return this.next({ conds: [...this.conds, condition(field, op, value)] }); }
+  orderBy(field: string, dir: 'asc' | 'desc' = 'asc') { assertPayrollFieldOperation(this.name, field); return this.next({ sorts: [...this.sorts, [field === '__name__' ? '_id' : field, dir === 'desc' ? -1 : 1]] }); }
   limit(n: number) { return this.next({ max: n }); }
   offset(n: number) { return this.next({ skip: n }); }
-  select(...fields: string[]) { return this.next({ fields }); }
+  select(...fields: string[]) { for (const field of fields) assertPayrollFieldOperation(this.name, field, true); return this.next({ fields }); }
 
   private filter(): Doc { return this.conds.length === 0 ? {} : this.conds.length === 1 ? this.conds[0] : { $and: this.conds }; }
 
@@ -323,7 +333,7 @@ export class MongoQuery {
     if (this.max !== undefined) cur = cur.limit(this.max);
     if (this.fields) cur = cur.project(this.fields.length ? Object.fromEntries(this.fields.map((f) => [f, 1])) : { _id: 1 });
     const rows = await cur.toArray();
-    return new MongoQuerySnapshot(rows.map((r) => new MongoDocSnapshot(String(r._id), toDoc(r), new MongoDocRef(this.fs, this.name, String(r._id)))));
+    return new MongoQuerySnapshot(rows.map((r) => new MongoDocSnapshot(String(r._id), toDoc(this.name, r), new MongoDocRef(this.fs, this.name, String(r._id)))));
   }
 
   count() {
@@ -434,7 +444,7 @@ export class MongoFirestore {
     return api;
   }
 
-  async runTransaction<T>(fn: (tx: any) => Promise<T>, _opts?: unknown): Promise<T> {
+  async runTransaction<T>(fn: (tx: any) => Promise<T>, opts?: { requireAtomic?: boolean }): Promise<T> {
     const client = await this.client();
     if (client && transactionsSupported !== false) {
       try {
@@ -444,6 +454,7 @@ export class MongoFirestore {
         transactionsSupported = false;
       }
     }
+    if (opts?.requireAtomic && !this.testDb) throw Object.assign(new Error('A MongoDB replica set is required for this operation.'), { code: 'PAYROLL_TRANSACTION_REQUIRED' });
     return this.serial(() => this.optimistic(fn));
   }
 

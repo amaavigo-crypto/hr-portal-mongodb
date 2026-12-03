@@ -20,6 +20,7 @@
 import { authErrorResponse, featureGate } from './authContext.js';
 import { monthRange } from './leaveApi.js';
 import { companyLedger, companyRequests, db, loadPeople, nowIso, personByUid, str } from './leaveCore.js';
+import { overrideList, updateDatedOverrides } from '../../shared/payrollAttendance.js';
 import { isIsoDate, istToday } from '../../shared/leaveEngine.js';
 import {
   INDIAN_STATES, calculateLine, isTdsComponent, lineFacts, maskAccount, r2, splitCtc, starterPayrollSettings, totalsOf,
@@ -27,13 +28,18 @@ import {
 } from '../../shared/payrollEngine.js';
 import { fyStartYear, sanitizeTaxSettings } from '../../shared/taxEngine.js';
 import {
-  PayrollError, actorName, clean, commitChunks, fail, grossOf, lineId, loadInputs, loadLines, loadLoans, loadPayrollSettings, loadStructures,
-  money, needManage, needMonth, needOpenMonth, needView, num, ok, runId, runOf, slug, stripBank, structureId, whoIs,
+  PayrollError, actorName, canManagePayrollQueries, canViewPayrollAnalytics, clean, commitChunks, fail, grossOf, lineId, loadInputs, loadLines, loadLoans, loadPayrollSettings, loadStructures,
+  money, needManage, needMonth, needOpenMonth, needView, num, ok, runId, runOf, runPayrollTransaction, slug, stripBank, structureId, whoIs,
   type InputRow, type LineDoc, type LoanDoc, type PayrollRequestIn, type Result, type RunDoc, type StructureDoc, type Who,
 } from './payrollKit.js';
+import { createPayrollQuery, listPayrollQueries, replyToPayrollQuery } from './payrollQueriesApi.js';
+import { loadPayrollProjectSources, payrollAnalytics, projectCostShares } from './payrollAnalytics.js';
+import { archiveOnLock, archivePayrollVersion } from './payrollArchive.js';
+import { routePayrollDocuments } from './payrollDocuments.js';
+import { routeHistoricalPayroll } from './payrollHistoricalApi.js';
 import { routeAccounting } from './accountingApi.js';
 import { approveProblem, guardFrozen, loadControls, noteChange, paymentBlocksPaid, recordVersion, releaseProblem, routeControls, runHash } from './payrollControlsApi.js';
-import { acquirePayrollWrite, applicablePolicy, auditPayroll, canReviewPayroll, fingerprint, readiness, requireControlledApproval, routeGovernance, salaryForPeriod, salaryVersionsFor, strictPayroll } from './payrollGovernance.js';
+import { acquirePayrollWrite, applicablePolicy, auditPayroll, canReviewPayroll, fingerprint, newCalculationExceptions, readiness, requireControlledApproval, routeGovernance, salaryForPeriod, salaryVersionsFor, strictPayroll } from './payrollGovernance.js';
 import { routeStatutory } from './statutoryApi.js';
 import { payrollChecks } from './flagsApi.js';
 import { dueRevisionCount, isLineManager, loadApprovedClaims, routeExtras, settledMap } from './payrollExtras.js';
@@ -454,24 +460,25 @@ async function closeLoan(who: Who, body: any): Promise<Result> {
 // ------------------------------------------------------------------ the run
 
 
-async function calculateRun(who: Who, month: string): Promise<{ run: RunDoc; lines: LineDoc[] }> {
+async function calculateRun(who: Who, month: string, overridePatch?: RunDoc['overrides']): Promise<{ run: RunDoc; lines: LineDoc[] }> {
   const existing = await runOf(who.cid, month);
   if (existing && existing.status !== 'DRAFT') throw new PayrollError(409, `The ${month} payroll is ${existing.status.toLowerCase()}. ${existing.status === 'APPROVED' ? 'Reopen it to recalculate.' : 'It can no longer change.'}`);
   const current = await loadPayrollSettings(who.cid);
   const policy = await applicablePolicy(who.cid, month);
   const strict = await strictPayroll(who.cid);
   const ps = policy?.settings || current.settings;
+  const policyHash = fingerprint(ps);
   const configured = ps.components.length > 0;
   const verification = strict ? await readiness(who.cid) : [];
   const versions = strict ? await salaryVersionsFor(who.cid) : new Map();
   const validationErrors: string[] = [];
   if (strict && !policy) validationErrors.push('No approved payroll policy for the selected month.');
   if (!configured) throw new PayrollError(409, 'Set up payroll components first.');
-  const overrides = existing?.overrides || {};
+  const overrides = overridePatch || existing?.overrides || {};
   const auto = ps.tax.mode === 'AUTO';
   const fy = fyStartYear(month);
-  const [{ rows, notes }, structures, adjSnap, loanList, by, claimList, settled, dueRevs, paidMap, decls] = await Promise.all([
-    loadInputs(who.cid, month, ps, overrides),
+  const [{ rows, notes }, structures, adjSnap, loanList, by, claimList, settled, dueRevs, paidMap, decls, projectSources] = await Promise.all([
+    loadInputs(who.cid, month, ps, overrides, [], strict),
     loadStructures(who.cid),
     db().collection('payrollAdjustments').where('companyId', '==', who.cid).where('month', '==', month).get(),
     loadLoans(who.cid),
@@ -481,10 +488,11 @@ async function calculateRun(who: Who, month: string): Promise<{ run: RunDoc; lin
     dueRevisionCount(who.cid, month),
     auto ? paidLinesInFy(who.cid, fy, month) : Promise.resolve(new Map()),
     auto ? loadDeclarations(who.cid, fy) : Promise.resolve(new Map()),
+    loadPayrollProjectSources(who.cid),
   ]);
   const reserved = await db().collection('payrollRuns').where('companyId','==',who.cid).where('status','==','LOCKED').get();
   if (reserved.docs.some(d=>d.get('month')!==month && d.get('deferredRecoveries')===true)) throw new PayrollError(409, 'Reconcile the existing locked payroll before calculating another period; its claims and loan recoveries are reserved.');
-  const rawAdj = adjSnap.docs.map((d) => d.data() as any);
+  const rawAdj = [...adjSnap.docs].sort((a, b) => a.id.localeCompare(b.id)).map((d) => ({ ...d.data(), id: d.id } as any));
   if(strict && rawAdj.some(a=>a.approvalStatus!=='REJECTED' && (a.approvalStatus!=='APPROVED'||!a.reviewedByUid))) validationErrors.push('Review all proposed earnings and deductions before approving payroll.');
   const adj=rawAdj.filter(a=>a.approvalStatus!=='REJECTED' && (!strict || (a.approvalStatus==='APPROVED'&&a.reviewedByUid)));
   const lines: LineDoc[] = [];
@@ -513,31 +521,41 @@ async function calculateRun(who: Who, month: string): Promise<{ run: RunDoc; lin
       skipped.push({ uid: r.uid, name: r.name, reason: 'Full and final settlement' });
       continue;
     }
+    let salaryHasSegments = false;
     if (strict) {
       const check = verification.find(p=>p.uid===r.uid);
       if (!check?.verified || check.issues.length) validationErrors.push(r.name + ': payroll profile requires review.');
       if (r.lop.corrections !== 0) validationErrors.push(r.name + ': historical leave correction requires Finance review using original salary.');
-      const selected = salaryForPeriod(st, versions.get(r.uid) || [], r, month, ps);
+      validationErrors.push(...(r.attendanceErrors||[]).map(e=>r.name+': '+e));
+      const employeeVersions = versions.get(r.uid) || [];
+      salaryHasSegments = employeeVersions.some((version: { effectiveFrom: string }) =>
+        version.effectiveFrom > `${month}-01` && version.effectiveFrom <= to);
+      const selected = salaryForPeriod(st, employeeVersions, r, month, ps);
       st = selected.structure;
       validationErrors.push(...selected.errors.map(e=>r.name + ': ' + e));
     }
     const loanRecoveries = loanList
       .filter((l) => l.uid === r.uid && l.active && l.balance > 0 && !l.appliedMonths.includes(month))
       .map((l) => ({ id: l.id, label: l.label, amount: r2(Math.min(l.installment, l.balance)) }));
-    const adjustmentsFor: Adjustment[] = adj.filter((a) => a.uid === r.uid).map((a) => ({ kind: a.kind, label: a.label, amount: a.amount }));
+    const employeeAdjustments = adj.filter((a) => a.uid === r.uid);
+    const adjustmentsFor: Adjustment[] = employeeAdjustments.map((a) => ({ kind: a.kind, label: a.label, amount: a.amount }));
     const reimbursements = claimList.filter((c) => c.uid === r.uid).map((c) => ({ id: c.id, label: `${c.category}: ${c.description}`.slice(0, 80), amount: c.approvedAmount }));
     const lineIn = {
       settings: ps, structure: { ...st, gender: (r.gender as any) || st.gender || '' },
       month, paidDays: r.paidDays, payDays: r.payDays, encashDays: r.encashDays, adjustments: adjustmentsFor, loanRecoveries, reimbursements,
     };
     let line = calculateLine(lineIn);
+    let autoTds: number | undefined;
+    let taxReplay: NonNullable<LineDoc['calculationSnapshot']>['taxReplay'];
     if (auto) {
       const pre = calculateLine({ ...lineIn, tds: 0 });
-      const t = monthlyTds({
-        settings: ps, decl: declarationFor(ps, decls.get(r.uid)), month, paid: sumPaid(paidMap.get(r.uid), ps.components), current: pre,
-        fullMonth: fullMonthFacts(ps, { ...st, gender: (r.gender as any) || st.gender || '' }, month, r.payDays),
-      });
-      line = calculateLine({ ...lineIn, tds: t.tds });
+      taxReplay = {
+        decl: declarationFor(ps, decls.get(r.uid)), paid: sumPaid(paidMap.get(r.uid), ps.components),
+        fullMonth: fullMonthFacts(ps, lineIn.structure, month, r.payDays),
+      };
+      const t = monthlyTds({ ...taxReplay, settings: ps, month, current: pre });
+      autoTds = t.tds;
+      line = calculateLine({ ...lineIn, tds: autoTds });
       taxFacts.set(r.uid, { regime: t.regime, annualTax: t.annualTax, taxDeductedSoFar: t.taxDeductedSoFar, monthsLeft: t.monthsLeft, taxableIncome: t.taxableIncome });
     }
     if (strict) {
@@ -549,6 +567,7 @@ async function calculateRun(who: Who, month: string): Promise<{ run: RunDoc; lin
     }
     r.warnings.forEach((w) => line.warnings.push(w));
     if (r.incompleteDays > 0) line.blocking = true;
+    const projectCost = projectCostShares(month, r, projectSources.get(r.uid) || []);
     lines.push({
       companyId: who.cid, month, uid: r.uid,
       employee: {
@@ -558,10 +577,26 @@ async function calculateRun(who: Who, month: string): Promise<{ run: RunDoc; lin
       bank: { account: st.bankAccount || '' },
       inputs: {
         monthDays: r.monthDays, payDays: r.payDays, paidDays: r.paidDays, lopDays: r.lopDays, lop: r.lop, paidLeaveDays: r.paidLeaveDays,
-        holidays: r.holidays, weeklyOffs: r.weeklyOffs, encashDays: r.encashDays, preJoinDays: r.preJoinDays,
+        holidays: r.holidays, weeklyOffs: r.weeklyOffs, encashDays: r.encashDays, preJoinDays: r.preJoinDays, ...(r.postExitDays!==undefined?{postExitDays:r.postExitDays}:{}),
       },
       line, tax: taxFacts.get(r.uid), createdAt: now,
-      calculationSnapshot: { policyHash: policy?.hash || fingerprint(ps), salaryAmounts: st.amounts, annualCtc: st.annualCtc, ...(r.payableByDate?{payableByDate:r.payableByDate}:{}) },
+      calculationSnapshot: {
+        engineVersion: 'monthly-decimal-v1',
+        salaryHasSegments,
+        projectCostShares: projectCost.shares,
+        projectAllocationConflict: projectCost.conflict,
+        policyHash,
+        salaryAmounts: st.amounts,
+        annualCtc: st.annualCtc,
+        structure: {
+          state: lineIn.structure.state, gender: lineIn.structure.gender,
+          pfApplicable: st.pfApplicable, esicApplicable: st.esicApplicable, pfOnActualWage: st.pfOnActualWage,
+        },
+        ...(r.payableByDate ? { payableByDate: r.payableByDate } : {}),
+        manualAdjustments: overrideList(overrides[r.uid]),
+        adjustmentIds: employeeAdjustments.map((adjustment) => adjustment.id),
+        ...(autoTds === undefined ? {} : { autoTds, taxReplay }),
+      },
     });
   }
   if (auto && lines.some((l) => !decls.get(l.uid))) warnings.push('Some people have not submitted a tax declaration: they are taxed under the default regime with no deductions.');
@@ -581,7 +616,7 @@ async function calculateRun(who: Who, month: string): Promise<{ run: RunDoc; lin
   const dropped = !!existing?.approvals && Object.keys(existing.approvals).length > 0 && !keepApprovals;
   const c = await loadControls(who.cid);
   const run: RunDoc = {
-    policyVersionId: policy?.id || '', policyHash: policy?.hash || fingerprint(ps), validationErrors,
+    policyVersionId: policy?.id || '', policyHash, calculationRules: ps, validationErrors,
     companySnapshot: { ...ps.company, pfRegNo: c.entity.pfRegNo, esiRegNo: c.entity.esiRegNo, ptRegNo: c.entity.ptRegNo, lwfRegNo: c.entity.lwfRegNo },
     companyId: who.cid, month, status: 'DRAFT', totals: totalsOf(lines.map((l) => l.line)), warnings, skipped, overrides,
     calculatedAt: now, calculatedBy: by, calculatedByUid: who.ctx.uid, touchedBy: [...new Set([...(existing?.touchedBy || []), who.ctx.uid])],
@@ -593,6 +628,16 @@ async function calculateRun(who: Who, month: string): Promise<{ run: RunDoc; lin
     ].slice(-100),
   };
   ops.push({ ref: db().collection('payrollRuns').doc(runId(who.cid, month)), data: run });
+  if (strict) {
+    const issues = [
+      ...validationErrors.map((summary) => ({ owner: 'HR' as const, summary })),
+      ...skipped.filter((entry) => entry.reason !== 'Full and final settlement')
+        .map((entry) => ({ owner: 'HR' as const, summary: `${entry.name}: ${entry.reason}` })),
+      ...lines.filter((entry) => entry.line.blocking)
+        .map((entry) => ({ owner: 'FINANCE' as const, summary: `${entry.employee.name}: Review blocked payroll calculation` })),
+    ];
+    if (issues.length) ops.push(...await newCalculationExceptions(who.cid, month, who.ctx.uid, issues));
+  }
   // One batch: do not publish a partially calculated payroll. Firestore-compatible limit.
   if (ops.length > 400) throw new PayrollError(409, 'Payroll exceeds the atomic batch capacity; configure a larger-run publication strategy before processing.');
   await commitChunks(ops);
@@ -632,14 +677,39 @@ async function setOverride(who: Who, body: any): Promise<Result> {
   if (run.status !== 'DRAFT') throw new PayrollError(409, 'Reopen the run before changing it.');
   await guardFrozen(who.cid, month);
   const uid = str(body?.uid, 128);
-  const delta = num(body?.lopDelta, -31, 31, 0);
-  const note = str(body?.note, 200);
-  if (delta !== 0 && !note) return fail(400, 'A note is required for a manual change to paid days.');
-  const overrides = { ...run.overrides };
-  if (delta === 0) delete overrides[uid];
-  else overrides[uid] = { lopDelta: r2(delta), note };
-  await db().collection('payrollRuns').doc(runId(who.cid, month)).set(clean({ ...run, overrides }));
-  const { run: next, lines } = await calculateRun(who, month);
+  const priorLines=await loadLines(who.cid,month);
+  if(!priorLines.some(l=>l.uid===uid))return fail(404,'Employee is not in this payroll run.');
+  const strict=await strictPayroll(who.cid);
+  const date=str(body?.date,10), note=str(body?.note,200);
+  const delta=Number(body?.lopDelta);
+  if(body?.lopDelta===undefined||body.lopDelta===null||body.lopDelta===''||!Number.isFinite(delta)||Math.abs(delta)>(strict?1:31))return fail(400,'Enter a valid loss-of-pay adjustment.');
+  if(delta!==0&&!note)return fail(400,'A reason is required for each adjustment.');
+  const overrides={...run.overrides};
+  const prior=overrideList(overrides[uid]);
+  if(strict){
+    if(body?.removeLegacy===true){
+      if(delta!==0||!prior.some(o=>!o.date))return fail(400,'No undated adjustment to remove.');
+      const keep=prior.filter(o=>!!o.date);
+      if(keep.length)overrides[uid]=keep;else delete overrides[uid];
+    } else {
+      if(!isIsoDate(date)||date.slice(0,7)!==month)return fail(400,'Choose an actual date in this payroll period.');
+      let entries;
+      try{entries=updateDatedOverrides(overrides[uid],{date,lopDelta:r2(delta),note,updatedByUid:who.ctx.uid,updatedAt:nowIso()});}
+      catch(e:any){return fail(409,e.message);}
+      if(entries.length)overrides[uid]=entries;else delete overrides[uid];
+    }
+    const policy=await applicablePolicy(who.cid,month);
+    const settings=policy?.settings||(await loadPayrollSettings(who.cid)).settings;
+    const {rows}=await loadInputs(who.cid,month,settings,overrides,[],true);
+    const row=rows.find(r=>r.uid===uid);
+    if(!row)return fail(404,'Employee is not eligible in this period.');
+    const problems=(row.attendanceErrors||[]).filter(e=>/override|adjustment/i.test(e));
+    if(problems.length)return fail(400,problems.join('; '));
+  }else{
+    if(delta===0)delete overrides[uid];
+    else overrides[uid]={lopDelta:r2(delta),note,...(isIsoDate(date)?{date}:{}),updatedByUid:who.ctx.uid,updatedAt:nowIso()};
+  }
+  const {run:next,lines}=await calculateRun(who,month,overrides);
   return ok({ run: next, lines: lines.map(stripBank) });
 }
 
@@ -664,7 +734,7 @@ async function approve(who: Who, body: any): Promise<Result> {
   if (body?.expectedNet === undefined || !Number.isFinite(Number(body.expectedNet))) throw new PayrollError(400, 'Send the net pay total you reviewed.');
   // recalculate so that what is approved is exactly what is stored now
   const { run: fresh, lines } = await calculateRun(who, month);
-  if (fresh.contentHash !== body.expectedHash || Math.abs(fresh.totals.net - Number(body.expectedNet)) > 0.5) {
+  if (fresh.contentHash !== body.expectedHash || fresh.totals.net !== r2(Number(body.expectedNet))) {
     throw new PayrollError(409, `The figures changed since you last looked (net pay is now ${fresh.totals.net}). Review the run again.`);
   }
   if (lines.length === 0) throw new PayrollError(409, 'There is nobody in this run.');
@@ -695,12 +765,20 @@ async function lock(who: Who, body: any): Promise<Result> {
   const lines = await loadLines(who.cid, month);
   await requireControlledApproval(who, run);
   if (!run.contentHash || runHash(month, lines) !== run.contentHash) throw new PayrollError(409, 'Approved payroll no longer matches its fingerprint. Reopen and approve again.');
+  const hasVersionedLines = lines.some((line) => line.calculationSnapshot?.engineVersion);
+  if (hasVersionedLines && (
+    !run.calculationRules ||
+    fingerprint(run.calculationRules) !== run.policyHash ||
+    lines.some((line) => line.calculationSnapshot?.policyHash !== run.policyHash)
+  )) throw new PayrollError(409, 'Approved calculation rules no longer match the payroll lines. Reopen and approve again.');
   const by = await actorName(who);
-  const next: RunDoc = { ...run, status: 'LOCKED', deferredRecoveries: true, lockedAt: nowIso(), lockedBy: by, events: [...run.events, { at: nowIso(), by, action: 'LOCKED', note: 'awaiting payment reconciliation' }] };
+  const calculationVersionId = hasVersionedLines ? archivePayrollVersion(who.cid, month, run.contentHash) : undefined;
+  const next: RunDoc = { ...run, calculationVersionId, status: 'LOCKED', deferredRecoveries: true, lockedAt: nowIso(), lockedBy: by, events: [...run.events, { at: nowIso(), by, action: 'LOCKED', note: 'awaiting payment reconciliation' }] };
   const ref = db().collection('payrollRuns').doc(runId(who.cid, month));
-  await db().runTransaction(async (tx: any) => {
+  await runPayrollTransaction(async (tx: any) => {
     const old = await tx.get(ref);
     if (old.get('status') !== 'APPROVED' || old.get('contentHash') !== run.contentHash) throw new PayrollError(409, 'Payroll changed before lock.');
+    if (calculationVersionId) await archiveOnLock(tx, next, lines);
     tx.set(ref, clean(next));
   });
   return ok({ run: next });
@@ -734,7 +812,7 @@ async function deleteRun(who: Who, body: any): Promise<Result> {
 
 async function me(who: Who): Promise<Result> {
   const [{ configured, settings }, isManager] = await Promise.all([loadPayrollSettings(who.cid), isLineManager(who.cid, who.ctx.uid)]);
-  return ok({ configured, canManage: who.canManage, canView: who.canView, isCompanyAdmin: !!who.ctx.isCompanyAdmin, isManager, taxMode: settings.tax.mode });
+  return ok({ configured, canManage: who.canManage, canView: who.canView, canViewAnalytics: canViewPayrollAnalytics(who), canManageQueries: canManagePayrollQueries(who), isCompanyAdmin: !!who.ctx.isCompanyAdmin, isManager, taxMode: settings.tax.mode });
 }
 
 async function myPayslips(who: Who): Promise<Result> {
@@ -835,6 +913,9 @@ export async function routePayroll(r: PayrollRequestIn): Promise<Result> {
     const dispatch = async (): Promise<Result> => {
     switch (r.action) {
       case 'me': if (GET) return await me(who); break;
+      case 'queries': if (GET) return await listPayrollQueries(who, r.query.scope === 'queue'); break;
+      case 'query-create': if (POST) return await createPayrollQuery(who, body); break;
+      case 'query-reply': if (POST) return await replyToPayrollQuery(who, body); break;
       case 'my-payslips': if (GET) return await myPayslips(who); break;
       case 'payslip': if (GET) return await payslip(who, r.query); break;
       case 'settings': if (GET) return await getSettings(who); break;
@@ -853,6 +934,7 @@ export async function routePayroll(r: PayrollRequestIn): Promise<Result> {
       case 'loans': if (GET) return await loans(who); break;
       case 'save-loan': if (POST) return await saveLoan(who, body); break;
       case 'close-loan': if (POST) return await closeLoan(who, body); break;
+      case 'analytics': if (GET) return await payrollAnalytics(who, r.query.month); break;
       case 'runs': if (GET) return await runs(who); break;
       case 'run': if (GET) return await runDetail(who, r.query); break;
       case 'calculate': if (POST) return await calculate(who, body); break;
@@ -871,6 +953,10 @@ export async function routePayroll(r: PayrollRequestIn): Promise<Result> {
       case 'tax-statement': if (GET) return await taxStatement(who, r.query); break;
       case 'tds-register': if (GET) return await tdsRegister(who, r.query); break;
       default: {
+        const documents = await routePayrollDocuments(r.action, r.method, who, body);
+        if (documents) return documents;
+        const historical = await routeHistoricalPayroll(r.action, r.method, who, body, r.query);
+        if (historical) return historical;
         const gov = await routeGovernance(r.action, r.method, who, body, r.query);
         if (gov) return gov;
         const ctl = await routeControls(r.action, r.method, who, body, r.query, { calculateRun });

@@ -7,8 +7,11 @@
  */
 import { db, nowIso, str } from './leaveCore.js';
 import { AUTHORITIES, dueDateFor, duesFor, ecrFile, esiFile, lwfSummary, quarterMonths, tdsQuarter, tdsQuarterCsv, type Authority, type StatLine } from '../../shared/statutoryFiles.js';
-import { isIsoDate } from '../../shared/leaveEngine.js';
-import { PayrollError, fail, loadLines, loadPayrollSettings, money, needManage, needMonth, needView, ok, runOf, type LineDoc, type Result, type Who } from './payrollKit.js';
+import { r2, sum } from '../../shared/payrollDecimal.js';
+import { runHash } from './payrollControlsApi.js';
+import { canReviewPayroll } from './payrollGovernance.js';
+import { isIsoDate, istToday } from '../../shared/leaveEngine.js';
+import { PayrollError, fail, loadLines, loadPayrollSettings, money, needManage, needMonth, needView, ok, runId, runOf, type LineDoc, type Result, type Who } from './payrollKit.js';
 import { randomUUID } from 'node:crypto';
 
 const toStat = (l: LineDoc): StatLine => ({ employee: l.employee, line: l.line });
@@ -24,26 +27,71 @@ export async function loadChallans(cid: string): Promise<any[]> {
   return snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })).sort((a, b) => String(b.month).localeCompare(String(a.month)) || String(a.authority).localeCompare(String(b.authority)));
 }
 
+const remittanceRef = (cid: string, month: string, authority: Authority) =>
+  db().collection('payrollRemittanceReviews').doc(`${runId(cid, month)}__${authority}`);
+
+function challanTotal(challans: { amount: number }[]): number {
+  return r2(sum(challans.map((challan) => Number(challan.amount) || 0)));
+}
+
+async function confirmRemittance(who: Who, body: any): Promise<Result> {
+  needView(who);
+  if (!(await canReviewPayroll(who))) return fail(403, 'Finance or signatory review is required.');
+  const month = needMonth(body?.month);
+  const authority = str(body?.authority, 5).toUpperCase() as Authority;
+  if (!AUTHORITIES.includes(authority)) return fail(400, 'Choose a valid statutory authority.');
+  const reference = str(body?.reference, 120);
+  const evidence = str(body?.evidence, 500);
+  if (!reference || !evidence) return fail(400, 'Enter the statutory receipt and evidence references.');
+  const run = await runOf(who.cid, month);
+  if (!run || !['LOCKED', 'PAID'].includes(run.status) || run.closedAt || !run.contentHash) return fail(409, 'Review remittance against an open locked payroll period.');
+  const lines = await loadLines(who.cid, month);
+  if (runHash(month, lines) !== run.contentHash) return fail(409, 'The locked payroll fingerprint has changed.');
+  const amount = duesFor(lines.map(toStat), month).find((row) => row.authority === authority)?.amount || 0;
+  if (amount <= 0) return fail(409, 'This run has no liability for that authority.');
+  const challans = (await loadChallans(who.cid)).filter((record) => record.month === month && record.authority === authority);
+  if (challanTotal(challans) !== amount) return fail(409, 'Recorded deposits must match the payroll liability.');
+  if (challans.some((record) => !isIsoDate(record.paidOn) || record.paidOn > istToday() || !(record.challanNo || record.reference))) {
+    return fail(409, 'Each deposit needs a valid payment date and receipt reference.');
+  }
+  if (challans.some((record) => record.updatedBy === who.ctx.uid)) return fail(403, 'A separate reviewer must confirm the recorded deposits.');
+  const target = remittanceRef(who.cid, month, authority);
+  const existing = await target.get();
+  if (existing.exists) return fail(409, 'Remittance has already been confirmed.');
+  const record = {
+    companyId: who.cid, month, authority, amount, reference, evidence, runHash: run.contentHash,
+    challanIds: challans.map((challan) => challan.id), reviewedByUid: who.ctx.uid, reviewedAt: nowIso(),
+  };
+  await target.set(record);
+  return ok({ record });
+}
+
+async function remittanceConfirmed(cid: string, month: string, authority: Authority): Promise<boolean> {
+  return (await remittanceRef(cid, month, authority).get()).exists;
+}
+
 /** What is due for a month, what has been deposited against it, and what is still open. */
 async function dues(who: Who, q: any): Promise<Result> {
   needView(who);
   const month = needMonth(q.month);
   const lines = await finishedLines(who, month);
   const challans = (await loadChallans(who.cid)).filter((c) => c.month === month);
-  const today = new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
+  const today = istToday();
   const rows = duesFor(lines.map(toStat), month).filter((d) => d.amount > 0).map((d) => {
-    const deposited = Math.round(challans.filter((c) => c.authority === d.authority).reduce((n, c) => n + (Number(c.amount) || 0), 0) * 100) / 100;
-    const open = Math.round((d.amount - deposited) * 100) / 100;
+    const deposited = challanTotal(challans.filter((c) => c.authority === d.authority));
+    const open = r2(sum([d.amount, -deposited]));
     return { ...d, deposited, open, overdue: open > 0 && !!d.dueDate && d.dueDate < today };
   });
-  return ok({ month, rows, challans });
+  const reviewDocs = await db().collection('payrollRemittanceReviews').where('companyId', '==', who.cid).where('month', '==', month).get();
+  return ok({ month, rows, challans, reviews: reviewDocs.docs.map((doc) => doc.data()), canReview: await canReviewPayroll(who) });
 }
 
 async function file(who: Who, q: any): Promise<Result> {
   needView(who);
   const month = needMonth(q.month);
   const lines = (await finishedLines(who, month)).map(toStat);
-  const { settings: s } = await loadPayrollSettings(who.cid);
+  const run = await runOf(who.cid, month);
+  const s = run?.calculationRules || (await loadPayrollSettings(who.cid)).settings;
   const kind = str(q.kind, 10);
   if (kind === 'ecr') {
     const r = ecrFile(lines, { wageCeiling: s.pf.wageCeiling });
@@ -85,7 +133,15 @@ async function saveChallan(who: Who, body: any): Promise<Result> {
   if (paidOn && !isIsoDate(paidOn)) return fail(400, 'Deposit date must be a valid date.');
   const id = str(body.id, 60) || randomUUID();
   const prev = await db().collection('payrollChallans').doc(id).get();
-  if (prev.exists && (prev.data() as any).companyId !== who.cid) return fail(404, 'Challan not found.');
+  if (prev.exists && prev.get('companyId') !== who.cid) return fail(404, 'Challan not found.');
+  const periods = new Set([month, ...(prev.exists ? [String(prev.get('month'))] : [])]);
+  for (const period of periods) {
+    if ((await runOf(who.cid, period))?.closedAt) return fail(409, 'The payroll period has been closed.');
+  }
+  if (await remittanceConfirmed(who.cid, month, authority) ||
+    (prev.exists && await remittanceConfirmed(who.cid, String(prev.get('month')), prev.get('authority') as Authority))) {
+    return fail(409, 'The statutory remittance has been confirmed.');
+  }
   const doc = {
     companyId: who.cid, authority, month, amount, paidOn, challanNo: str(body.challanNo, 40), bsrCode: str(body.bsrCode, 12), reference: str(body.reference, 80),
     dueDate: dueDateFor(authority, month), updatedBy: who.ctx.uid, updatedAt: nowIso(), ...(prev.exists ? {} : { createdAt: nowIso() }),
@@ -100,6 +156,8 @@ async function deleteChallan(who: Who, body: any): Promise<Result> {
   const ref = db().collection('payrollChallans').doc(id);
   const snap = await ref.get();
   if (!snap.exists || (snap.data() as any).companyId !== who.cid) return fail(404, 'Challan not found.');
+  if ((await runOf(who.cid, String(snap.get('month'))))?.closedAt) return fail(409, 'The payroll period has been closed.');
+  if (await remittanceConfirmed(who.cid, String(snap.get('month')), snap.get('authority') as Authority)) return fail(409, 'The statutory remittance has been confirmed.');
   await ref.delete();
   return ok({ deleted: true });
 }
@@ -108,6 +166,7 @@ async function deleteChallan(who: Who, body: any): Promise<Result> {
 export async function routeStatutory(action: string, method: string, who: Who, body: any, query: any): Promise<Result | undefined> {
   const GET = method === 'GET', POST = method === 'POST';
   switch (action) {
+    case 'statutory-confirm-remittance': if (POST) return confirmRemittance(who, body); break;
     case 'statutory-dues': if (GET) return dues(who, query); break;
     case 'statutory-file': if (GET) return file(who, query); break;
     case 'statutory-tds': if (GET) return tds(who, query); break;

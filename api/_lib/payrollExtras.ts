@@ -28,14 +28,15 @@ import {
 } from './leaveCore.js';
 import {
   PayrollError, actorName, clean, commitChunks, fail, grossOf, lineId, loadInputs, loadLines, loadLoans, loadPayrollSettings, loadStructures,
-  money, needManage, needMonth, needOpenMonth, needView, ok, runOf, structureId, type Result, type Who,
+  money, needManage, needMonth, needOpenMonth, needView, ok, runOf, runPayrollTransaction, structureId, type Result, type Who,
 } from './payrollKit.js';
 import { createHash } from 'node:crypto';
 import { claimFlags, suggestCategory, type Flag, type ScanInfo } from '../../shared/claimScan.js';
 import { scanBill } from './claimQuickApi.js';
 import { declarationFor, loadDeclaration, monthlyTds, paidLinesInFy, sumPaid } from './payrollTax.js';
 import { recordVersion, guardFrozen } from './payrollControlsApi.js';
-import { strictPayroll, canReviewPayroll } from './payrollGovernance.js';
+import { prepareRecoveryWrites } from './payrollRecoveries.js';
+import { strictPayroll, canReviewPayroll, fingerprint } from './payrollGovernance.js';
 
 const isDate = (v: unknown): v is string => typeof v === 'string' && isIsoDate(v);
 
@@ -572,6 +573,9 @@ export interface SettlementDoc {
   createdAt: string;
   paidOn?: string;
   paidRef?: string;
+  approvedByUid?: string;
+  approvedHash?: string;
+  paymentEvidence?: { amount: number; reference: string; evidence: string; reconciledByUid: string; reconciledAt: string };
 }
 
 const settlementId = (cid: string, uid: string) => `${cid}__${uid}`;
@@ -620,7 +624,8 @@ async function computeSettlement(cid: string, person: Person, structure: SalaryS
   if (!joinDate) warnings.push('No joining date is recorded, so gratuity cannot be worked out. Set it in Leave & attendance.');
   if (lwd > addDays(istToday(), 120)) throw new PayrollError(400, 'The last working day is too far in the future.');
 
-  const { rows } = await loadInputs(cid, lwdMonth, settings, {}, [uid]);
+  const controlled=await strictPayroll(cid);
+  const { rows } = await loadInputs(cid, lwdMonth, settings, {}, [uid], controlled, {[uid]:lwd});
   const row = rows.find((r) => r.uid === uid);
   if (!row) throw new PayrollError(404, 'Could not find this person in the payroll inputs.');
 
@@ -635,7 +640,8 @@ async function computeSettlement(cid: string, person: Person, structure: SalaryS
   const d = parseInt(lwd.slice(8, 10), 10);
   const postExit = row.payDays === 30 ? Math.max(0, 30 - Math.min(30, d)) : Math.max(0, row.monthDays - d);
   const lop = r2(row.lopDays + postExit);
-  const paidDays = alreadyPaid ? 0 : paidDaysFor(row.payDays, lop, row.preJoinDays);
+  if(controlled&&!alreadyPaid&&(row.attendanceErrors?.length||row.incompleteDays))throw new PayrollError(409,'Resolve final-period attendance: '+(row.attendanceErrors||[]).join('; '));
+  const paidDays = alreadyPaid ? 0 : controlled ? row.paidDays : paidDaysFor(row.payDays, lop, row.preJoinDays);
   const encash = input.encashDays ?? (alreadyPaid ? 0 : row.encashDays);
   const encashLedgerExtra = Math.max(0, r2(encash - (alreadyPaid ? 0 : row.encashDays)));
 
@@ -754,8 +760,12 @@ async function settlementOf(who: Who, q: any): Promise<Result> {
       };
     }
   }
+  const canReconcile = who.canView && (await strictPayroll(who.cid)
+    ? doc?.approvedByUid !== who.ctx.uid && await canReviewPayroll(who)
+    : who.canManage);
+  const statement = doc && !who.canView ? { ...doc, paymentEvidence: undefined, approvedByUid: undefined, approvedHash: undefined } : doc;
   return ok({
-    settlement: doc, company: settings.company,
+    settlement: statement, canReconcile, company: settings.company,
     exitHint, defaults: { name: person.name, joinDate: profile?.joinDate || '', noticeDays: settings.defaultNoticeDays, leaveBalances: balances, hasStructure: (await loadStructures(who.cid)).has(uid) },
   });
 }
@@ -805,11 +815,11 @@ async function approveSettlement(who: Who, body: any): Promise<Result> {
   const structure = (await loadStructures(who.cid)).get(uid);
   if (!person || !structure) throw new PayrollError(409, 'The salary or employee record is missing.');
   const calc = await computeSettlement(who.cid, person, structure, doc.input, settings);
-  if (Math.abs(calc.totals.net - Number(body.expectedNet)) > 0.5) {
+  if (calc.totals.net !== r2(Number(body.expectedNet)) || fingerprint(calc) !== fingerprint(doc.calc)) {
     await db().collection('payrollSettlements').doc(settlementId(who.cid, uid)).set(clean({ ...doc, calc }));
     throw new PayrollError(409, `The figures changed since you last looked (net is now ${calc.totals.net}). Review the settlement again.`);
   }
-  const next = await changeStatus(who, uid, ['DRAFT'], { status: 'APPROVED', calc }, 'APPROVED');
+  const next = await changeStatus(who, uid, ['DRAFT'], { status: 'APPROVED', calc, approvedByUid: who.ctx.uid, approvedHash: fingerprint(calc) }, 'APPROVED');
   return ok({ settlement: next });
 }
 
@@ -829,45 +839,73 @@ async function deleteSettlement(who: Who, body: any): Promise<Result> {
 }
 
 async function paySettlement(who: Who, body: any): Promise<Result> {
-  needManage(who);
+  const strict = await strictPayroll(who.cid);
+  if (strict) {
+    needView(who);
+    if (!(await canReviewPayroll(who))) return fail(403, 'Finance or signatory reconciliation is required.');
+  } else {
+    needManage(who);
+  }
   const uid = str(body?.uid, 128);
   const doc = await loadSettlement(who.cid, uid);
-  if (!doc || doc.status !== 'APPROVED') throw new PayrollError(409, 'Approve the settlement before marking it paid.');
+  if (!doc || doc.status !== 'APPROVED') return fail(409, 'Approve the settlement before reconciling payment.');
+  if (strict && (!doc.approvedByUid || !doc.approvedHash)) return fail(409, 'Reopen and approve this settlement to capture its calculation fingerprint.');
+  if (strict && doc.approvedByUid === who.ctx.uid) return fail(403, 'An independent reviewer must reconcile settlement payment.');
+  if (doc.approvedHash && doc.approvedHash !== fingerprint(doc.calc)) return fail(409, 'The settlement no longer matches its approval.');
+  const paidOn = body?.paidOn;
+  if (typeof paidOn !== 'string' || !isDate(paidOn) || paidOn > istToday()) return fail(400, 'Enter an actual payment or reconciliation date.');
+  if (body?.amount === undefined || body.amount === '' || body.amount === null) return fail(400, 'Enter the reconciled amount.');
+  const amount = money(body.amount, 'Reconciled amount');
+  if (amount !== doc.calc.totals.net) return fail(409, 'Reconciled amount differs from approved settlement.');
+  const reference = str(body?.ref, 80);
+  const evidence = str(body?.evidence, 500);
+  if (!evidence || (amount > 0 && !reference)) return fail(400, 'Provide reconciliation evidence and the bank reference for any payment.');
+
+  if (reference) {
+    const matches = await db().collection('payrollSettlements').where('companyId', '==', who.cid).where('paidRef', '==', reference).get();
+    if (!matches.empty) return fail(409, 'The payment reference is already used by a settlement.');
+  }
+  // A prepared monthly payment can already include the employee or reserve their claims and loans.
+  const lockedRuns = await db().collection('payrollRuns').where('companyId', '==', who.cid).where('status', '==', 'LOCKED').get();
+  for (const run of lockedRuns.docs) {
+    const line = await db().collection('payrollRunLines').doc(lineId(who.cid, String(run.get('month')), uid)).get();
+    if (line.exists) return fail(409, 'Reconcile the locked monthly payroll for this employee first.');
+  }
+
   const by = await actorName(who);
-  const ops: { ref: any; data: any }[] = [];
-  // loans are recovered in full
-  const loanList = await loadLoans(who.cid);
-  for (const rec of doc.calc.line.loans) {
-    const l = loanList.find((x) => x.id === rec.id);
-    if (!l) continue;
-    const { id, ...rest } = l;
-    const balance = r2(Math.max(0, l.balance - rec.amount));
-    ops.push({ ref: db().collection('payrollLoans').doc(id), data: { ...rest, balance, active: balance > 0 && l.active, appliedMonths: [...l.appliedMonths, 'FNF'] } });
-  }
-  // approved claims in this settlement are now paid
-  for (const r of doc.calc.line.reimbursements || []) {
-    const cs = await db().collection('payrollClaims').doc(r.id).get();
-    if (cs.exists) ops.push({ ref: cs.ref, data: { ...(cs.data() as any), status: 'PAID', paidMonth: 'FNF' } });
-  }
-  // leave paid out in cash comes off the leave balance
+  const now = nowIso();
   const extra = doc.calc.inputs.encashLedgerExtra;
+  let encashment: { ref: any; data: any } | undefined;
   if (extra > 0 && doc.input.encashTypeId) {
-    const { settings: ls, configured } = await loadSettings(who.cid);
-    const type = configured ? findType(ls, doc.input.encashTypeId) : undefined;
-    if (type) {
-      ops.push({
-        ref: ledgerRef(db().collection('leaveLedger').doc().id),
-        data: entryData({
-          companyId: who.cid, uid, typeId: type.id, cycle: cycleOf(doc.input.lastWorkingDay, typeStartMonth(type, ls)).key, delta: -extra, kind: 'ENCASH',
-          date: doc.input.lastWorkingDay, note: 'Full and final settlement', by,
-        }),
-      });
-    }
+    const { settings, configured } = await loadSettings(who.cid);
+    const type = configured ? findType(settings, doc.input.encashTypeId) : undefined;
+    if (!type) return fail(409, 'The approved leave encashment type is no longer available.');
+    encashment = {
+      ref: ledgerRef(db().collection('leaveLedger').doc().id),
+      data: entryData({
+        companyId: who.cid, uid, typeId: type.id, cycle: cycleOf(doc.input.lastWorkingDay, typeStartMonth(type, settings)).key,
+        delta: -extra, kind: 'ENCASH', date: doc.input.lastWorkingDay, note: 'Full and final settlement', by,
+      }),
+    };
   }
-  await commitChunks(ops);
-  const paidOn = isDate(body?.paidOn) ? body.paidOn : istToday();
-  const next = await changeStatus(who, uid, ['APPROVED'], { status: 'PAID', paidOn, paidRef: str(body?.ref, 80) }, 'PAID', `on ${paidOn}`);
-  return ok({ settlement: next });
+
+  const ref = db().collection('payrollSettlements').doc(settlementId(who.cid, uid));
+  return runPayrollTransaction(async (tx: any) => {
+    const current = (await tx.get(ref)).data() as SettlementDoc | undefined;
+    if (!current || current.companyId !== who.cid || current.status !== 'APPROVED' || fingerprint(current) !== fingerprint(doc)) {
+      return fail(409, 'The approved settlement changed. Refresh and reconcile again.');
+    }
+    const writes = await prepareRecoveryWrites(tx, who.cid, 'FNF', [{ uid, line: doc.calc.line }], [], now);
+    if (encashment) writes.push(encashment);
+    const next: SettlementDoc = {
+      ...current, status: 'PAID', paidOn, paidRef: reference,
+      paymentEvidence: { amount, reference, evidence, reconciledByUid: who.ctx.uid, reconciledAt: now },
+      events: [...current.events, { at: now, by, action: 'PAID', note: `Reconciled on ${paidOn}` }].slice(-50),
+    };
+    for (const write of writes) tx.set(write.ref, clean(write.data));
+    tx.set(ref, clean(next));
+    return ok({ settlement: next });
+  });
 }
 
 // ================================================================== router

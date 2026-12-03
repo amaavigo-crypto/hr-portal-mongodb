@@ -15,11 +15,12 @@ const Stat: React.FC<{ label: string; value: string; strong?: boolean }> = ({ la
 );
 
 /** Phases 2 to 4: calculate the month, review, approve, lock (releases payslips) and mark paid. */
-export const RunTab: React.FC<{ canManage: boolean }> = ({ canManage }) => {
-  const [month, setMonth] = useState(previousMonth());
+export const RunTab: React.FC<{ canManage: boolean; fixedMonth?: string }> = ({ canManage, fixedMonth }) => {
+  const [selectedMonth, setMonth] = useState(previousMonth());
+  const month = fixedMonth ?? selectedMonth;
   const [data, setData] = useState<{ run: any; lines: any[] } | null>(null);
   const [slipUid, setSlipUid] = useState<string | null>(null);
-  const [ov, setOv] = useState<{ uid: string; delta: string; note: string } | null>(null);
+  const [ov, setOv] = useState<{ uid: string; delta: string; note: string; date: string } | null>(null);
   const [chainOn, setChainOn] = useState(false);
   const { busy, note, setNote, run: runner } = useRunner();
 
@@ -70,10 +71,12 @@ export const RunTab: React.FC<{ canManage: boolean }> = ({ canManage }) => {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
+        {!fixedMonth && <>
         <button className={btnGhost} onClick={() => setMonth(shiftMonth(month, -1))}>‹</button>
         <input type="month" className={`${input} max-w-[11rem]`} value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} />
         <button className={btnGhost} onClick={() => setMonth(shiftMonth(month, 1))}>›</button>
         <span className="text-sm font-bold text-slate-800 ml-1">{monthLabel(month)}</span>
+        </>}
       </div>
       {note && <Notice tone={note.tone === 'ok' ? 'ok' : 'error'}>{note.text}</Notice>}
 
@@ -156,18 +159,29 @@ export const RunTab: React.FC<{ canManage: boolean }> = ({ canManage }) => {
                       </td>
                       <td className="p-1.5 text-right whitespace-nowrap">
                         <button className={btnGhost} onClick={() => setSlipUid(slipUid === l.uid ? null : l.uid)}>Payslip</button>
-                        {canManage && draft && <button className={`${btnGhost} ml-1`} onClick={() => setOv(ov?.uid === l.uid ? null : { uid: l.uid, delta: String(l.inputs.lop.manual || ''), note: '' })}>Adjust days</button>}
+                        {canManage && draft && <button className={`${btnGhost} ml-1`} onClick={() => setOv(ov?.uid === l.uid ? null : { uid: l.uid, delta: '', note: '', date: '' })}>Adjust days</button>}
                       </td>
                     </tr>
                     {ov?.uid === l.uid && (
                       <tr className="bg-slate-50"><td colSpan={7} className="p-2">
+                        <div className="mb-3 space-y-2">
+                          {(Array.isArray(rundoc?.overrides?.[l.uid]) ? rundoc.overrides[l.uid] : rundoc?.overrides?.[l.uid] ? [rundoc.overrides[l.uid]] : []).map((entry:any)=>(
+                            <div key={entry.date||'legacy'} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2">
+                              <div><strong>{entry.date||'Undated adjustment'}</strong> · {entry.lopDelta>0?'+':''}{entry.lopDelta} day(s)<div className="text-slate-500">{entry.note}</div></div>
+                              <div className="flex gap-2">
+                                <button className={btnGhost} onClick={()=>setOv({uid:l.uid,date:entry.date||'',delta:String(entry.lopDelta),note:entry.note||''})}>Edit</button>
+                                <button className={btnGhost} disabled={busy} onClick={()=>runner(async()=>{const r=await payrollService.setOverride({month,uid:l.uid,date:entry.date||'',lopDelta:0,removeLegacy:!entry.date,note:'Adjustment removed'});setData({run:r.run,lines:r.lines});setOv({uid:l.uid,date:'',delta:'',note:''});},'Adjustment removed.')}>Remove</button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
                         <div className="flex flex-wrap items-end gap-2">
                           <Field label="Extra loss-of-pay days (negative to give back)"><input type="number" step="0.5" className={`${input} w-40`} value={ov.delta} onChange={(e) => setOv({ ...ov, delta: e.target.value })} /></Field>
-                          <Field label="Reason (required)"><input className={`${input} w-72`} value={ov.note} onChange={(e) => setOv({ ...ov, note: e.target.value })} /></Field>
+                          <Field label="Affected date (controlled payroll)"><input type="date" className={input} value={ov.date} onChange={e=>setOv({...ov,date:e.target.value})}/></Field><Field label="Reason (required)"><input className={`${input} w-72`} value={ov.note} onChange={(e) => setOv({ ...ov, note: e.target.value })} /></Field>
                           <button className={btnPrimary} disabled={busy} onClick={() => runner(async () => {
-                            const r = await payrollService.setOverride({ month, uid: l.uid, lopDelta: Number(ov.delta) || 0, note: ov.note });
-                            setData({ run: r.run, lines: r.lines }); setOv(null);
-                          }, 'Paid days updated.')}>Apply</button>
+                            const r = await payrollService.setOverride({ month, uid: l.uid, lopDelta: Number(ov.delta) || 0, note: ov.note, date:ov.date });
+                            setData({ run: r.run, lines: r.lines }); setOv({uid:l.uid,delta:"",note:"",date:""});
+                          }, 'Paid days updated.')}>Save adjustment</button>
                           <button className={btnGhost} onClick={() => setOv(null)}>Cancel</button>
                         </div>
                       </td></tr>
