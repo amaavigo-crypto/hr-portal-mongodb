@@ -254,6 +254,16 @@ assert.equal(reviewedEvent.status, 'REVIEWED');
 assert.ok(reviewedEvent.reviewedAt);
 assert.equal(reviewedEvent.reviewEvidence, undefined);
 
+// A refused automated action keeps its reason and a reviewer can clear it.
+const refusedId = 'b'.repeat(64);
+fdb.seed('payrollWorkflowReceipts', refusedId, {
+  companyId: CID, month: M1, workflow: 'PAY-WF-015', eventId: refusedId, requestHash: refusedId, status: 'REJECTED', actorUid: 'u_rel', createdAt: new Date().toISOString(),
+  result: { status: 409, json: { success: false, error: 'Save the accounting mappings first.' } },
+});
+const refused = (await ok(PV, 'GET', 'automation', {}, { month: M1 })).receipts.find((entry: any) => entry.id === refusedId);
+assert.equal(refused.reason, 'Save the accounting mappings first.');
+await ok(FIN, 'POST', 'automation-review', { id: refusedId, month: M1, evidence: 'Mappings saved' });
+
 // Closure verifies the controlled policy and captured evidence beyond bank payment.
 assert.equal((await call(PM, 'POST', 'close-period', { month: M1 })).status, 403);
 assert.equal((await call(SIG, 'POST', 'close-period', { month: M1 })).status, 409);
@@ -282,6 +292,11 @@ assert.equal((await call(SIG, 'POST', 'close-period', { month: M1 })).status, 40
 await ok(FIN, 'POST', 'governance-exception', resolveException);
 const register = (await ok(PV, 'GET', 'governance', {}, { month: M1 })).exceptionRegister;
 assert.ok(register.every((entry: any) => entry.status === 'RESOLVED' && entry.events.length === 2));
+const journalDoc = fdb.collection('payrollAccountingJournals').doc(`${CID}__${M1}`);
+const keptJournal = (await journalDoc.get()).data()!;
+await journalDoc.delete();
+assert.match((await call(SIG, 'POST', 'close-period', { month: M1 })).json.error, /accounting journal/i);
+await journalDoc.set(keptJournal);
 const period = await ok(SIG, 'POST', 'close-period', { month: M1 });
 assert.ok(period.closedAt);
 assert.equal((await ok(SIG, 'POST', 'close-period', { month: M1 })).closedAt, period.closedAt, 'closure is idempotent');
@@ -317,5 +332,14 @@ await ok(FIN, 'POST', 'review-loan', { id: recovery.id, decision: 'PAUSE', evide
 assert.equal((await ok(PV, 'GET', 'loans')).items.find((loan: any) => loan.id === recovery.id).approvalStatus, 'PAUSED');
 await ok(FIN, 'POST', 'review-loan', { id: recovery.id, decision: 'RESUME', evidence: 'Recovery resumed by Finance' });
 assert.equal((await ok(PV, 'GET', 'loans')).items.find((loan: any) => loan.id === recovery.id).active, true);
+
+// An HR approver verifies profiles; Finance only when no HR approver is independent.
+const listed = async (headers: any, uid: string) => (await ok(headers, 'GET', 'governance', {}, { month: M1 })).profiles.find((p: any) => p.uid === uid);
+assert.equal((await listed(H2, 'u_emp')).canVerify, true);
+assert.equal((await listed(FIN, 'u_emp')).canVerify, false);
+assert.equal((await listed(FIN, 'u_h2')).canVerify, true, 'the only HR approver cannot verify themselves');
+const target = await listed(H2, 'u_emp');
+const verify = { uid: 'u_emp', expectedHash: target.hash, evidence: 'Checked documents' };
+assert.match((await call(FIN, 'POST', 'profile-verify', verify)).json.error, /HR approver/);
 
 console.log('payroll controls api tests passed');

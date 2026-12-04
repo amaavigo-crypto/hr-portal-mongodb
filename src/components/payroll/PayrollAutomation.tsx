@@ -3,7 +3,7 @@ import { payrollService, previousMonth } from '../../services/payrollService';
 import { btnGhost, Card, Field, input, Notice, useRunner } from '../leave/ui';
 
 type Workflow = { id: string; name: string; method: 'GET' | 'POST' };
-interface Receipt { id: string; workflow: string; eventId: string; status: string; createdAt: string; reviewedAt: string; outcome: Record<string, string | number | boolean | null> | null }
+interface Receipt { id: string; workflow: string; eventId: string; status: string; createdAt: string; reviewedAt: string; reason?: string; outcome: Record<string, string | number | boolean | null> | null }
 
 export function PayrollAutomation() {
   const [month, setMonth] = useState(previousMonth());
@@ -50,7 +50,8 @@ export function PayrollAutomation() {
           <strong>{data.workflows.find((workflow) => workflow.id === receipt.workflow)?.name || receipt.workflow}</strong>
           <span className="ml-2 text-slate-600">{receipt.status.toLowerCase().replaceAll('_', ' ')} · {new Date(receipt.createdAt).toLocaleString()}</span>
           {receipt.status === 'REVIEW_REQUIRED' && <p className="mt-1 text-xs text-amber-800">Check the payroll audit and the original action before retrying this event.</p>}
-          {data.canReview && receipt.status === 'REVIEW_REQUIRED' && <form className="mt-2 flex flex-wrap items-end gap-2" onSubmit={(event) => {
+          {receipt.reason && <p className="mt-1 text-xs text-rose-700">Reason: {receipt.reason}</p>}
+          {data.canReview && ['REVIEW_REQUIRED', 'REJECTED'].includes(receipt.status) && <form className="mt-2 flex flex-wrap items-end gap-2" onSubmit={(event) => {
             event.preventDefault();
             const evidence = String(new FormData(event.currentTarget).get('evidence') || '');
             void run(async () => {
@@ -58,8 +59,8 @@ export function PayrollAutomation() {
               await load();
             }, 'Workflow review recorded.');
           }}>
-            <Field label="Reconciliation evidence"><input className={input} name="evidence" maxLength={500} required /></Field>
-            <button className={btnGhost} disabled={busy}>Record review</button>
+            <Field label={receipt.status === 'REJECTED' ? 'What was done about it' : 'Reconciliation evidence'}><input className={input} name="evidence" maxLength={500} required /></Field>
+            <button className={btnGhost} disabled={busy}>{receipt.status === 'REJECTED' ? 'Clear' : 'Record review'}</button>
           </form>}
           {receipt.outcome && <dl className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600">
             {Object.entries(receipt.outcome).filter(([, value]) => value !== null).map(([key, value]) => <div key={key} className="flex gap-1">

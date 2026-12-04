@@ -441,6 +441,14 @@ async function adjustments(who: Who, q: any): Promise<Result> {
   return ok({ month, items: items.sort((a, b) => String(a.name).localeCompare(String(b.name))), canReview: await canReviewPayroll(who) });
 }
 
+/** Once a settlement is approved its figures are fixed, so one-off items it covers can no longer change. */
+async function needUnsettled(cid: string, uid: string, month: string) {
+  const s = (await db().collection('payrollSettlements').doc(`${cid}__${uid}`).get()).data() as any;
+  if (s && ['APPROVED', 'PAID'].includes(s.status) && String(s.input?.lastWorkingDay || '').slice(0, 7) <= month) {
+    throw new PayrollError(409, 'This person has an approved full and final settlement. Reopen it before changing their earnings or deductions.');
+  }
+}
+
 async function saveAdjustment(who: Who, body: any): Promise<Result> {
   needManage(who);
   const month = needMonth(body?.month);
@@ -452,6 +460,7 @@ async function saveAdjustment(who: Who, body: any): Promise<Result> {
   if (amount <= 0) return fail(400, 'Enter an amount above zero.');
   await needOpenMonth(who.cid, month);
   await guardFrozen(who.cid, month);
+  await needUnsettled(who.cid, person.uid, month);
   const strict=await strictPayroll(who.cid);
   const evidence=str(body?.note,300);
   if(strict && !evidence) return fail(400,'Enter an authorization reference for this earning or deduction.');
@@ -474,6 +483,7 @@ async function decideAdjustment(who:Who,body:any):Promise<Result>{
   const month=needMonth(snap.get('month')),note=str(body?.note,300);
   if(!note||!['APPROVE','REJECT'].includes(body?.decision))return fail(400,'Decision and evidence required.');
   await needOpenMonth(who.cid,month);await guardFrozen(who.cid,month);
+  await needUnsettled(who.cid,String(snap.get('uid')),month);
   await ref.update({approvalStatus:body.decision==='APPROVE'?'APPROVED':'REJECTED',reviewedByUid:who.ctx.uid,reviewNote:note,reviewedAt:nowIso()});
   await noteChange(who,month,'An adjustment was reviewed');
   return ok({ month, status: body.decision === 'APPROVE' ? 'APPROVED' : 'REJECTED' });
@@ -486,6 +496,7 @@ async function deleteAdjustment(who: Who, body: any): Promise<Result> {
   if (!snap.exists || snap.get('companyId') !== who.cid) return fail(404, 'Adjustment not found.');
   await needOpenMonth(who.cid, String(snap.get('month')));
   await guardFrozen(who.cid, String(snap.get('month')));
+  await needUnsettled(who.cid, String(snap.get('uid')), String(snap.get('month')));
   await ref.delete();
   await noteChange(who, String(snap.get('month')), 'An adjustment was removed');
   return ok({});
@@ -728,6 +739,14 @@ async function calculateRun(who: Who, month: string, overridePatch?: RunDoc['ove
   const includedMovements = new Set(lines.flatMap((entry) => (entry.line.historicalMovements || []).map((movement) => movement.id)));
   if (queuedMovements.some((entry) => !includedMovements.has(entry.movement.id))) {
     throw new PayrollError(409, 'A scheduled historical correction has no eligible employee in this run.');
+  }
+  if (auto) {
+    // Tax is worked out on the whole year, but only months run here are known. Name anyone whose earlier pay is missing.
+    const firstHere = [month, ...[...paidMap.values()].flat().map((x) => x.month)].sort()[0];
+    if (firstHere > `${fy}-04`) {
+      const missing = lines.filter((l) => (!l.employee.joinDate || l.employee.joinDate.slice(0, 7) < firstHere) && !(declarationFor(ps, decls.get(l.uid)).prevIncome > 0));
+      if (missing.length) warnings.push(`Income tax may be under-deducted: payroll here starts at ${firstHere}, and no salary or tax already deducted since April is recorded for ${missing.map((l) => l.employee.name).join(', ')}. Enter both in each tax declaration (Salary earned elsewhere this year, Tax already deducted), then calculate again.`);
+    }
   }
   if (auto && lines.some((l) => !decls.get(l.uid))) warnings.push('Some people have not submitted a tax declaration: they are taxed under the default regime with no deductions.');
   if (skipped.length) warnings.push(`${skipped.length} active employee(s) have no salary structure and are not in this run.`);

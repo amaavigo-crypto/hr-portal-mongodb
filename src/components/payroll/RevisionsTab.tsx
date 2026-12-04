@@ -85,7 +85,7 @@ export const RevisionsTab: React.FC<{ canManage: boolean }> = ({ canManage }) =>
                 <button className={btnPrimary} disabled={busy} onClick={() => run(async () => {
                   await payrollService.saveRevision({ uid, effectiveFrom: effective.length===7 ? `${effective}-01` : effective, amounts, annualCtc: ctc ? Number(ctc) : undefined, note: why });
                   setUid(''); setCurrent(null); setAmounts({}); setWhy(''); await load();
-                }, 'Revision scheduled. Apply it below when its month is the one you are running.')}>Schedule revision</button>
+                }, strict ? 'Revision submitted for review. A Finance or signatory approver must approve it before it can be applied.' : 'Revision scheduled. Apply it below when its month is the one you are running.')}>Schedule revision</button>
               </div>
             </div>
           )}

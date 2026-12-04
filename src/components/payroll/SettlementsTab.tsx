@@ -48,7 +48,7 @@ export const SettlementStatement: React.FC<{ s: any; company?: any }> = ({ s, co
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <button className={btnGhost} onClick={() => downloadSettlementPdf(s, company)}>Download PDF</button>
-        {s.paidOn && <span className="text-[11px] text-slate-500">Paid on {niceDate(s.paidOn)}{s.paidRef ? ` · ${s.paidRef}` : ''}</span>}
+        {s.paidOn && <span className="text-[11px] text-slate-500">{c.totals.net < 0 ? 'Recovery received on' : 'Paid on'} {niceDate(s.paidOn)}{s.paidRef ? ` · ${s.paidRef}` : ''}</span>}
       </div>
     </div>
   );
@@ -208,11 +208,11 @@ export const SettlementsTab: React.FC<{ canManage: boolean }> = ({ canManage }) 
                 <div className="mt-4 flex flex-wrap items-end gap-2">
                   {canManage && s.status === 'DRAFT' && !s.provisionalExitEvent && <button className={btnPrimary} disabled={busy} onClick={() => run(async () => { await payrollService.approveSettlement(uid, s.calc.totals.net); await after(); }, 'Approved. Mark it paid once the money has gone out.')}>Approve</button>}
                   {s.status === 'APPROVED' && detail.canReconcile && <>
-                    <Field label="Paid on"><input type="date" className={input} value={paidOn} onChange={(e) => setPaidOn(e.target.value)} /></Field>
-                    <Field label="Bank reference"><input className={input} value={ref} onChange={(e) => setRef(e.target.value)} /></Field>
-                    <Field label="Reconciled amount"><input type="number" min="0" step="0.01" className={input} value={amount} onChange={(e) => setAmount(e.target.value)} /></Field>
+                    <Field label={s.calc.totals.net < 0 ? 'Received on' : 'Paid on'}><input type="date" className={input} value={paidOn} onChange={(e) => setPaidOn(e.target.value)} /></Field>
+                    <Field label={s.calc.totals.net < 0 ? 'Receipt reference' : 'Bank reference'}><input className={input} value={ref} onChange={(e) => setRef(e.target.value)} /></Field>
+                    <Field label={s.calc.totals.net < 0 ? 'Amount received back' : 'Reconciled amount'} hint={s.calc.totals.net < 0 ? `The full ${inr(s.calc.totals.recoverable)} owed` : undefined}><input type="number" min="0" step="0.01" className={input} value={amount} onChange={(e) => setAmount(e.target.value)} /></Field>
                     <Field label="Evidence reference"><input className={input} maxLength={500} value={evidence} onChange={(e) => setEvidence(e.target.value)} /></Field>
-                    <button className={btnPrimary} disabled={busy || !paidOn || !amount || !evidence.trim() || (s.calc.totals.net > 0 && !ref.trim())} onClick={() => {
+                    <button className={btnPrimary} disabled={busy || !paidOn || !amount || !evidence.trim() || (s.calc.totals.net !== 0 && !ref.trim())} onClick={() => {
                       if (!window.confirm('Finalize this settlement and apply the approved recoveries and leave encashment?')) return;
                       run(async () => { await payrollService.paySettlement(uid, paidOn, ref, Number(amount), evidence); await after(); }, 'Settlement reconciled.');
                     }}>Reconcile settlement</button>

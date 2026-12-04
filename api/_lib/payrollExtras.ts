@@ -643,7 +643,7 @@ export interface SettlementDoc {
   provisionalExitEvent?: string;
   approvedByUid?: string;
   approvedHash?: string;
-  paymentEvidence?: { amount: number; reference: string; evidence: string; reconciledByUid: string; reconciledAt: string };
+  paymentEvidence?: { amount: number; direction?: 'PAID' | 'RECEIVED'; reference: string; evidence: string; reconciledByUid: string; reconciledAt: string };
 }
 
 const settlementId = (cid: string, uid: string) => `${cid}__${uid}`;
@@ -681,6 +681,26 @@ function parseSettlementInput(raw: any, settings: PayrollSettings): SettlementIn
   };
 }
 
+/**
+ * One-off earnings and deductions that no salary run will ever pay once this person is settled: those for the final month
+ * or later whose run has not locked their pay. A settled person is left out of those runs, so the settlement pays them.
+ */
+async function unpaidAdjustments(cid: string, uid: string, lwdMonth: string, controlled: boolean) {
+  const snap = await db().collection('payrollAdjustments').where('companyId', '==', cid).where('uid', '==', uid).get();
+  const open: { id: string; month: string; kind: Adjustment['kind']; label: string; amount: number; approvalStatus?: string; reviewedByUid?: string }[] = [];
+  for (const doc of snap.docs) {
+    const a = { ...(doc.data() as any), id: doc.id };
+    if (String(a.month) < lwdMonth || a.approvalStatus === 'REJECTED') continue;
+    const run = await runOf(cid, a.month);
+    if (run && ['LOCKED', 'PAID'].includes(run.status) && (await db().collection('payrollRunLines').doc(lineId(cid, a.month, uid)).get()).exists) continue;
+    open.push(a);
+  }
+  if (controlled && open.some((a) => a.approvalStatus !== 'APPROVED' || !a.reviewedByUid)) {
+    throw new PayrollError(409, 'Review the pending earnings and deductions for this person before the settlement.');
+  }
+  return open.sort((a, b) => a.month.localeCompare(b.month) || a.id.localeCompare(b.id));
+}
+
 async function computeSettlement(cid: string, person: Person, structure: SalaryStructure & { pan?: string }, input: SettlementInput, settings: PayrollSettings): Promise<SettlementCalc> {
   const warnings: string[] = [];
   const uid = person.uid;
@@ -712,6 +732,8 @@ async function computeSettlement(cid: string, person: Person, structure: SalaryS
   const paidDays = alreadyPaid ? 0 : controlled ? row.paidDays : paidDaysFor(row.payDays, lop, row.preJoinDays);
   const encash = input.encashDays ?? (alreadyPaid ? 0 : row.encashDays);
   const encashLedgerExtra = Math.max(0, r2(encash - (alreadyPaid ? 0 : row.encashDays)));
+  const oneOffs = await unpaidAdjustments(cid, uid, lwdMonth, controlled);
+  if (oneOffs.length) warnings.push(`Includes ${oneOffs.length} one-off earning(s) or deduction(s) entered for payroll: ${oneOffs.map((a) => `${a.label} (${a.month})`).join(', ')}. Do not add them again as other items.`);
 
   const loanList = (await loadLoans(cid)).filter((l) => l.uid === uid && l.active && l.balance > 0 && (!controlled || l.approvalStatus === 'APPROVED'));
   const loanRecoveries = loanList.map((l) => ({ id: l.id, label: l.label, amount: r2(l.balance) }));
@@ -736,7 +758,7 @@ async function computeSettlement(cid: string, person: Person, structure: SalaryS
 
   const base = {
     settings, structure: { ...structure, gender: ((row.gender as SalaryStructure['gender']) || structure.gender || '') as SalaryStructure['gender'] }, month: lwdMonth,
-    paidDays, payDays: row.payDays, encashDays: encash, adjustments: input.extras, loanRecoveries, reimbursements,
+    paidDays, payDays: row.payDays, encashDays: encash, adjustments: [...input.extras, ...oneOffs.map((a): Adjustment => ({ kind: a.kind, label: a.label, amount: a.amount }))], loanRecoveries, reimbursements,
     esiContinued: (await loadEsiContinuingEmployees(cid, lwdMonth, settings)).has(uid),
   };
   let line = calculateLine(base);
@@ -770,7 +792,7 @@ async function computeSettlement(cid: string, person: Person, structure: SalaryS
   if (loanRecoveries.length) warnings.push('Outstanding loans are recovered in full from this settlement.');
   return {
     line, gratuity, notice, overpaid, totals, tax, warnings, joinDate,
-    inputs: { payDays: row.payDays, paidDays, lopDays: lop, postExitDays: postExit, salaryAlreadyPaid: alreadyPaid, encashLedgerExtra },
+    inputs: { payDays: row.payDays, paidDays, lopDays: lop, postExitDays: postExit, salaryAlreadyPaid: alreadyPaid, encashLedgerExtra, ...(oneOffs.length ? { adjustmentIds: oneOffs.map((a) => a.id) } : {}) },
   };
 }
 
@@ -1018,10 +1040,12 @@ async function paySettlement(who: Who, body: any): Promise<Result> {
   if (typeof paidOn !== 'string' || !isDate(paidOn) || paidOn > istToday()) return fail(400, 'Enter an actual payment or reconciliation date.');
   if (body?.amount === undefined || body.amount === '' || body.amount === null) return fail(400, 'Enter the reconciled amount.');
   const amount = money(body.amount, 'Reconciled amount');
-  if (amount !== doc.calc.totals.net) return fail(409, 'Reconciled amount differs from approved settlement.');
+  // A negative net is money the employee owes: reconcile what was received back from them, as a positive figure.
+  const direction = doc.calc.totals.net < 0 ? 'RECEIVED' as const : 'PAID' as const;
+  if (amount !== Math.abs(doc.calc.totals.net)) return fail(409, 'Reconciled amount differs from approved settlement.');
   const reference = str(body?.ref, 80);
   const evidence = str(body?.evidence, 500);
-  if (!evidence || (amount > 0 && !reference)) return fail(400, 'Provide reconciliation evidence and the bank reference for any payment.');
+  if (!evidence || (amount > 0 && !reference)) return fail(400, 'Provide reconciliation evidence and the bank or receipt reference for any money moved.');
 
   if (reference) {
     const matches = await db().collection('payrollSettlements').where('companyId', '==', who.cid).where('paidRef', '==', reference).get();
@@ -1062,7 +1086,7 @@ async function paySettlement(who: Who, body: any): Promise<Result> {
     if (encashment) writes.push(encashment);
     const next: SettlementDoc = {
       ...current, status: 'PAID', paidOn, paidRef: reference, companySnapshot: company,
-      paymentEvidence: { amount, reference, evidence, reconciledByUid: who.ctx.uid, reconciledAt: now },
+      paymentEvidence: { amount, direction, reference, evidence, reconciledByUid: who.ctx.uid, reconciledAt: now },
       events: [...current.events, { at: now, by, action: 'PAID', note: `Reconciled on ${paidOn}` }].slice(-50),
     };
     for (const write of writes) tx.set(write.ref, clean(write.data));

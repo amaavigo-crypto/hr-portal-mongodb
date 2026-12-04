@@ -57,6 +57,15 @@ export async function strictPayroll(cid: string): Promise<boolean> {
 }
 const controls = async (cid: string) => readControls((await db().collection('payrollControls').doc(cid).get()).data());
 const isReviewer = (c: Awaited<ReturnType<typeof controls>>, uid: string) => c.chain.finance.includes(uid) || c.chain.signatory.includes(uid);
+/**
+ * An HR approver verifies employee profiles, never their own and never one whose salary they last changed.
+ * Only when no HR approver is free to do it may Finance or a signatory.
+ */
+function canVerifyProfile(c: Awaited<ReturnType<typeof controls>>, who: string, subject: { uid: string; editorUid: string }): boolean {
+  const independent = (uid: string) => uid !== subject.uid && uid !== subject.editorUid;
+  if (!independent(who)) return false;
+  return c.chain.hr.some(independent) ? c.chain.hr.includes(who) : isReviewer(c, who);
+}
 export async function canReviewPayroll(who: Who): Promise<boolean> { return isReviewer(await controls(who.cid), actor(who)); }
 const readyControls = (c: Awaited<ReturnType<typeof controls>>) => c.chain.enabled && c.sod.enabled && c.calendar.enabled && c.calendar.requireFreeze && c.chain.hr.length > 0 && c.chain.finance.length > 0 && c.chain.signatory.length > 0 && new Set([...c.chain.hr,...c.chain.finance,...c.chain.signatory]).size >= 3;
 function profileHash(st: StructureDoc, joinDate: string) {
@@ -258,8 +267,8 @@ async function closePayrollPeriod(who: Who, month: string): Promise<Result> {
     const totals = paymentSummary(payment.instructions);
     if ((!totals.allPaid && totals.count !== 0) || r2(totals.total) !== run.totals.net) return fail(409, 'Payment results must reconcile with net payroll.');
     const journal = (await tx.get(db().collection('payrollAccountingJournals').doc(id))).data();
-    if (journal && (journal.companyId !== who.cid || journal.runHash !== run.contentHash || !journal.acknowledgement?.reference)) {
-      return fail(409, 'Reconcile the prepared accounting journal before closing the period.');
+    if (!journal || journal.companyId !== who.cid || journal.runHash !== run.contentHash || !journal.acknowledgement?.reference) {
+      return fail(409, 'Prepare and reconcile the accounting journal before closing the period.');
     }
     const evidence = [];
     for (const [code, , title] of checklist) {
@@ -293,7 +302,7 @@ export async function routeGovernance(action: string, method: string, who: Who, 
       ...entry, canUpdate: canHandleException(who, c, entry.owner),
     })).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     const exceptions = [...(run?.validationErrors||[]),...(run?.warnings||[]),...(run?.skipped||[]).map(s=>s.name+': '+s.reason)];
-    return ok({month, policies:policyRows, profiles:profiles.map(({editorUid: _editor, ...p})=>p), strict:policyRows.some(p=>p.status==='APPROVED'), configured:settings.configured, settingsHash:fingerprint(settings.settings), controlReady:readyControls(c), canReview:isReviewer(c,actor(who)), canClose:c.chain.signatory.includes(actor(who)), run:run?{month:run.month,status:run.status,closedAt:run.closedAt||'',totals:run.totals,policyVersionId:run.policyVersionId||''}:null, trends:summaries.slice(0,12).reverse().map(x=>({month:x.month,status:x.status,totals:x.totals})), exceptions, exceptionRegister: register, tasks:allTasks, audit:audits.sort((a,b)=>b.at.localeCompare(a.at)).slice(0,100)});
+    return ok({month, policies:policyRows, profiles:profiles.map(({editorUid, ...p})=>({ ...p, canVerify: canVerifyProfile(c, actor(who), { uid: p.uid, editorUid }) })), strict:policyRows.some(p=>p.status==='APPROVED'), configured:settings.configured, settingsHash:fingerprint(settings.settings), controlReady:readyControls(c), canReview:isReviewer(c,actor(who)), canClose:c.chain.signatory.includes(actor(who)), run:run?{month:run.month,status:run.status,closedAt:run.closedAt||'',totals:run.totals,policyVersionId:run.policyVersionId||''}:null, trends:summaries.slice(0,12).reverse().map(x=>({month:x.month,status:x.status,totals:x.totals})), exceptions, exceptionRegister: register, tasks:allTasks, audit:audits.sort((a,b)=>b.at.localeCompare(a.at)).slice(0,100)});
   }
   if (!['policy-propose','policy-decide','profile-verify','governance-task','close-period','governance-exception'].includes(action)) return null;
   if (method !== 'POST') return fail(405,'Method not allowed.');
@@ -329,10 +338,11 @@ export async function routeGovernance(action: string, method: string, who: Who, 
   if (action === 'profile-verify') {
     needView(who);
     const c=await controls(who.cid);
-    if (!isReviewer(c,actor(who))) return fail(403,'Finance or signatory review required.');
+    if (!c.chain.hr.includes(actor(who)) && !isReviewer(c,actor(who))) return fail(403,'HR approver verification required.');
     const uid=label(b.uid,128), p=(await readiness(who.cid)).find(x=>x.uid===uid);
     if (!p || !p.hash) return fail(409,'Complete the employee payroll profile first.');
     if (p.editorUid===actor(who)||uid===actor(who)) return fail(403,'An independent person must verify the profile.');
+    if (!canVerifyProfile(c,actor(who),{uid,editorUid:p.editorUid})) return fail(403,'An HR approver must verify this profile.');
     if (p.hash!==b.expectedHash||p.issues.some(x=>x!=='Independent profile review required')) return fail(409,'Resolve missing information and refresh the profile.');
     const evidence=label(b.evidence,500);
     if (!evidence) return fail(400,'Enter the verification evidence reference.');

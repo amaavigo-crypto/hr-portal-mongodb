@@ -66,7 +66,7 @@ export async function reviewPayrollWorkflow(who: Who, request: PayrollRequestIn)
   return runPayrollTransaction(async (tx) => {
     const prior = (await tx.get(target)).data();
     if (!prior || prior.companyId !== who.cid || prior.month !== month) return fail(404, 'Payroll workflow event not found.');
-    if (prior.status !== 'REVIEW_REQUIRED') return fail(409, 'This event is not awaiting review.');
+    if (!['REVIEW_REQUIRED', 'REJECTED'].includes(prior.status)) return fail(409, 'This event is not awaiting review.');
     tx.update(target, { status: 'REVIEWED', reviewedAt: nowIso(), reviewedByUid: who.ctx.uid, reviewEvidence: evidence });
     return ok({ id });
   });
@@ -85,6 +85,7 @@ export async function runPayrollWorkflow(
     return ok({ workflows: PAYROLL_WORKFLOWS, canReview: await canReviewPayroll(who), receipts: records.docs.map((doc) => ({
       id: doc.id, workflow: doc.get('workflow'), eventId: doc.get('eventId'), status: doc.get('status'),
       createdAt: doc.get('createdAt'), reviewedAt: doc.get('reviewedAt') || '', outcome: doc.get('result')?.json?.outcome || null,
+      reason: doc.get('status') === 'REJECTED' ? doc.get('result')?.json?.error || '' : '',
     })) });
   }
   if (request.method !== 'POST') return fail(405, 'Method not allowed.');
@@ -144,7 +145,9 @@ export async function runPayrollWorkflow(
       summary = ok({ workflow: workflow.id, eventId, month, outcome: summarize(workflow, month, result.json) });
       receiptStatus = 'COMPLETED';
     } else {
-      summary = fail(result.status, 'The payroll action was refused. Review the tenant payroll audit.');
+      // A refusal carries the same message the person would have seen doing the action by hand. Server errors do not.
+      const reason = result.status < 500 ? str(result.json?.error, 300) : '';
+      summary = fail(result.status, reason || 'The payroll action was refused. Review the tenant payroll audit.');
       receiptStatus = result.status >= 500 ? 'REVIEW_REQUIRED' : 'REJECTED';
     }
   } catch {

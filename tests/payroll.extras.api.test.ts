@@ -318,11 +318,31 @@ assert.equal(seen.settlement.status, 'PAID', 'visible to the employee once paid'
 assert.equal(seen.settlement.calc.totals.net, sc.totals.net);
 assert.ok(!JSON.stringify(seen).includes('bankAccount"'), 'no full account number in the statement');
 
+// approved settlements fix the person's one-off items
+assert.equal((await call(PM, 'POST', 'save-adjustment', { month: CUR, uid: 'u_other', kind: 'EARNING', label: 'Late', amount: 10 })).status, 409);
+
 // a person whose last month was already locked, and who owes more than they are owed
 await ok(PM, 'POST', 'save-loan', { uid: 'u_low', label: 'Big advance', principal: 100000, installment: 100000 });
+await ok(PM, 'POST', 'save-adjustment', { month: CUR, uid: 'u_low', kind: 'EARNING', label: 'Spot bonus', amount: 700 });
 const owing = await ok(PM, 'POST', 'save-settlement', { uid: 'u_low', reason: 'TERMINATION', lastWorkingDay: `${M2}-20`, recoverNotice: false });
 assert.equal(owing.settlement.calc.inputs.salaryAlreadyPaid, true);
 assert.ok(owing.settlement.calc.warnings.some((w: string) => w.includes('already locked')));
+assert.ok(owing.settlement.calc.line.adjustments.some((a: any) => a.label === 'Spot bonus' && a.amount === 700), 'an unpaid one-off earning is settled');
+
+// money owed back is reconciled as a positive receipt (on a copy, so the story below can still discard the draft)
+const owed = owing.settlement.calc.totals;
+assert.ok(owed.net < 0);
+const copyRef = fdb.collection('payrollSettlements').doc(`${CID}__u_stranger`);
+await copyRef.set({
+  ...owing.settlement, companyId: CID, uid: 'u_stranger', status: 'APPROVED',
+  calc: { ...owing.settlement.calc, line: { ...owing.settlement.calc.line, loans: [], reimbursements: [] } },
+});
+const received = { uid: 'u_stranger', paidOn: istToday(), ref: 'RCPT-1', evidence: 'Receipt in bank statement', amount: owed.recoverable };
+assert.equal((await call(PM, 'POST', 'pay-settlement', { ...received, amount: owed.net })).status, 400, 'enter it as a positive figure');
+assert.equal((await call(PM, 'POST', 'pay-settlement', { ...received, ref: '' })).status, 400);
+assert.equal((await call(PM, 'POST', 'pay-settlement', { ...received, amount: 0 })).status, 409);
+assert.equal((await ok(PM, 'POST', 'pay-settlement', received)).settlement.paymentEvidence.direction, 'RECEIVED');
+await copyRef.delete();
 assert.ok(owing.settlement.calc.totals.recoverable > 0);
 assert.equal(owing.settlement.calc.totals.payable, 0);
 assert.equal(owing.settlement.calc.gratuity.eligible, true);

@@ -37,5 +37,7 @@ export function payrollNavItems(me: any | null): NavItem[] {
     { key: 'controls', label: 'Controls & cost centres', group: 'Configuration', show: !!me.canView },
     { key: 'setup', label: 'Setup', group: 'Configuration', show: !!me.canView },
   ];
-  return all.filter((i) => i.show).map(({ show: _s, ...i }) => i);
+  // the menu starts a new heading each time the group changes, so each group's items are kept together
+  const groups = ['My pay', 'Review and reporting', 'Monthly processing', 'Compensation', 'Employee support', 'Compliance and payments', 'Configuration'];
+  return all.filter((i) => i.show).sort((a, b) => groups.indexOf(a.group!) - groups.indexOf(b.group!)).map(({ show: _s, ...i }) => i);
 }
