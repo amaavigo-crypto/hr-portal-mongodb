@@ -6,7 +6,7 @@ import { db, nowIso, str } from './leaveCore.js';
 import { guardFrozen } from './payrollControlsApi.js';
 import { loadArchivedPayrollLine } from './payrollArchive.js';
 import { applicablePolicy, blendSalarySegments, canReviewPayroll, fingerprint } from './payrollGovernance.js';
-import { clean, fail, money, needManage, needMonth, needOpenMonth, needView, ok, PayrollError, runOf, runPayrollTransaction, type LineDoc, type Result, type Who } from './payrollKit.js';
+import { clean, fail, money, needManage, needMonth, needOpenMonth, needUnsettled, needView, ok, PayrollError, runOf, runPayrollTransaction, type LineDoc, type Result, type Who } from './payrollKit.js';
 import { fullMonthFacts, monthlyTds } from './payrollTax.js';
 
 interface Change {
@@ -186,6 +186,15 @@ export async function loadQueuedHistoricalMovements(cid: string, month: string) 
   })).sort((a, b) => a.movement.id.localeCompare(b.movement.id));
 }
 
+/** Scheduled corrections for one person, from a month onwards. */
+export async function queuedCorrectionsFor(cid: string, uid: string, fromMonth: string) {
+  const queued = await proposals().where('companyId', '==', cid).where('uid', '==', uid).where('status', '==', 'QUEUED').get();
+  return queued.docs.filter((doc) => String(doc.get('postingMonth')) >= fromMonth).map((doc) => ({
+    postingMonth: String(doc.get('postingMonth')),
+    movement: { id: doc.id, sourceMonth: doc.get('month'), hash: doc.get('hash'), amount: doc.get('report')?.net } as HistoricalMovement,
+  })).sort((a, b) => a.movement.id.localeCompare(b.movement.id));
+}
+
 export async function prepareHistoricalSettlement(tx: any, cid: string, month: string, lines: LineDoc[], at: string, byUid: string) {
   const movements = lines.flatMap((line) => (line.line.historicalMovements || []).map((movement) => ({ uid: line.uid, movement })));
   if (new Set(movements.map((entry) => entry.movement.id)).size !== movements.length) throw new PayrollError(409, 'Duplicate historical correction in locked payroll.');
@@ -243,6 +252,7 @@ async function queueHistoricalCorrection(who: Who, body: any): Promise<Result> {
   }
   await needOpenMonth(who.cid, postingMonth);
   await guardFrozen(who.cid, postingMonth);
+  await needUnsettled(who.cid, prior.uid, postingMonth);
   const mapping = await db().collection('accountingMappings').doc(who.cid).get();
   if (!mapping.get('ledgers')?.historicalPayrollClearing) return fail(409, 'Configure the historical payroll clearing ledger before scheduling a correction.');
   if ((await replay(who, prior.month, prior.uid, prior.change)).hash !== prior.hash) return fail(409, 'The archived calculation no longer matches this correction.');
@@ -272,6 +282,7 @@ async function unscheduleHistoricalCorrection(who: Who, body: any): Promise<Resu
   if (prior.status !== 'QUEUED' || prior.hash !== body?.hash || !reason) return fail(409, 'Confirm the scheduled correction and enter a reason.');
   await needOpenMonth(who.cid, prior.postingMonth);
   await guardFrozen(who.cid, prior.postingMonth);
+  await needUnsettled(who.cid, prior.uid, prior.postingMonth);
   if (prior.revisionId) {
     const revision = (await db().collection('payrollRevisions').doc(prior.revisionId).get()).data();
     if (revision?.companyId === who.cid && revision.status === 'APPLIED') {

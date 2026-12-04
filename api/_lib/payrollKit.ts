@@ -415,3 +415,11 @@ export const stripBank = ({ bank: _bank, calculationSnapshot, employee, ...line 
   const { taxReplay: _taxReplay, ...snapshot } = calculationSnapshot;
   return { ...masked, calculationSnapshot: snapshot };
 };
+
+/** Once a settlement is approved its figures are fixed, so one-off items it covers can no longer change. */
+export async function needUnsettled(cid: string, uid: string, month: string) {
+  const s = (await db().collection('payrollSettlements').doc(`${cid}__${uid}`).get()).data() as any;
+  if (s && ['APPROVED', 'PAID'].includes(s.status) && String(s.input?.lastWorkingDay || '').slice(0, 7) <= month) {
+    throw new PayrollError(409, 'This person has an approved full and final settlement. Reopen it before changing their earnings or deductions.');
+  }
+}

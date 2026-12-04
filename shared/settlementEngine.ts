@@ -137,11 +137,14 @@ export interface SettlementTotals {
   recoverable: number;
 }
 
-export function settlementTotals(line: Pick<PayrollLine, 'gross' | 'totalDeductions' | 'reimbursementTotal'>, gratuity: number, noticeRecovery: number, overpaid: number): SettlementTotals {
-  const deductions = r2(line.totalDeductions + noticeRecovery + overpaid);
-  const net = r2(line.gross + line.reimbursementTotal + gratuity - deductions);
+export function settlementTotals(line: Pick<PayrollLine, 'gross' | 'totalDeductions' | 'reimbursementTotal' | 'historicalMovements'>, gratuity: number, noticeRecovery: number, overpaid: number): SettlementTotals {
+  const corrections = (line.historicalMovements || []).map((movement) => movement.amount);
+  const owedToThem = r2(corrections.filter((a) => a > 0).reduce((n, a) => n + a, 0));
+  const owedByThem = r2(-corrections.filter((a) => a < 0).reduce((n, a) => n + a, 0));
+  const deductions = r2(line.totalDeductions + noticeRecovery + overpaid + owedByThem);
+  const net = r2(line.gross + owedToThem + line.reimbursementTotal + gratuity - deductions);
   return {
-    gross: r2(line.gross + gratuity), reimbursements: line.reimbursementTotal, gratuity, deductions, net,
+    gross: r2(line.gross + owedToThem + gratuity), reimbursements: line.reimbursementTotal, gratuity, deductions, net,
     payable: Math.max(0, net), recoverable: Math.max(0, -net),
   };
 }

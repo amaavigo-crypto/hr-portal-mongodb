@@ -26,4 +26,26 @@ assert.equal(await warned('2025-11'), true, 'payroll starts mid-year and nothing
 assert.equal(await warned('2025-04'), false, 'April: nothing is missing');
 await ok('POST', 'save-tax-declaration', { uid: 'u_pm', fy: '2025', declaration: { prevIncome: 900_000, prevTds: 40_000 } });
 assert.equal(await warned('2025-11'), false, 'earlier salary has been entered');
-console.log('mid-year tax warning tests passed');
+// the same gap is shown on a full and final settlement, and a verified declaration of nothing clears it
+await ok('POST', 'save-tax-declaration', { uid: 'u_pm', fy: '2025', declaration: {} });
+const warns = (c: any) => c.warnings.some((w: string) => w.startsWith('Income tax may be under-deducted'));
+const settle = async () => (await ok('POST', 'save-settlement', { uid: 'u_pm', lastWorkingDay: '2025-11-15' })).settlement.calc;
+const before = await settle();
+assert.equal(warns(before), true);
+assert.equal(before.tax.priorPayMissing, true);
+await ok('POST', 'verify-declaration', { uid: 'u_pm', fy: '2025' });
+assert.equal(warns(await settle()), false);
+assert.equal(await warned('2025-11'), false);
+
+// a scheduled historical correction is paid by the settlement and marked posted
+const id = '11111111-1111-1111-1111-111111111111';
+const plain = await settle();
+fdb.seed('payrollHistoricalCorrections', id, { companyId: 'c1', uid: 'u_pm', status: 'QUEUED', month: '2025-09', postingMonth: '2025-12', hash: 'h1', report: { net: 2000 }, leaveCorrectionIds: [] });
+const withCorrection = await settle();
+assert.equal(withCorrection.line.historicalMovements[0].amount, 2000);
+assert.equal(withCorrection.totals.net, Math.round((plain.totals.net + 2000) * 100) / 100);
+await ok('POST', 'approve-settlement', { uid: 'u_pm', expectedNet: withCorrection.totals.net });
+await ok('POST', 'calculate', { month: '2025-12' });
+await ok('POST', 'pay-settlement', { uid: 'u_pm', paidOn: '2025-12-01', amount: withCorrection.totals.net, ref: 'N1', evidence: 'Bank statement' });
+assert.equal((await fdb.collection('payrollHistoricalCorrections').doc(id).get()).data()!.status, 'POSTED');
+console.log('mid-year tax and settlement correction tests passed');

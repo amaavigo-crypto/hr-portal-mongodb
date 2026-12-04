@@ -66,6 +66,20 @@ export async function paidLinesInFy(cid: string, fy: number, beforeMonth = '9999
   return byUid;
 }
 
+/**
+ * Tax is worked out on the whole financial year, but only months paid here are known. When payroll here starts after
+ * April, returns that first month if this person's earlier pay is neither entered nor confirmed by HR; otherwise ''.
+ * A verified declaration counts as confirmed, so "nothing earned before" can be recorded as zero.
+ */
+export function priorPayMissingSince(month: string, paid: Map<string, PaidMonthLine[]>, joinDate: string, declaration: DeclarationDoc | null | undefined): string {
+  const first = [month, ...[...paid.values()].flat().map((x) => x.month)].sort()[0];
+  if (first <= `${fyStartYear(month)}-04`) return '';
+  if (joinDate && joinDate.slice(0, 7) >= first) return '';
+  if (declaration && (declaration.status === 'VERIFIED' || Number(declaration.prevIncome) > 0)) return '';
+  return first;
+}
+export const PRIOR_PAY_FIX = 'In Tax declarations, enter Salary earned elsewhere this year and Tax already deducted, or save and mark the declaration verified if there was none. Then calculate again.';
+
 export function sumPaid(lines: PaidMonthLine[] | undefined, components: PayComponent[]): Paid {
   const t = zeroPaid();
   for (const x of lines || []) {

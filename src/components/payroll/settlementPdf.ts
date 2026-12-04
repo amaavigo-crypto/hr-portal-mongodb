@@ -8,6 +8,9 @@ export function settlementRows(s: any) {
   if (c.gratuity?.amount > 0) earn.push(['Gratuity', c.gratuity.amount]);
   if (c.notice?.recovery > 0) ded.push([`Notice period shortfall (${c.notice.shortfallDays} day(s))`, c.notice.recovery]);
   if (c.overpaid?.amount > 0) ded.push(['Salary paid after the last working day', c.overpaid.amount]);
+  for (const m of c.line.historicalMovements || []) {
+    if (m.amount) (m.amount > 0 ? earn : ded).push([`Correction for ${m.sourceMonth}`, Math.abs(m.amount)]);
+  }
   return { earn, ded, reimb };
 }
 

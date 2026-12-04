@@ -11,7 +11,7 @@
  *   payrollSettlements/{companyId__uid}   one full and final settlement per person: DRAFT > APPROVED > PAID
  */
 import { hasFeature, serviceHasEnded } from './access.js';
-import { historicalRevisionHash } from './payrollHistoricalApi.js';
+import { historicalRevisionHash, prepareHistoricalSettlement, queuedCorrectionsFor } from './payrollHistoricalApi.js';
 import { base64Bytes, ensureStorageRoom } from './usage.js';
 import {
   addDays, cycleOf, daysBetween, isIsoDate, istToday, typeStartMonth,
@@ -35,7 +35,7 @@ import {
 import { createHash } from 'node:crypto';
 import { claimFlags, suggestCategory, type Flag, type ScanInfo } from '../../shared/claimScan.js';
 import { scanBill } from './claimQuickApi.js';
-import { declarationFor, loadDeclaration, monthlyTds, paidLinesInFy, sumPaid } from './payrollTax.js';
+import { declarationFor, loadDeclaration, monthlyTds, paidLinesInFy, PRIOR_PAY_FIX, priorPayMissingSince, sumPaid } from './payrollTax.js';
 import { recordVersion, guardFrozen } from './payrollControlsApi.js';
 import { loadEsiContinuingEmployees } from './payrollEsi.js';
 import { prepareRecoveryWrites } from './payrollRecoveries.js';
@@ -622,8 +622,8 @@ interface SettlementCalc {
   notice: NoticeResult;
   overpaid: { amount: number; months: { month: string; amount: number }[] };
   totals: SettlementTotals;
-  inputs: { payDays: number; paidDays: number; lopDays: number; postExitDays: number; salaryAlreadyPaid: boolean; encashLedgerExtra: number };
-  tax: { regime: string; annualTax: number; taxDeductedSoFar: number } | null;
+  inputs: { payDays: number; paidDays: number; lopDays: number; postExitDays: number; salaryAlreadyPaid: boolean; encashLedgerExtra: number; adjustmentIds?: string[]; corrections?: { id: string; postingMonth: string }[] };
+  tax: { regime: string; annualTax: number; taxDeductedSoFar: number; priorPayMissing?: boolean } | null;
   warnings: string[];
   joinDate: string;
 }
@@ -647,6 +647,13 @@ export interface SettlementDoc {
 }
 
 const settlementId = (cid: string, uid: string) => `${cid}__${uid}`;
+
+/** Historical corrections that a full and final settlement already carries. */
+export async function settledHistoricalIds(cid: string): Promise<Set<string>> {
+  const snap = await db().collection('payrollSettlements').where('companyId', '==', cid).get();
+  return new Set(snap.docs.map((d) => d.data() as SettlementDoc).filter((x) => !x.provisionalExitEvent)
+    .flatMap((x) => (x.calc?.line?.historicalMovements || []).map((m) => m.id)));
+}
 
 export async function settledMap(cid: string): Promise<Map<string, string>> {
   const snap = await db().collection('payrollSettlements').where('companyId', '==', cid).get();
@@ -681,6 +688,12 @@ function parseSettlementInput(raw: any, settings: PayrollSettings): SettlementIn
   };
 }
 
+/** True when that month's locked or paid run already includes this person. */
+async function paidInRun(cid: string, month: string, uid: string): Promise<boolean> {
+  const run = await runOf(cid, month);
+  return !!run && ['LOCKED', 'PAID'].includes(run.status) && (await db().collection('payrollRunLines').doc(lineId(cid, month, uid)).get()).exists;
+}
+
 /**
  * One-off earnings and deductions that no salary run will ever pay once this person is settled: those for the final month
  * or later whose run has not locked their pay. A settled person is left out of those runs, so the settlement pays them.
@@ -691,8 +704,7 @@ async function unpaidAdjustments(cid: string, uid: string, lwdMonth: string, con
   for (const doc of snap.docs) {
     const a = { ...(doc.data() as any), id: doc.id };
     if (String(a.month) < lwdMonth || a.approvalStatus === 'REJECTED') continue;
-    const run = await runOf(cid, a.month);
-    if (run && ['LOCKED', 'PAID'].includes(run.status) && (await db().collection('payrollRunLines').doc(lineId(cid, a.month, uid)).get()).exists) continue;
+    if (await paidInRun(cid, a.month, uid)) continue;
     open.push(a);
   }
   if (controlled && open.some((a) => a.approvalStatus !== 'APPROVED' || !a.reviewedByUid)) {
@@ -756,7 +768,15 @@ async function computeSettlement(cid: string, person: Person, structure: SalaryS
   const overpaid = { amount: r2(overMonths.reduce((n, x) => n + x.amount, 0)), months: overMonths };
   if (overpaid.amount > 0) warnings.push(`Salary of ${overpaid.amount} was paid for months after the last working day and is recovered here.`);
 
+  // scheduled corrections the person's salary runs will no longer reach
+  const corrections: Awaited<ReturnType<typeof queuedCorrectionsFor>> = [];
+  for (const c of await queuedCorrectionsFor(cid, uid, lwdMonth)) {
+    if (!(await paidInRun(cid, c.postingMonth, uid))) corrections.push(c);
+  }
+  if (corrections.length) warnings.push(`Includes ${corrections.length} scheduled historical correction(s): ${corrections.map((c) => `${c.movement.sourceMonth} (${c.movement.amount})`).join(', ')}.`);
+
   const base = {
+    ...(corrections.length ? { historicalMovements: corrections.map((c) => c.movement) } : {}),
     settings, structure: { ...structure, gender: ((row.gender as SalaryStructure['gender']) || structure.gender || '') as SalaryStructure['gender'] }, month: lwdMonth,
     paidDays, payDays: row.payDays, encashDays: encash, adjustments: [...input.extras, ...oneOffs.map((a): Adjustment => ({ kind: a.kind, label: a.label, amount: a.amount }))], loanRecoveries, reimbursements,
     esiContinued: (await loadEsiContinuingEmployees(cid, lwdMonth, settings)).has(uid),
@@ -770,7 +790,9 @@ async function computeSettlement(cid: string, person: Person, structure: SalaryS
     const zero = { gross: 0, basic: 0, hra: 0, epf: 0, pt: 0 };
     const r = monthlyTds({ settings, decl, month: lwdMonth, paid: sumPaid(paidMap.get(uid), settings.components), current: line, fullMonth: zero, monthsAfter: 0 });
     line = calculateLine({ ...base, tds: r.tds });
-    tax = { regime: r.regime, annualTax: r.annualTax, taxDeductedSoFar: r.taxDeductedSoFar };
+    const since = priorPayMissingSince(lwdMonth, paidMap, joinDate, declDoc);
+    if (since) warnings.push(`Income tax may be under-deducted: payroll here starts at ${since}, and this person's pay since April is not recorded. ${PRIOR_PAY_FIX.replace('Then calculate again.', 'Then save this settlement again.')}`);
+    tax = { regime: r.regime, annualTax: r.annualTax, taxDeductedSoFar: r.taxDeductedSoFar, ...(since ? { priorPayMissing: true } : {}) };
   }
   if (line.wageFloorFailed) throw new PayrollError(409, 'Resolve the applicable wage floor before settling this employee.');
   // the settlement works out its own net (it may be negative), so the monthly shortfall warning does not apply
@@ -792,7 +814,9 @@ async function computeSettlement(cid: string, person: Person, structure: SalaryS
   if (loanRecoveries.length) warnings.push('Outstanding loans are recovered in full from this settlement.');
   return {
     line, gratuity, notice, overpaid, totals, tax, warnings, joinDate,
-    inputs: { payDays: row.payDays, paidDays, lopDays: lop, postExitDays: postExit, salaryAlreadyPaid: alreadyPaid, encashLedgerExtra, ...(oneOffs.length ? { adjustmentIds: oneOffs.map((a) => a.id) } : {}) },
+    inputs: { payDays: row.payDays, paidDays, lopDays: lop, postExitDays: postExit, salaryAlreadyPaid: alreadyPaid, encashLedgerExtra, ...(oneOffs.length ? { adjustmentIds: oneOffs.map((a) => a.id) } : {}),
+      ...(corrections.length ? { corrections: corrections.map((c) => ({ id: c.movement.id, postingMonth: c.postingMonth })) } : {}),
+    },
   };
 }
 
@@ -1003,6 +1027,7 @@ async function approveSettlement(who: Who, body: any): Promise<Result> {
     await db().collection('payrollSettlements').doc(settlementId(who.cid, uid)).set(clean({ ...doc, calc }));
     throw new PayrollError(409, `The figures changed since you last looked (net is now ${calc.totals.net}). Review the settlement again.`);
   }
+  if (calc.tax?.priorPayMissing && await strictPayroll(who.cid)) throw new PayrollError(409, `Pay since April is not recorded, so income tax cannot be finalised. ${PRIOR_PAY_FIX.replace('Then calculate again.', 'Then save the settlement again.')}`);
   const next = await changeStatus(who, uid, ['DRAFT'], { status: 'APPROVED', calc, approvedByUid: who.ctx.uid, approvedHash: fingerprint(calc) }, 'APPROVED');
   return ok({ settlement: next });
 }
@@ -1083,6 +1108,12 @@ async function paySettlement(who: Who, body: any): Promise<Result> {
       return fail(409, 'The approved settlement changed. Refresh and reconcile again.');
     }
     const writes = await prepareRecoveryWrites(tx, who.cid, 'FNF', [{ uid, line: doc.calc.line }], [], now);
+    // mark the corrections this settlement paid as posted, month by month
+    for (const month of new Set((doc.calc.inputs.corrections || []).map((c) => c.postingMonth))) {
+      const ids = new Set(doc.calc.inputs.corrections!.filter((c) => c.postingMonth === month).map((c) => c.id));
+      const historicalMovements = (doc.calc.line.historicalMovements || []).filter((m) => ids.has(m.id));
+      writes.push(...await prepareHistoricalSettlement(tx, who.cid, month, [{ uid, line: { ...doc.calc.line, historicalMovements } }] as any, now, who.ctx.uid));
+    }
     if (encashment) writes.push(encashment);
     const next: SettlementDoc = {
       ...current, status: 'PAID', paidOn, paidRef: reference, companySnapshot: company,

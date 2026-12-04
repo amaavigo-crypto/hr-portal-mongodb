@@ -31,6 +31,7 @@ import {
   PayrollError, actorName, canManagePayrollQueries, canViewPayrollAnalytics, canViewPayrollIdentifiers, hasStatutoryExportPermission, clean, commitChunks, fail, grossOf, lineId, loadInputs, loadLines, loadLoans, loadPayrollSettings, loadStructures, maskStatutoryIdentifiers,
   money, needManage, needMonth, needOpenMonth, needView, num, ok, runId, runOf, runPayrollTransaction, slug, stripBank, structureId, whoIs,
   type InputRow, type LineDoc, type LoanDoc, type PayrollRequestIn, type Result, type RunDoc, type StructureDoc, type Who,
+  needUnsettled,
 } from './payrollKit.js';
 import { createPayrollQuery, listPayrollQueries, replyToPayrollQuery } from './payrollQueriesApi.js';
 import { loadPayrollProjectSources, payrollAnalytics, projectCostShares } from './payrollAnalytics.js';
@@ -46,9 +47,9 @@ import { approveProblem, guardFrozen, loadControls, noteChange, paymentBlocksPai
 import { acquirePayrollWrite, applicablePolicy, auditPayroll, canReviewPayroll, fingerprint, newCalculationExceptions, readiness, requireControlledApproval, routeGovernance, salaryForPeriod, salaryVersionsFor, strictPayroll } from './payrollGovernance.js';
 import { routeStatutory } from './statutoryApi.js';
 import { payrollChecks } from './flagsApi.js';
-import { dueRevisionCount, isLineManager, loadApprovedClaims, routeExtras, settledMap } from './payrollExtras.js';
+import { dueRevisionCount, isLineManager, loadApprovedClaims, routeExtras, settledHistoricalIds, settledMap } from './payrollExtras.js';
 import {
-  declarationFor, fullMonthFacts, getDeclaration, listDeclarations, loadDeclarations, monthlyTds, paidLinesInFy, saveDeclaration, sumPaid, taxPreview,
+  declarationFor, fullMonthFacts, getDeclaration, listDeclarations, loadDeclarations, monthlyTds, paidLinesInFy, PRIOR_PAY_FIX, priorPayMissingSince, saveDeclaration, sumPaid, taxPreview,
   taxStatement, tdsRegister, verifyDeclaration,
 } from './payrollTax.js';
 
@@ -441,14 +442,6 @@ async function adjustments(who: Who, q: any): Promise<Result> {
   return ok({ month, items: items.sort((a, b) => String(a.name).localeCompare(String(b.name))), canReview: await canReviewPayroll(who) });
 }
 
-/** Once a settlement is approved its figures are fixed, so one-off items it covers can no longer change. */
-async function needUnsettled(cid: string, uid: string, month: string) {
-  const s = (await db().collection('payrollSettlements').doc(`${cid}__${uid}`).get()).data() as any;
-  if (s && ['APPROVED', 'PAID'].includes(s.status) && String(s.input?.lastWorkingDay || '').slice(0, 7) <= month) {
-    throw new PayrollError(409, 'This person has an approved full and final settlement. Reopen it before changing their earnings or deductions.');
-  }
-}
-
 async function saveAdjustment(who: Who, body: any): Promise<Result> {
   needManage(who);
   const month = needMonth(body?.month);
@@ -737,15 +730,16 @@ async function calculateRun(who: Who, month: string, overridePatch?: RunDoc['ove
     });
   }
   const includedMovements = new Set(lines.flatMap((entry) => (entry.line.historicalMovements || []).map((movement) => movement.id)));
-  if (queuedMovements.some((entry) => !includedMovements.has(entry.movement.id))) {
-    throw new PayrollError(409, 'A scheduled historical correction has no eligible employee in this run.');
+  const settledMovements = await settledHistoricalIds(who.cid);
+  if (queuedMovements.some((entry) => !includedMovements.has(entry.movement.id) && !settledMovements.has(entry.movement.id))) {
+    throw new PayrollError(409, 'A scheduled historical correction has no eligible employee in this run. If they are leaving, save their full and final settlement again.');
   }
   if (auto) {
-    // Tax is worked out on the whole year, but only months run here are known. Name anyone whose earlier pay is missing.
-    const firstHere = [month, ...[...paidMap.values()].flat().map((x) => x.month)].sort()[0];
-    if (firstHere > `${fy}-04`) {
-      const missing = lines.filter((l) => (!l.employee.joinDate || l.employee.joinDate.slice(0, 7) < firstHere) && !(declarationFor(ps, decls.get(l.uid)).prevIncome > 0));
-      if (missing.length) warnings.push(`Income tax may be under-deducted: payroll here starts at ${firstHere}, and no salary or tax already deducted since April is recorded for ${missing.map((l) => l.employee.name).join(', ')}. Enter both in each tax declaration (Salary earned elsewhere this year, Tax already deducted), then calculate again.`);
+    const since = lines.map((l) => ({ name: l.employee.name, from: priorPayMissingSince(month, paidMap, l.employee.joinDate || '', decls.get(l.uid)) })).filter((x) => x.from);
+    if (since.length) {
+      const message = `Income tax may be under-deducted: payroll here starts at ${since[0].from}, and pay since April is not recorded for ${since.map((x) => x.name).join(', ')}. ${PRIOR_PAY_FIX}`;
+      // Under an approved policy this stops approval; otherwise it is only a warning.
+      (strict ? validationErrors : warnings).push(message);
     }
   }
   if (auto && lines.some((l) => !decls.get(l.uid))) warnings.push('Some people have not submitted a tax declaration: they are taxed under the default regime with no deductions.');
