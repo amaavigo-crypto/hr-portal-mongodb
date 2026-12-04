@@ -254,16 +254,22 @@ async function activeAdminCount(companyId: string, adminRoleIds: string[], exclu
 }
 
 async function sendInvite(email: string, name: string, companyName: string, origin?: string): Promise<{ link: string; emailed: boolean }> {
-  // The "continue" address must be on Firebase's authorized-domains list; if it is not, fall back to the plain link
-  // so the person still gets an email instead of the invite failing silently.
   let link: string;
-  try {
-    link = await adminAuth().generatePasswordResetLink(email, origin ? { url: origin } : undefined);
-    // Firebase accepted this address as one of ours, so the person can set the password on the app itself.
-    if (origin) link = appPasswordLink(link, origin);
-  } catch (e) {
-    if (!origin) throw e;
-    link = await adminAuth().generatePasswordResetLink(email);
+  // APP_URL is this server's own setting, so it can be trusted without asking Firebase about the address.
+  const configured = (process.env.APP_URL || '').trim();
+  if (/^https?:\/\//i.test(configured)) {
+    link = appPasswordLink(await adminAuth().generatePasswordResetLink(email), configured);
+  } else {
+    // Without it the address comes from the request, so the app's page is used only if Firebase lists that domain.
+    // If Firebase refuses, the plain link is sent so the person still gets an invitation.
+    try {
+      link = await adminAuth().generatePasswordResetLink(email, origin ? { url: origin } : undefined);
+      if (origin) link = appPasswordLink(link, origin);
+    } catch (e: any) {
+      if (!origin) throw e;
+      console.warn(`[invite] Firebase refused ${origin} (${e?.code || e?.message}); sending its own password page. Set APP_URL to this site's address.`);
+      link = await adminAuth().generatePasswordResetLink(email);
+    }
   }
   const result = await dispatchLiveEmail({
     to: email,
