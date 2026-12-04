@@ -1,11 +1,13 @@
 import React, { useState } from 'react';
-import { ExternalLink, Plus, Trash2, Check, AlertTriangle, ArrowRight, Target, Users, ClipboardCheck } from 'lucide-react';
+import { ExternalLink, Plus, Trash2, Check, AlertTriangle, ArrowRight, Target, Users, ClipboardCheck, Download } from 'lucide-react';
+import { downloadGoalSheet } from './planPdf';
+import { GrowthNotes, YearSummary } from './YearSummary';
 import { pmService } from '../../services/pmService';
-import { pmNav, type Section } from './pmNav';
+import { openSection } from './pmNav';
 import { Loading, useLoad } from '../common/loadUi';
 import { Card, Drawer, Field, btnGhost, btnPrimary, input, todayIst, useRunner } from '../leave/ui';
 import { Empty, GuardedButton, Note, ResultNote, StatusChip, score, when } from './common';
-import { GROWTH_WORDS, DEFAULT_WEIGHTS, istToday, quarterOf, vagueKpi, type Weights } from '../../../shared/pmEngine';
+import { GROWTH_WORDS, DEFAULT_WEIGHTS, groupOf, istToday, quarterOf, vagueKpi, type Weights } from '../../../shared/pmEngine';
 
 type Part = 'deliver' | 'work' | 'process';
 
@@ -45,7 +47,7 @@ export const Mine: React.FC<{ openReview: (id: string) => void }> = ({ openRevie
   const dueCheckin = (data.checkins || []).find((ci: any) => ci.status !== 'DONE');
   const pastCheckins = (data.checkins || []).filter((ci: any) => ci.status === 'DONE');
   const myTodo = (data.todo || []).filter((t: any) => t.who === 'me');
-  const openTodo = (t: any) => { if (t.go === 'review' && t.id) openReview(t.id); else if (t.go !== 'mine') pmNav.setSection(t.go as Section); };
+  const openTodo = (t: any) => { if (t.go === 'review' && t.id) openReview(t.id); else if (t.go !== 'mine') openSection(t.go); };
 
   const steps = [
     { label: 'Plan created from your role', done: !!plan && plan.status !== 'ON_HOLD' },
@@ -67,6 +69,7 @@ export const Mine: React.FC<{ openReview: (id: string) => void }> = ({ openRevie
         <div className="text-xs font-bold text-slate-500">Performance · {quarterOf(istToday()).name}</div>
         <h2 className="text-2xl font-extrabold text-slate-900 tracking-tight">My performance plan</h2>
         {plan && <p className="text-sm text-slate-600 mt-0.5">{plan.designation}{plan.department ? ` · ${plan.department}` : ''}{plan.managerName ? ` · Manager: ${plan.managerName}` : ''}</p>}
+        {active && <button type="button" className={`${btnGhost} mt-2`} onClick={() => downloadGoalSheet(plan, data.myName)}><Download className="w-4 h-4" />Goal sheet (PDF)</button>}
       </div>
       <ResultNote note={note} />
       <Drawer open={!!reading} onClose={() => setReading(null)} title={reading?.title || ''} subtitle="Read it to the end, then close this. Reading is recorded; you acknowledge everything together below.">
@@ -133,16 +136,17 @@ export const Mine: React.FC<{ openReview: (id: string) => void }> = ({ openRevie
               {part === 'work' && (
                 <Card title="How I work" subtitle="Behaviour you show at work, rated 1–5 at review time with examples. 'Not observed' is left out of the score, never counted as 0.">
                   {comps.length === 0 ? <Empty text="No behaviours set yet." /> : (
-                    <div className="divide-y divide-slate-100">
-                      {comps.map((x) => {
-                        const tag = String(x.id).startsWith('m_') ? 'For managers' : String(x.id).startsWith('x_') ? 'Role extra' : 'Core';
-                        return (
-                          <div key={x.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
-                            <div className="min-w-0"><div className="text-sm font-bold text-slate-800">{x.name}</div>{x.standard && <div className="text-xs text-slate-500">{x.standard}</div>}</div>
-                            <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${tag === 'Core' ? 'bg-slate-100 text-slate-600' : 'bg-brand-50 text-brand-700'}`}>{tag}</span>
+                    <div className="space-y-3">
+                      {Array.from(new Set(comps.map((x) => groupOf(x)))).map((g) => (
+                        <div key={g}>
+                          <div className="text-[11px] font-bold uppercase tracking-wide text-slate-500">{g}</div>
+                          <div className="divide-y divide-slate-100">
+                            {comps.filter((x) => groupOf(x) === g).map((x) => (
+                              <div key={x.id} className="py-2"><div className="text-sm font-bold text-slate-800">{x.name}</div>{x.standard && <div className="text-xs text-slate-500">{x.standard}</div>}</div>
+                            ))}
                           </div>
-                        );
-                      })}
+                        </div>
+                      ))}
                     </div>
                   )}
                 </Card>
@@ -226,6 +230,8 @@ export const Mine: React.FC<{ openReview: (id: string) => void }> = ({ openRevie
         )}
       </Card>
 
+      {data.reviews.length > 0 && <Card title="My year"><YearSummary /></Card>}
+
       {data.growth.length > 0 && (
         <Card title="My growth plans">
           {data.growth.map((g: any) => (
@@ -237,6 +243,7 @@ export const Mine: React.FC<{ openReview: (id: string) => void }> = ({ openRevie
                 <li key={i}><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={a.done} disabled={g.status !== 'ACTIVE' || busy} onChange={(e) => act('growth-action', { id: g.id, index: i, done: e.target.checked })} />{a.text}</label></li>
               ))}</ul>
               <p className="text-xs text-slate-500 mt-1">Follow-up on {g.reviewDate}{g.outcome ? ` · Outcome: ${g.outcome}` : ''}</p>
+              <GrowthNotes g={g} reload={reload} />
             </div>
           ))}
         </Card>

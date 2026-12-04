@@ -1,49 +1,76 @@
 import React from 'react';
-import { CheckCircle2, ArrowRight } from 'lucide-react';
+import { CheckCircle2, ArrowRight, Check } from 'lucide-react';
 import { pmService } from '../../services/pmService';
-import { pmNav, type Section } from './pmNav';
+import { openSection } from './pmNav';
 import { Loading, useLoad } from '../common/loadUi';
 import { Card, btnBig, btnGhost } from '../leave/ui';
-import { Explain, Intro } from './common';
+import { Empty, Explain } from './common';
+import { istToday, quarterOf } from '../../../shared/pmEngine';
 
-export interface Go { review: (id: string) => void; targets: (planId: string) => void }
+export interface Go { review: (id: string) => void; targets: (planId: string) => void; sopcheck: (id: string) => void }
 
-/** The first screen for everyone: one list of what is waiting for you. The first item gets the big button. */
+const STEPS = ['Set goals', 'Track work', 'Review', 'Grow'];
+
+/** The first screen for everyone: what is waiting for you, where you are this quarter, and your goals. */
 export const Home: React.FC<{ go: Go }> = ({ go }) => {
-  const { data: d, error, loading } = useLoad(() => pmService.get('home'), []);
+  const { data: d, error, loading } = useLoad(() => Promise.all([pmService.get('home'), pmService.get('my').catch(() => null)]).then(([home, my]) => ({ ...home, my })), []);
   if (!d) return <Loading error={error} loading={loading} />;
-  const open = (t: any) => { if (t.go === 'review') go.review(t.id); else if (t.go === 'targets') go.targets(t.id); else pmNav.setSection(t.go as Section); };
-  const groups: [string, string][] = [['me', 'For you'], ['team', 'For your team'], ['hr', 'For HR']];
-  let n = 0;
+  const open = (t: any) => {
+    if (t.go === 'review' && t.id) go.review(t.id);
+    else if (t.go === 'targets' && t.id) go.targets(t.id);
+    else if (t.go === 'sopcheck' && t.id) go.sopcheck(t.id);
+    else openSection(t.go);
+  };
+  const count = d.todo.length;
+  const kpis: any[] = d.my?.plan?.kpis || [];
+  const who: Record<string, string> = { me: 'For you', team: 'For your team', hr: 'For HR' };
   return (
-    <div>
-      <Intro title={`To do${d.name ? `, ${d.name.split(' ')[0]}` : ''}`} what="Everything waiting for you in Performance. When this list is empty, you have nothing to do." />
-      {d.todo.length === 0 ? (
+    <div className="space-y-4">
+      <div>
+        <h2 className="text-2xl font-extrabold text-slate-900 tracking-tight">{d.name ? `Hi ${d.name.split(' ')[0]}, ` : ''}{count === 0 ? 'nothing to do' : `${count} thing${count > 1 ? 's' : ''} to do`}</h2>
+        <p className="text-sm text-slate-500">{quarterOf(istToday()).name}</p>
+      </div>
+
+      <ol aria-label="Where you are" className="grid grid-cols-2 md:grid-cols-4 gap-2">
+        {STEPS.map((label, i) => {
+          const n = i + 1; const done = n < d.step; const here = n === d.step;
+          return (
+            <li key={label} aria-current={here ? 'step' : undefined} className={`rounded-xl border-2 px-3 py-2.5 ${here ? 'border-[#6050D0] bg-brand-50' : done ? 'border-emerald-200 bg-white' : 'border-slate-200 bg-white'}`}>
+              <div className="text-sm font-bold text-slate-900 flex items-center gap-1.5">{done && <Check className="w-4 h-4 text-emerald-600" />}{n}. {label}</div>
+              <div className="text-xs text-slate-500">{done ? 'Done' : here ? 'You are here' : 'Later'}</div>
+            </li>
+          );
+        })}
+      </ol>
+
+      {count === 0 ? (
         <Card><div className="flex items-center gap-2 text-emerald-700 text-sm font-bold"><CheckCircle2 className="w-5 h-5" />You are all caught up.</div></Card>
-      ) : groups.map(([key, label]) => {
-        const items = d.todo.filter((t: any) => t.who === key);
-        if (!items.length) return null;
-        return (
-          <div key={key} className="mb-4">
-            <h3 className="text-xs font-bold uppercase tracking-wide text-slate-500 mb-2">{label}</h3>
-            <div className="space-y-2">
-              {items.map((t: any, i: number) => {
-                const first = n++ === 0;
-                return (
-                  <div key={i} className="flex items-center justify-between gap-3 bg-white border border-slate-200 rounded-xl px-4 py-3">
-                    <span className="text-sm font-semibold text-slate-800">{t.text}</span>
-                    <button className={first ? btnBig : btnGhost} onClick={() => open(t)}>Open <ArrowRight className="w-4 h-4" /></button>
-                  </div>
-                );
-              })}
+      ) : (
+        <div className="space-y-2">
+          {d.todo.map((t: any, i: number) => (
+            <div key={i} className="flex flex-wrap items-center justify-between gap-3 bg-white border border-slate-200 rounded-xl px-4 py-3">
+              <div><div className="text-sm font-bold text-slate-900">{t.text}</div><div className="text-xs text-slate-500">{who[t.who]}</div></div>
+              <button className={i === 0 ? btnBig : btnGhost} onClick={() => open(t)}>Open <ArrowRight className="w-4 h-4" /></button>
             </div>
-          </div>
-        );
-      })}
+          ))}
+        </div>
+      )}
+
+      {d.my?.plan && (
+        <Card title="My goals" right={<button className={btnGhost} onClick={() => openSection('mine')}>{d.my.plan.status === 'ACTIVE' ? '+ Add work' : 'Open'}</button>}>
+          {kpis.length === 0 ? <Empty text="No goals yet." /> : kpis.map((k) => (
+            <div key={k.id} className="flex items-center justify-between gap-3 border-t border-slate-100 first:border-t-0 py-2.5">
+              <div><div className="text-sm font-bold text-slate-800">{k.kpi}</div><div className="text-xs text-slate-500">{k.target ? `Target: ${k.target}` : 'Target not set yet'}</div></div>
+              <span className={`text-xs font-bold whitespace-nowrap ${k.evidence ? 'text-emerald-700' : 'text-slate-400'}`}>{k.evidence ? `${k.evidence} proof${k.evidence > 1 ? 's' : ''}` : 'No proof yet'}</span>
+            </div>
+          ))}
+        </Card>
+      )}
+
       <Explain title="How does Performance work? (1 minute)">
-        <p>You are reviewed on three things: your <b>results</b> (KPIs with targets, 60%), your <b>behaviour</b> (25%) and whether you follow your department's <b>SOPs</b> (15%).</p>
-        <p>Your manager sets your targets, HR approves them, and you acknowledge them. During the quarter you and your manager record the work you do, and you have a short check-in each month.</p>
-        <p>At the end of each quarter: you rate yourself, your manager rates you and talks it through with you, HR approves, and you read it and agree or record that you disagree. Nobody is scored on missing information: "Not observed" is left out, never counted as zero.</p>
+        <p>You are reviewed on <b>results</b> (goals with targets), <b>behaviour</b> and whether you follow your <b>SOPs</b>. Usually 60 / 25 / 15.</p>
+        <p>Your manager sets targets, HR approves, you acknowledge. During the quarter you record work and have a short monthly check-in.</p>
+        <p>At quarter end: you rate yourself, your manager rates you and talks it through, HR approves, you agree or record that you disagree. "Not observed" is left out, never counted as zero.</p>
       </Explain>
     </div>
   );

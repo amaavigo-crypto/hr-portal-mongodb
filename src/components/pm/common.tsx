@@ -96,3 +96,15 @@ export const GuardedButton: React.FC<{ missing: string[]; onClick: () => void; b
 
 export const score = (n: number | null | undefined) => (n === null || n === undefined ? '-' : n.toFixed(2));
 export const when = (iso?: string) => (iso ? new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
+
+/** Round filter buttons, e.g. the behaviour groups. */
+export const Chips: React.FC<{ value: string; onChange: (v: string) => void; items: { key: string; label: string; done?: boolean }[] }> = ({ value, onChange, items }) => (
+  <div className="flex flex-wrap gap-1.5" role="tablist">
+    {items.map((i) => (
+      <button key={i.key} type="button" role="tab" aria-selected={value === i.key} onClick={() => onChange(i.key)}
+        className={`min-h-[36px] px-3.5 rounded-full border text-xs font-bold ${value === i.key ? 'bg-slate-900 border-slate-900 text-white' : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'}`}>
+        {i.label}{i.done ? ' ✓' : ''}
+      </button>
+    ))}
+  </div>
+);

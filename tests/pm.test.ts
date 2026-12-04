@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { __useFakeAdmin } from '../api/_lib/firebaseAdmin.ts';
 import { FakeFirestore } from './fakeFirestore.ts';
 import { routePm } from '../api/_lib/pmApi.ts';
-import { addDays, istToday, quarterOf, scoreReview, weightsProblem, kpiProblem, previousQuarter, quarterByKey, needsExample, nineBoxLevel } from '../shared/pmEngine.ts';
+import { addDays, istToday, previousQuarter, quarterOf, scoreReview, weightsProblem, kpiProblem, quarterByKey, needsExample, nineBoxLevel } from '../shared/pmEngine.ts';
 
 // ---------------------------------------------------------------- pure rules
 {
@@ -84,8 +84,12 @@ async function main() {
   const k = (id: string, kpi: string, weight: number) => ({ id, kra: kpi, kpi, measure: 'task records', weight });
   no(await post(HR, 'tpl-save', { designation: 'Designer', kpis: [k('k1', 'Deliverables on time', 50), k('k2', 'Work accepted without rework', 30)] }), 400, 'UAT 7: KPI weights must total 100');
   okc(await post(HR, 'tpl-save', { designation: 'Designer', kpis: [k('k1', 'Deliverables on time', 60), k('k2', 'Work accepted without rework', 40)] }));
-  const fin = okc(await post(HR, 'setup-save', { step: 'finish' }));
+  no(await post(HR, 'setup-save', { step: 'finish' }), 403, 'HR prepares; only an authorized approver turns it on');
+  okc(await post(HR, 'setup-save', { step: 'submit' }));
+  assert.ok(okc(await get(AP, 'home')).todo.some((t: any) => /turn on/i.test(t.text)), 'the approver is told');
+  const fin = okc(await post(AP, 'setup-save', { step: 'finish' }));
   assert.ok(fin.settings.setupDone);
+  assert.equal(fin.settings.active.version, 1);
 
   // ---- plans start by themselves (UAT 1, UAT 2)
   let plans = okc(await get(HR, 'plans')).items;
@@ -102,7 +106,12 @@ async function main() {
   assert.ok(ex.some((x: any) => x.code === 'NO_TEMPLATE' && x.subjectUid === 'u_d'), 'the missing template is logged with who it affects');
 
   // ---- saving the missing template starts Dev's plan at once (event, not tomorrow)
-  okc(await post(HR, 'tpl-save', { designation: 'Sales Executive', kpis: [k('s1', 'New business closed', 100)] }));
+  const sales = okc(await post(HR, 'tpl-save', { designation: 'Sales Executive', kpis: [k('s1', 'New business closed', 100)] })).item;
+  okc(await post(HR, 'run-daily'));
+  plans = okc(await get(HR, 'plans')).items;
+  assert.equal(planOf('u_d').status, 'ON_HOLD', 'a template nobody approved is not used');
+  no(await post(HR, 'tpl-approve', { id: sales.id }), 403);
+  okc(await post(AP, 'tpl-approve', { id: sales.id }));
   plans = okc(await get(HR, 'plans')).items;
   assert.equal(planOf('u_d').status, 'SET_TARGETS');
 
@@ -177,11 +186,12 @@ async function main() {
   no(await post(A, 'review-manager', { id: rid }), 403, 'nobody does the manager part of their own review');
 
   // ---- manager part
-  const mBody = { id: rid, kpis: { k1: 4, k2: 'NO' }, comps, sops: { 'SOP-BRIEF': 'C', 'SOP-SEC': 'N' }, strengths: 'On-time delivery', improve: 'First-time acceptance', training: 'Advanced motion design', comment: 'A solid quarter overall.' };
+  const mBody = { id: rid, kpis: { k1: 4, k2: 'NO' }, comps, sops: { 'SOP-BRIEF': 'C', 'SOP-SEC': 'N' }, sopDetail: { 'SOP-SEC': { severity: 'MEDIUM', action: 'Redo the security training' } }, strengths: 'On-time delivery', improve: 'First-time acceptance', training: 'Advanced motion design', comment: 'A solid quarter overall.' };
   no(await post(BOSS, 'review-manager', { ...mBody, submit: true }), 400, 'cannot go to HR before the discussion date is entered');
   const c1 = rv.snap.comps[0].id;
   no(await post(BOSS, 'review-manager', { ...mBody, comps: { ...comps, [c1]: 5 }, discussedOn: T, submit: true }), 400, 'a behaviour rated 5 needs an example');
   no(await post(BOSS, 'review-manager', { ...mBody, comps: { ...comps, [c1]: 1 }, compNotes: { [c1]: 'late' }, discussedOn: T, submit: true }), 400, 'a one-word example is not enough');
+  no(await post(BOSS, 'review-manager', { ...mBody, sopDetail: {}, discussedOn: T, submit: true }), 400, 'an SOP problem needs its seriousness and the fix');
   const sub = okc(await post(BOSS, 'review-manager', { ...mBody, discussedOn: T, submit: true }));
   assert.equal(sub.score.results, 4, 'UAT 6: missing evidence ("Not observed") does not produce a negative score');
   assert.ok(sub.score.criticalBreach, 'the critical SOP is flagged');
@@ -254,6 +264,97 @@ async function main() {
   const rep = okc(await get(AP, 'report', { cycle: Q.key }));
   assert.ok(rep.total >= 3 && rep.departments.every((d: any) => d.average === null || d.people >= 3), 'department averages only for groups of 3+');
 
+  await depth();
   console.log('pm: all checks passed');
+}
+
+/** The deeper rules: framework versions, SOP checkpoints and owner, calibration, locking, hand-offs. */
+async function depth() {
+  const rbid = `${CID}_${Q.key}_u_b`;
+  const snapB = okc(await get(B, 'review', { id: rbid })).review.snap;
+  const compsB = Object.fromEntries(snapB.comps.map((x: any) => [x.id, 3]));
+  const mB = { id: rbid, kpis: { k1: 3, k2: 3 }, comps: compsB, sops: { 'SOP-BRIEF': 'C', 'SOP-SEC': 'C' }, comment: 'Steady quarter, nothing unusual.', discussedOn: T };
+
+  // too little evidence is not scored (k2 is 40% of the weight, 50% is needed)
+  no(await post(BOSS, 'review-manager', { ...mB, kpis: { k1: 'NO', k2: 3 }, submit: true }), 400, 'minimum rated KPI weight');
+  okc(await post(BOSS, 'review-manager', { ...mB, submit: true }));
+
+  // calibration: the original is kept and the reason is required
+  no(await post(BOSS_AP, 'review-calibrate', { id: rbid, changes: [{ kind: 'kpi', id: 'k1', rating: 4 }], reason: 'Matches the work shown' }), 403, 'the writer cannot calibrate');
+  no(await post(AP, 'review-calibrate', { id: rbid, changes: [{ kind: 'kpi', id: 'k1', rating: 4 }], reason: 'x' }), 400);
+  const cal = okc(await post(AP, 'review-calibrate', { id: rbid, changes: [{ kind: 'kpi', id: 'k1', rating: 4 }], reason: 'Matches the work shown in the records' }));
+  assert.equal(cal.review.calibration[0].from, 3); assert.equal(cal.review.manager.kpis.k1, 4);
+  assert.equal(okc(await get(B, 'review', { id: rbid })).review.calibration, undefined, 'calibration notes stay with HR');
+
+  // lock: only when finished, and then nothing changes
+  no(await post(AP, 'cycle-lock', { key: Q.key, locked: true }), 400, 'cannot lock with reviews still open');
+  okc(await post(AP, 'review-approve', { id: rbid }));
+  okc(await post(AP, 'review-publish', { id: rbid }));
+  okc(await post(AP, 'cycle-lock', { key: Q.key, locked: true }));
+  no(await post(AP, 'review-amend', { id: rbid, reason: 'Trying to change a locked quarter' }), 400, 'locked');
+  okc(await post(B, 'review-respond', { id: rbid, agree: true }));
+  okc(await post(AP, 'cycle-lock', { key: Q.key, locked: false }));
+
+  // the year view shows the person only what was shared
+  const year = okc(await get(B, 'annual', { year: Q.key.slice(0, 4) }));
+  assert.equal(year.quarters.length, 1); assert.ok(year.average > 0);
+  no(await get(A, 'annual', { uid: 'u_b' }), 404, 'a colleague cannot see it');
+
+  // a new framework version: saved as a draft, in force only after an approver turns it on
+  okc(await post(HR, 'setup-save', { step: 'weights', weights: { results: 60, behaviour: 25, sop: 15 }, roleGroups: [{ id: 'g1', name: 'Sales', designations: ['Sales Executive'], weights: { results: 80, behaviour: 10, sop: 10 } }] }));
+  let plans = okc(await get(HR, 'plans')).items;
+  assert.equal(plans.find((p: any) => p.uid === 'u_d' && p.status !== 'CLOSED').weights.results, 60, 'the draft changes nothing');
+  assert.ok(okc(await get(AP, 'setup')).changed);
+  okc(await post(AP, 'setup-save', { step: 'finish' }));
+  plans = okc(await get(HR, 'plans')).items;
+  assert.equal(plans.find((p: any) => p.uid === 'u_d' && p.status !== 'CLOSED').weights.results, 80, 'role weights apply once approved');
+  assert.equal(okc(await get(B, 'review', { id: rbid })).review.snap.weights.results, 60, 'a finished review keeps the weights it was scored with');
+
+  // SOP checkpoints answered by the process owner
+  okc(await post(HR, 'setup-save', { step: 'sops', sops: [
+    { documentId: 'SOP-SEC', departments: [], designations: [], processOwnerUid: 'u_ap', trainingRequired: true, checkpoints: [{ id: 'p1', text: 'Screen locked', critical: false }, { id: 'p2', text: 'Data kept private', critical: true }] },
+  ] }));
+  okc(await post(HR, 'run-daily'));
+  const training = [...(fdb.stores.get('taskItems')?.values() || [])].filter((t: any) => String(t.id).startsWith('pmsop_'));
+  assert.ok(training.length > 0, 'training tasks are created');
+  okc(await post(HR, 'run-daily'));
+  assert.equal([...fdb.stores.get('taskItems')!.values()].filter((t: any) => String(t.id).startsWith('pmsop_')).length, training.length, 'never twice');
+
+  // reopen Bilal's review on the new SOP list, with a changed manager
+  fdb.seed('leaveRequests', 'l2', { companyId: CID, uid: 'u_a', status: 'REJECTED', from: Q.from, to: Q.to });
+  const prev = previousQuarter(T);
+  okc(await post(HR, 'cycle-open', { key: prev.key }));
+  const pid = `${CID}_${prev.key}_u_b`;
+  const old = okc(await get(B, 'review', { id: pid })).review;
+  assert.equal(old.status, 'SELF'); assert.equal(old.snap.sops[0].checkpoints.length, 2);
+  const cs = Object.fromEntries(old.snap.comps.map((x: any) => [x.id, 3]));
+  okc(await post(B, 'review-self', { id: pid, kpis: { k1: 3, k2: 3 }, comps: cs, achievements: 'Delivered all briefs.', context: [{ type: 'CLIENT', note: 'Client approval came late' }], submit: true }));
+  const checks = okc(await get(AP, 'sop-checks')).items;
+  assert.ok(checks.some((x: any) => x.id === pid && x.items.length === 2), 'the process owner sees only the SOP lines');
+  no(await post(AP, 'review-sop', { id: pid, sops: { 'SOP-SEC#p2': 'N' } }), 400, 'a problem needs seriousness and a fix');
+  okc(await post(AP, 'review-sop', { id: pid, sops: { 'SOP-SEC#p1': 'C', 'SOP-SEC#p2': 'N' }, sopDetail: { 'SOP-SEC#p2': { severity: 'HIGH', action: 'Remove the shared folder' } } }));
+
+  mgr('u_b', 'u_hr');
+  okc(await post(HR, 'run-daily'));
+  const body = { id: pid, kpis: { k1: 3, k2: 3 }, comps: cs, sops: { 'SOP-SEC#p2': 'C' }, comment: 'Reviewed after the handover.', discussedOn: T, submit: true };
+  no(await post(BOSS, 'review-manager', body), 403, 'the old manager no longer does it');
+  const done = okc(await post(HR, 'review-manager', body));
+  assert.equal(done.review.manager.sops['SOP-SEC#p2'], 'N', 'the owner\'s answer stands');
+  assert.ok(done.score.criticalBreach); assert.equal(done.score.sop, 3, 'one of two checkpoints');
+  no(await post(HR, 'review-approve', { id: pid, note: 'Looks right to me.' }), 403, 'the writer cannot approve');
+  assert.equal(okc(await post(AP, 'review-approve-clean', { ids: [pid] })).approved, 0, 'a flagged review is never bulk approved');
+
+  // HR is also an employee: their own unshared review is hidden from them
+  const rows = okc(await get(B, 'reviews', { scope: 'mine' })).items;
+  assert.ok(rows.filter((r: any) => r.id === pid).every((r: any) => r.score === null && r.risk === 0), 'no hints about an unshared review');
+
+  // conduct hand-off: no details, never visible to the person
+  no(await post(A, 'conduct', { uid: 'u_b' }), 403);
+  okc(await post(HR, 'conduct', { uid: 'u_b' }));
+  assert.equal(okc(await get(AP, 'conduct-list')).items.length, 1);
+  assert.equal(okc(await get(HR, 'conduct-list')).items.length, 0, 'approvers only');
+
+  const ins = okc(await post(AP, 'report-insights', { cycle: Q.key }));
+  assert.ok(ins.insights.length > 0 && ins.ai === false);
 }
 main().catch((e) => { console.error(e); process.exit(1); });

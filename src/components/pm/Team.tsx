@@ -1,26 +1,42 @@
 import React, { useState } from 'react';
-import { ArrowLeft, Check, X, Upload } from 'lucide-react';
+import { ArrowLeft, Check, X, Upload, Plus, Trash2 } from 'lucide-react';
 import { pmService } from '../../services/pmService';
 import { Loading, useLoad } from '../common/loadUi';
-import { Card, Field, Notice, btnGhost, btnPrimary, input, todayIst, addDaysIso, useRunner } from '../leave/ui';
+import { Card, ConfirmButton, Drawer, Field, Notice, btnGhost, btnPrimary, input, todayIst, addDaysIso, useRunner } from '../leave/ui';
+import { hrbpService } from '../../services/hrbpService';
+import { RECOMMENDATION_LABEL } from '../../../shared/talentCycle';
+import { GrowthNotes, YearSummary } from './YearSummary';
 import { Empty, GuardedButton, Intro, Note, ResultNote, StatusChip } from './common';
 import { GROWTH_WORDS, kpiProblem } from '../../../shared/pmEngine';
 import type { Go } from './Home';
 
 /** A manager's page: the team at a glance, then each kind of task in its own box. */
 export const Team: React.FC<{ go: Go }> = ({ go }) => {
-  const { data, error, loading, reload } = useLoad(() => pmService.get('team'), []);
+  const { data, error, loading, reload } = useLoad(() => Promise.all([pmService.get('team'), pmService.get('sop-checks').catch(() => ({ items: [] }))]).then(([team, sop]) => ({ ...team, sopChecks: sop.items })), []);
+  const [person, setPerson] = useState<{ uid: string; name: string } | null>(null);
   if (!data) return <Loading error={error} loading={loading} />;
   return (
     <div className="space-y-4">
-      <Intro title="My team" what="The people who report to you: their targets, work to verify, check-ins, reviews and growth plans." todo="Work through the boxes from top to bottom. Empty boxes mean nothing is waiting." />
+      <Intro title="Team" what="Targets, work to verify, check-ins, reviews and growth plans." />
+      <PersonDrawer person={person} close={() => setPerson(null)} />
+      {data.probation?.length > 0 && <ProbationBox items={data.probation} reload={reload} />}
+      {data.sopChecks.some((x: any) => x.pending) && (
+        <Card title="SOP checks" subtitle="You own these processes. Answer only your SOP lines.">
+          {data.sopChecks.filter((x: any) => x.pending).map((x: any) => (
+            <div key={x.id} className="flex items-center justify-between gap-2 border-t border-slate-100 first:border-t-0 py-2 text-sm">
+              <span><b>{x.name}</b> · {x.cycleName} · {x.pending} to answer</span>
+              <button className={btnPrimary} onClick={() => go.sopcheck(x.id)}>Open</button>
+            </div>
+          ))}
+        </Card>
+      )}
       <Card title="People">
         {data.people.length === 0 ? <Empty text="Nobody reports to you in the portal." /> : (
           <table className="w-full text-sm">
             <thead><tr className="text-left text-xs text-slate-500"><th className="py-1">Person</th><th>Targets</th><th>Latest review</th><th className="text-right">Work to verify</th></tr></thead>
             <tbody>{data.people.map((p: any) => (
               <tr key={p.uid} className="border-t border-slate-100">
-                <td className="py-1.5"><b>{p.name}</b><div className="text-xs text-slate-500">{p.designation}</div></td>
+                <td className="py-1.5"><button type="button" className="font-bold underline decoration-slate-300 hover:decoration-slate-700" onClick={() => setPerson({ uid: p.uid, name: p.name })}>{p.name}</button><div className="text-xs text-slate-500">{p.designation}</div></td>
                 <td>{p.plan ? (p.plan.status === 'SET_TARGETS' ? <button className={btnPrimary} onClick={() => go.targets(p.plan.id)}>Set targets</button> : <StatusChip status={p.plan.status} kind="plan" />) : '-'}
                   {p.plan?.status === 'ON_HOLD' && <div className="text-[11px] text-amber-700 mt-0.5">{p.plan.holds.join(' ')}</div>}</td>
                 <td>{p.review ? <button className="text-left" onClick={() => go.review(p.review.id)}><StatusChip status={p.review.status} kind="review" /><div className="text-[11px] text-slate-500">{p.review.cycleName}</div></button> : '-'}</td>
@@ -35,6 +51,64 @@ export const Team: React.FC<{ go: Go }> = ({ go }) => {
       <GrowthBox items={data.growth} reload={reload} />
       <ImportBox reload={reload} />
     </div>
+  );
+};
+
+const PersonDrawer: React.FC<{ person: { uid: string; name: string } | null; close: () => void }> = ({ person, close }) => {
+  const { busy, note, run } = useRunner();
+  return (
+    <Drawer open={!!person} onClose={close} title={person?.name || ''} subtitle="Year summary">
+      {person && (
+        <div className="space-y-4">
+          <YearSummary key={person.uid} uid={person.uid} />
+          <div className="border-t border-slate-100 pt-3">
+            <p className="text-xs text-slate-500 mb-1.5">Misconduct is not a performance score. Handing over tells an approver, stores no details, and changes no rating.</p>
+            <ResultNote note={note} />
+            <ConfirmButton className={btnGhost} disabled={busy} question="Hand over to the separate conduct process?" yes="Hand over" onConfirm={() => run(async () => { await pmService.post('conduct', { uid: person.uid }); }, 'Handed over. Tell the approver the details directly.')}>Hand over a conduct matter…</ConfirmButton>
+          </div>
+        </div>
+      )}
+    </Drawer>
+  );
+};
+
+/** Probation reviews are kept by HR Business Partner; managers can write them here too. */
+const ProbationBox: React.FC<{ items: any[]; reload: () => void }> = ({ items, reload }) => {
+  const [open, setOpen] = useState('');
+  const blank = { rating: '', kpiPct: '', recommendation: '', strengths: '', improvements: '' };
+  const [f, setF] = useState(blank);
+  const { busy, note, run } = useRunner();
+  const missing = [!f.rating && 'you pick a rating', !f.recommendation && 'you pick a recommendation', f.strengths.trim().length < 5 && 'you write what is going well', f.improvements.trim().length < 5 && 'you write what to improve'].filter(Boolean) as string[];
+  return (
+    <Card title="Probation reviews">
+      <ResultNote note={note} />
+      {items.map((p) => {
+        const id = `${p.id}_${p.key}`;
+        return (
+          <div key={id} className="border-t border-slate-100 first:border-t-0 py-2">
+            <div className="flex items-center justify-between gap-2 text-sm">
+              <span><b>{p.name}</b> · {p.label}{p.final ? ' (final)' : ''} · due {p.dueOn}</span>
+              {open !== id && <button className={btnPrimary} onClick={() => { setOpen(id); setF(blank); }}>Write review</button>}
+            </div>
+            {open === id && (
+              <div className="mt-2 space-y-2">
+                <div className="grid md:grid-cols-3 gap-2">
+                  <Field label="Overall rating"><select className={input} value={f.rating} onChange={(e) => setF({ ...f, rating: e.target.value })}><option value="">Pick…</option>{[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}</select></Field>
+                  <Field label="Goals met % (optional)"><input type="number" min={0} max={200} className={input} value={f.kpiPct} onChange={(e) => setF({ ...f, kpiPct: e.target.value })} /></Field>
+                  <Field label="Recommendation"><select className={input} value={f.recommendation} onChange={(e) => setF({ ...f, recommendation: e.target.value })}><option value="">Pick…</option>{Object.entries(RECOMMENDATION_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
+                </div>
+                <Note label="What is going well" rows={2} value={f.strengths} onChange={(v) => setF({ ...f, strengths: v })} />
+                <Note label="What to improve" rows={2} value={f.improvements} onChange={(v) => setF({ ...f, improvements: v })} />
+                <div className="flex gap-2 items-start">
+                  <GuardedButton busy={busy} missing={missing} onClick={() => run(async () => { await hrbpService.post('prob-feedback', { id: p.id, key: p.key, rating: Number(f.rating), kpiPct: f.kpiPct === '' ? undefined : Number(f.kpiPct), recommendation: f.recommendation, strengths: f.strengths, improvements: f.improvements }); setOpen(''); await reload(); }, 'Probation review sent.')}>Submit</GuardedButton>
+                  <button className={btnGhost} onClick={() => setOpen('')}>Cancel</button>
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </Card>
   );
 };
 
@@ -108,7 +182,7 @@ const GrowthBox: React.FC<{ items: any[]; reload: () => void }> = ({ items, relo
           <div className="flex items-center justify-between gap-2">
             <span className="text-sm"><b>{g.name}</b> · {GROWTH_WORDS[g.type as keyof typeof GROWTH_WORDS]} after {g.cycleName}</span>
             <span className="flex gap-2 items-center"><StatusChip status={g.status} kind="growth" />
-              {g.status === 'PROPOSED' && edit?.id !== g.id && <button className={btnPrimary} onClick={() => setEdit({ id: g.id, type: g.type, objective: g.objective, expected: g.expected || '', support: g.support || '', reviewDate: g.reviewDate, actions: [...g.actions, { text: '' }] })}>Check and confirm</button>}
+              {g.status === 'PROPOSED' && edit?.id !== g.id && <button className={btnPrimary} onClick={() => setEdit({ id: g.id, type: g.type, objective: g.objective, expected: g.expected || '', support: g.support || '', gap: g.gap || '', evidenceNote: g.evidenceNote || '', startDate: g.startDate || todayIst(), reviewDate: g.reviewDate, actions: [...g.actions, { text: '' }] })}>Check and confirm</button>}
               {g.status === 'ACTIVE' && <CloseGrowth g={g} reload={reload} />}
             </span>
           </div>
@@ -116,14 +190,17 @@ const GrowthBox: React.FC<{ items: any[]; reload: () => void }> = ({ items, relo
             <div className="mt-2 space-y-2">
               <Field label="Type"><select className={input} value={edit.type} onChange={(e) => setEdit({ ...edit, type: e.target.value })}>{Object.entries(GROWTH_WORDS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
               <Note label="Objective" rows={2} value={edit.objective} onChange={(v) => setEdit({ ...edit, objective: v })} />
+              {edit.type !== 'RECOGNITION' && <div className="grid md:grid-cols-2 gap-2"><Note label="The gap" rows={2} value={edit.gap} onChange={(v) => setEdit({ ...edit, gap: v })} /><Note label="Based on (what you saw, with dates)" rows={2} value={edit.evidenceNote} onChange={(v) => setEdit({ ...edit, evidenceNote: v })} /></div>}
               {edit.type === 'IMPROVEMENT' && <div className="grid md:grid-cols-2 gap-2"><Note label="Expected standard" rows={2} value={edit.expected} onChange={(v) => setEdit({ ...edit, expected: v })} /><Note label="Support you will give" rows={2} value={edit.support} onChange={(v) => setEdit({ ...edit, support: v })} /></div>}
               {edit.type !== 'RECOGNITION' && <Field label="Actions (training, coaching, a stretch task…)">
                 <div className="space-y-1">{edit.actions.map((a: any, i: number) => <input key={i} className={input} value={a.text} placeholder={`Action ${i + 1}`} onChange={(e) => { const actions = edit.actions.map((x: any, j: number) => (j === i ? { ...x, text: e.target.value } : x)); if (i === actions.length - 1 && e.target.value) actions.push({ text: '' }); setEdit({ ...edit, actions }); }} />)}</div>
               </Field>}
+              <Field label="Start date"><input type="date" className={input} value={edit.startDate} onChange={(e) => setEdit({ ...edit, startDate: e.target.value })} /></Field>
               <Field label="Follow-up date"><input type="date" className={input} min={addDaysIso(todayIst(), 1)} value={edit.reviewDate} onChange={(e) => setEdit({ ...edit, reviewDate: e.target.value })} /></Field>
               <div className="flex gap-2 items-start"><GuardedButton busy={busy} missing={missing} onClick={() => save(true)}>Confirm and share</GuardedButton><button className={btnGhost} onClick={() => save(false)}>Save for later</button><button className={btnGhost} onClick={() => setEdit(null)}>Cancel</button></div>
             </div>
           )}
+          {g.status === 'ACTIVE' && <GrowthNotes g={g} reload={reload} />}
         </div>
       ))}
     </Card>
@@ -164,32 +241,48 @@ export const ImportBox: React.FC<{ reload: () => void }> = ({ reload }) => {
 
 /** The manager fills one box per KPI. "Send to HR" stays locked until every target is filled and weights total 100. */
 export const TargetsScreen: React.FC<{ id: string; back: () => void }> = ({ id, back }) => {
-  const { data, error, loading } = useLoad(() => pmService.get('plan', { id }), [id]);
+  const { data, error, loading, reload } = useLoad(() => pmService.get('plan', { id }), [id]);
   const [kpis, setKpis] = useState<any[] | null>(null);
+  const [removed, setRemoved] = useState<string[]>([]);
   const { busy, note, run } = useRunner();
   if (!data) return <Loading error={error} loading={loading} />;
   const plan = data.plan;
   const rows = kpis || plan.kpis.map((k: any) => ({ ...k }));
+  const setRow = (i: number, patch: any) => setKpis(rows.map((x: any, j: number) => (j === i ? { ...x, ...patch } : x)));
   const total = rows.reduce((s: number, k: any) => s + (Number(k.weight) || 0), 0);
   const weightProblem = kpiProblem(rows.map((k: any) => ({ ...k, weight: Number(k.weight) })));
-  const missing = [...rows.filter((k: any) => !String(k.target || '').trim()).map((k: any) => `a target for "${k.kpi}"`), ...(weightProblem ? [weightProblem.replace(/\.$/, '')] : [])];
-  const save = (send: boolean) => run(async () => { await pmService.post('plan-targets', { id, kpis: rows.map((k: any) => ({ id: k.id, target: k.target, weight: Number(k.weight) })), send }); if (send) back(); }, send ? 'Sent to HR for approval.' : 'Saved.');
+  const missing = [...rows.filter((k: any) => !String(k.target || '').trim()).map((k: any) => `a target for "${k.kpi || 'the new goal'}"`), ...(weightProblem ? [weightProblem.replace(/\.$/, '')] : [])];
+  const body = (send: boolean) => ({
+    id, send, remove: removed,
+    kpis: rows.filter((k: any) => !k.isNew).map((k: any) => ({ id: k.id, target: k.target, weight: Number(k.weight) })),
+    add: rows.filter((k: any) => k.isNew).map((k: any) => ({ kra: k.kra, kpi: k.kpi, measure: k.measure, weight: Number(k.weight), target: k.target })),
+  });
+  // After saving, read the plan again so new goals carry their real ids.
+  const save = (send: boolean) => run(async () => { await pmService.post('plan-targets', body(send)); if (send) { back(); return; } await reload(); setKpis(null); setRemoved([]); }, send ? 'Sent to HR for approval.' : 'Saved.');
   return (
     <div>
       <button className={`${btnGhost} mb-3`} onClick={back}><ArrowLeft className="w-4 h-4" />Back</button>
-      <Intro title={`Targets for ${plan.name}`} what={`${plan.designation} · ${plan.department}. The KPIs come from HR's template for this role. You set the numbers.`} todo="Fill one target per KPI (a number, a % or a deadline), then press Send to HR." />
+      <Intro title={`Targets for ${plan.name}`} what={`${plan.designation} · ${plan.department}. The KPIs come from HR's template for this role. You set the numbers.`} todo="One target per goal (number, % or deadline), then Send to HR." />
       {plan.hrNote && <Notice tone="warn">HR asked for a change: "{plan.hrNote}"</Notice>}
       <ResultNote note={note} />
       {!data.canSetTargets ? <Notice tone="info">These targets are not waiting for you ({plan.status.replace(/_/g, ' ').toLowerCase()}).</Notice> : (
         <Card>
           <div className="space-y-3">
             {rows.map((k: any, i: number) => (
-              <div key={k.id} className="grid md:grid-cols-[1fr_1fr_90px] gap-2 items-end border-b border-slate-100 pb-3">
-                <div><b className="text-sm">{k.kpi}</b><div className="text-xs text-slate-500">{k.kra}{k.measure ? ` · measured by ${k.measure}` : ''}</div></div>
-                <Field label="Target"><input className={input} value={k.target || ''} placeholder="e.g. 20 per month, 95% on time" onChange={(e) => setKpis(rows.map((x: any, j: number) => (j === i ? { ...x, target: e.target.value } : x)))} /></Field>
-                <Field label="Weight %"><input type="number" min={1} max={100} className={input} value={k.weight} onChange={(e) => setKpis(rows.map((x: any, j: number) => (j === i ? { ...x, weight: e.target.value } : x)))} /></Field>
+              <div key={k.id} className="grid md:grid-cols-[1fr_1fr_90px_auto] gap-2 items-end border-b border-slate-100 pb-3">
+                {k.isNew ? (
+                  <div className="space-y-1">
+                    <input aria-label="Goal" className={input} placeholder="Goal (what is delivered)" value={k.kpi} onChange={(e) => setRow(i, { kpi: e.target.value })} />
+                    <input aria-label="Area" className={input} placeholder="Area (required)" value={k.kra} onChange={(e) => setRow(i, { kra: e.target.value })} />
+                    <input aria-label="Measured by" className={input} placeholder="Measured by" value={k.measure} onChange={(e) => setRow(i, { measure: e.target.value })} />
+                  </div>
+                ) : <div><b className="text-sm">{k.kpi}</b><div className="text-xs text-slate-500">{k.kra}{k.measure ? ` · measured by ${k.measure}` : ''}</div></div>}
+                <Field label="Target"><input className={input} value={k.target || ''} placeholder="e.g. 20 per month, 95% on time" onChange={(e) => setRow(i, { target: e.target.value })} /></Field>
+                <Field label="Weight %"><input type="number" min={1} max={100} className={input} value={k.weight} onChange={(e) => setRow(i, { weight: e.target.value })} /></Field>
+                <button type="button" aria-label="Remove goal" className={btnGhost} onClick={() => { if (!k.isNew) setRemoved([...removed, k.id]); setKpis(rows.filter((_: any, j: number) => j !== i)); }}><Trash2 className="w-4 h-4" /></button>
               </div>
             ))}
+            <button type="button" className={btnGhost} onClick={() => setKpis([...rows, { id: `new${Date.now()}`, isNew: true, kra: '', kpi: '', measure: '', target: '', weight: 0 }])}><Plus className="w-4 h-4" />Add a goal</button>
             <p className={`text-xs font-bold ${total === 100 ? 'text-emerald-700' : 'text-rose-700'}`}>Weights total: {total}% {total === 100 ? '✓' : '(must be 100%)'}</p>
             <div className="flex gap-2 items-start"><GuardedButton busy={busy} missing={missing} onClick={() => save(true)}>Send to HR</GuardedButton><button className={btnGhost} disabled={busy || !!weightProblem} onClick={() => save(false)}>Save for later</button></div>
           </div>

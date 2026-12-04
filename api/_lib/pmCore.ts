@@ -2,7 +2,7 @@
  * Performance Management: shared plumbing for every /api/pm action.
  *
  * Nine server-only collections, each record carrying its companyId so companies never see each other's data:
- *   pmSettings   one per company: weights, behaviours, SOP library, timings
+ *   pmSettings   one per company: framework (draft + approved versions), SOP library, timings
  *   pmTemplates  KRA/KPI template per designation
  *   pmPlans      one per employee per role period (KPIs + targets, behaviours, SOPs with acknowledgement)
  *   pmEvidence   work done, linked to a KPI, verified by the manager
@@ -10,12 +10,15 @@
  *   pmCycles     one per company per quarter
  *   pmReviews    one per employee per quarter, with a frozen copy of the plan it was scored against
  *   pmDevPlans   development / improvement / recognition plan that follows a review
- *   pmLog        audit trail and exceptions (told apart by `kind`)
+ *   pmLog        audit trail, exceptions and conduct hand-offs (told apart by `kind`)
  */
 import { adminDb } from './firebaseAdmin.js';
 import type { AuthContext } from './authContext.js';
 import { loadPeople, loadProfiles, notify, type Person } from './leaveCore.js';
-import { DEFAULT_COMPETENCIES, DEFAULT_WEIGHTS, istToday, type Competency, type Weights } from '../../shared/pmEngine.js';
+import {
+  DEFAULT_COMPETENCIES, DEFAULT_MIN_RATED, DEFAULT_WEIGHTS, istToday,
+  type Checkpoint, type Competency, type Framework, type FrameworkVersion, type RoleGroup, type Weights,
+} from '../../shared/pmEngine.js';
 
 export const COLL = {
   settings: 'pmSettings', templates: 'pmTemplates', plans: 'pmPlans', evidence: 'pmEvidence', checkins: 'pmCheckins',
@@ -71,6 +74,8 @@ export interface C {
   isApprover: boolean;
   /** may see grouped figures */
   canReports: boolean;
+  /** names of the departments this person heads (limits what a department head sees in Reports) */
+  headOf: string[];
   system: boolean;
 }
 
@@ -82,10 +87,11 @@ export async function load(ctx: AuthContext): Promise<C> {
   const manager = new Map<string, string>();
   for (const p of people) manager.set(p.uid, profiles.get(p.uid)?.managerUid || '');
   const me = byUid.get(ctx.uid);
-  const heads = depts.docs.some((d: any) => { const h = byUid.get(String((d.data() as any).headUserId || '')); return !!h && h.uid === ctx.uid; });
+  const headOf: string[] = depts.docs.map((d: any) => d.data() as any)
+    .filter((x: any) => byUid.get(String(x.headUserId || ''))?.uid === ctx.uid).map((x: any) => str(x.name, 80)).filter(Boolean);
   const isHr = ctx.isCompanyAdmin || ctx.perms.includes('pm.manage');
   const isApprover = ctx.isCompanyAdmin || ctx.perms.includes('pm.approve');
-  return { ctx, cid, people, byUid, who: me?.name || ctx.email, me, manager, isHr, isApprover, canReports: isHr || isApprover || ctx.perms.includes('pm.view') || heads, system: false };
+  return { ctx, cid, people, byUid, who: me?.name || ctx.email, me, manager, isHr, isApprover, canReports: isHr || isApprover || ctx.perms.includes('pm.view') || headOf.length > 0, headOf, system: false };
 }
 
 /** Work done by the system itself (the daily job): no signed-in person. */
@@ -103,33 +109,48 @@ export const isManagerOf = (c: C, uid: string) => !!uid && managerOf(c, uid) ===
 export const hasReports = (c: C, uid: string) => active(c).some((p) => managerOf(c, p.uid) === uid);
 /** The person, their manager, HR and approvers may see one person's records. */
 export const canSee = (c: C, uid: string) => c.ctx.uid === uid || isManagerOf(c, uid) || c.isHr || c.isApprover;
-export const hrUids = async (c: C): Promise<string[]> => {
+const holdersOf = async (c: C, perm: string): Promise<string[]> => {
   const snap = await db().collection('employees').where('companyId', '==', c.cid).get();
   const out: string[] = [];
   for (const d of snap.docs) {
     const x = d.data() as any;
     const perms: string[] = Array.isArray(x.perms) ? x.perms : Array.isArray(x.permissions) ? x.permissions : [];
-    if (x.active !== false && (x.isCompanyAdmin === true || perms.includes('pm.manage'))) out.push(String(x.authUid || d.id));
+    if (x.active !== false && (x.isCompanyAdmin === true || perms.includes(perm))) out.push(String(x.authUid || d.id));
   }
   return out;
 };
+export const hrUids = (c: C) => holdersOf(c, 'pm.manage');
+export const approverUids = (c: C) => holdersOf(c, 'pm.approve');
 
 // ------------------------------------------------------------------ settings
 
-export interface SopDef { documentId: string; title: string; departments: string[]; designations: string[]; critical: boolean }
-export interface Timing { selfDays: number; managerDays: number; hrDays: number; publishDelayDays: number; remindEvery: number; escalateAfter: number }
-export interface Settings extends Doc {
-  weights: Weights; competencies: Competency[]; managerExtras: boolean; sops: SopDef[]; timing: Timing;
-  feedUrl: string; feedLast: string; setupDone: boolean; setupDoneAt: string; aiOn: boolean;
+export interface SopDef {
+  documentId: string; title: string; departments: string[]; designations: string[]; critical: boolean;
+  checkpoints?: Checkpoint[]; processOwnerUid?: string; trainingRequired?: boolean; effectiveFrom?: string; reviewDate?: string;
 }
+export interface Timing { selfDays: number; managerDays: number; hrDays: number; publishDelayDays: number; remindEvery: number; escalateAfter: number }
+/** The top-level weights / behaviours / role groups are HR's working copy. Only `active` (approved) is used by plans and reviews. */
+export interface Settings extends Doc {
+  weights: Weights; competencies: Competency[]; managerExtras: boolean; roleGroups: RoleGroup[]; minRatedShare: number; sops: SopDef[]; timing: Timing;
+  feedUrl: string; feedLast: string; setupDone: boolean; setupDoneAt: string; aiOn: boolean;
+  active: FrameworkVersion | null; scheduled: FrameworkVersion | null; history: FrameworkVersion[];
+  submittedBy: string; submittedAt: string;
+}
+export const draftFramework = (s: Settings): Framework => clean({ weights: s.weights, roleGroups: s.roleGroups, competencies: s.competencies, managerExtras: s.managerExtras, minRatedShare: s.minRatedShare });
+/** The framework in force: the approved one, or the working copy before the first approval. */
+export const frameworkOf = (s: Settings): FrameworkVersion => s.active || { ...draftFramework(s), version: 0, effectiveFrom: '', approvedBy: '', approvedAt: '' };
 export const DEFAULT_TIMING: Timing = { selfDays: 7, managerDays: 7, hrDays: 5, publishDelayDays: 2, remindEvery: 3, escalateAfter: 7 };
 export async function settingsOf(cid: string): Promise<Settings> {
   const d = (await get(cid, 'settings', cid)) as Settings | null;
   const base: Settings = {
-    id: cid, companyId: cid, weights: { ...DEFAULT_WEIGHTS }, competencies: DEFAULT_COMPETENCIES.map((x) => ({ ...x })), managerExtras: true, sops: [],
+    id: cid, companyId: cid, weights: { ...DEFAULT_WEIGHTS }, competencies: DEFAULT_COMPETENCIES.map((x) => ({ ...x })), managerExtras: true, roleGroups: [], minRatedShare: DEFAULT_MIN_RATED, sops: [],
     timing: { ...DEFAULT_TIMING }, feedUrl: '', feedLast: '', setupDone: false, setupDoneAt: '', aiOn: false,
+    active: null, scheduled: null, history: [], submittedBy: '', submittedAt: '',
   };
-  return d ? { ...base, ...d, timing: { ...DEFAULT_TIMING, ...(d.timing || {}) } } : base;
+  const s: Settings = d ? { ...base, ...d, timing: { ...DEFAULT_TIMING, ...(d.timing || {}) } } : base;
+  // Companies set up before framework approval existed: what they run today counts as version 1.
+  if (s.setupDone && !s.active) s.active = { ...draftFramework(s), version: 1, effectiveFrom: s.setupDoneAt.slice(0, 10), approvedBy: 'Existing setup', approvedAt: s.setupDoneAt };
+  return s;
 }
 
 // ------------------------------------------------------------------ audit trail and exceptions
@@ -159,6 +180,7 @@ export const EXCEPTIONS: Record<string, { label: string; behaviour: Behaviour }>
   ROLE_CHANGED: { label: 'Department or designation changed', behaviour: 'LOG' },
   MANAGER_CHANGED: { label: 'Manager changed', behaviour: 'LOG' },
   SOP_VERSION_CHANGED: { label: 'SOP has a new version', behaviour: 'LOG' },
+  SOP_REVIEW_DUE: { label: 'SOP is due for review', behaviour: 'REMIND' },
   EXTENDED_LEAVE: { label: 'Long approved leave in the review period', behaviour: 'LOG' },
   NO_SOP: { label: 'No SOP applies to a department', behaviour: 'LOG' },
   IMPORT_UNMATCHED: { label: 'Imported work could not be matched', behaviour: 'LOG' },

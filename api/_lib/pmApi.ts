@@ -5,20 +5,32 @@
  */
 import { authErrorResponse, requireActiveTenant, featureGate } from './authContext.js';
 import { adminDb } from './firebaseAdmin.js';
-import { REVIEW_WORDS, istToday, previousQuarter } from '../../shared/pmEngine.js';
-import { SETUP_ROUTES } from './pmSetup.js';
+import { REVIEW_WORDS, addDays, istToday, previousQuarter } from '../../shared/pmEngine.js';
+import { hasFeature } from './access.js';
+import { SETUP_ROUTES, draftChanged, releaseScheduled } from './pmSetup.js';
 import { OPEN_PLAN, PLAN_ROUTES, openPlanOf, planReminders, planView, syncPlans } from './pmPlans.js';
 import { WORK_ROUTES, checkinReminders, generateCheckins, runFeed } from './pmWork.js';
-import { REVIEW_ROUTES, autoOpen, releaseHeld, reviewDaily, visible } from './pmReviews.js';
+import { REVIEW_ROUTES, autoOpen, releaseHeld, reviewDaily, sopChecksFor, visible } from './pmReviews.js';
 import { GROWTH_ROUTES, growthReminders } from './pmGrowth.js';
 import {
-  active, fail, get, hasReports, isManagerOf, list, load, loadSystem, ok, reportsOf, settingsOf,
+  active, fail, frameworkOf, get, hasReports, list, load, loadSystem, managerOf, ok, reportsOf, settingsOf,
   type C, type Result, type Route,
 } from './pmCore.js';
 
 export interface PmRequest { method: string; action: string; query: Record<string, any>; body?: any; headers: Record<string, any> }
 
 type Todo = { text: string; go: string; id?: string; who: 'me' | 'team' | 'hr' };
+
+/** Probation reviews (kept by HR Business Partner) that this manager has to write, shown here so nothing is missed. */
+async function probationDue(c: C): Promise<{ id: string; name: string; key: string; label: string; dueOn: string; final: boolean }[]> {
+  if (!(await hasFeature(c.cid, 'hrbp'))) return [];
+  const snap = await adminDb().collection('hrbpItems').where('companyId', '==', c.cid).where('kind', '==', 'prob').get();
+  const soon = addDays(istToday(), 7);
+  return snap.docs.map((d: any) => d.data() as any)
+    .filter((p: any) => p.status === 'ACTIVE' && p.uid !== c.ctx.uid && p.managerUid === c.ctx.uid)
+    .flatMap((p: any) => (p.milestones || []).filter((m: any) => m.status === 'PENDING' && m.dueOn <= soon).slice(0, 1)
+      .map((m: any) => ({ id: p.id, name: p.name, key: m.key, label: m.label, dueOn: m.dueOn, final: !!m.final })));
+}
 
 /** One list per person: everything waiting for them, most important first. */
 async function home(c: C): Promise<Result> {
@@ -44,7 +56,8 @@ async function home(c: C): Promise<Result> {
   // ---- my team
   const team = new Set(reportsOf(c, uid).map((p) => p.uid));
   for (const p of plans.filter((x) => team.has(x.uid) && x.status === 'SET_TARGETS')) todo.push({ who: 'team', go: 'targets', id: p.id, text: `Set targets for ${p.name}${p.hrNote ? ' (HR asked for a change)' : ''}` });
-  for (const r of reviews.filter((x) => x.uid !== uid && (x.managerUid === uid || team.has(x.uid)))) {
+  // Whoever manages the person today does the manager's part.
+  for (const r of reviews.filter((x) => x.uid !== uid && (managerOf(c, x.uid) || x.managerUid) === uid)) {
     if (r.status === 'MANAGER') todo.push({ who: 'team', go: 'review', id: r.id, text: `Review ${r.name} for ${r.cycleName} (due ${r.managerDue})${r.hrReturnNote ? ' (HR asked for a change)' : ''}` });
     if (r.status === 'SELF' && t > r.selfDue) todo.push({ who: 'team', go: 'review', id: r.id, text: `${r.name}'s self-review is overdue: you can continue without it` });
   }
@@ -56,10 +69,15 @@ async function home(c: C): Promise<Result> {
     if (g.status === 'ACTIVE' && g.reviewDate <= t) todo.push({ who: 'team', go: 'team', text: `Follow up on ${g.name}'s plan (follow-up date ${g.reviewDate})` });
   }
 
+  for (const p of await probationDue(c)) todo.push({ who: 'team', go: 'team', id: `prob_${p.id}`, text: `${p.name}: ${p.label} probation review (due ${p.dueOn})` });
+  const sopChecks = (await sopChecksFor(c)).filter((x) => x.pending > 0);
+  for (const x of sopChecks) todo.push({ who: 'team', go: 'sopcheck', id: x.id, text: `Check SOP steps for ${x.name} (you own the process)` });
+
   // ---- HR
   let canOpen = '';
   if (c.isHr) {
-    if (!s.setupDone) todo.push({ who: 'hr', go: 'setup', text: 'Finish Performance setup (about 30 minutes, 5 steps)' });
+    if (!s.setupDone) todo.push({ who: 'hr', go: 'setup', text: s.submittedAt ? 'Performance setup is waiting for an approver' : 'Finish Performance setup (3 steps)' });
+    for (const g of growth.filter((x) => x.status === 'ACTIVE' && x.type === 'IMPROVEMENT' && !x.hrReviewedBy && x.uid !== uid && x.managerUid !== uid)) todo.push({ who: 'hr', go: 'plans', id: `growth_${g.id}`, text: `Look over ${g.name}'s improvement plan` });
     const hrCheck = plans.filter((p) => p.status === 'HR_CHECK' && p.uid !== uid);
     if (hrCheck.length) todo.push({ who: 'hr', go: 'plans', text: `Approve targets for ${hrCheck.length} ${hrCheck.length > 1 ? 'people' : 'person'}` });
     const held = plans.filter((p) => p.status === 'ON_HOLD');
@@ -67,15 +85,25 @@ async function home(c: C): Promise<Result> {
     const prev = previousQuarter(t);
     if (s.setupDone && s.setupDoneAt.slice(0, 10) <= prev.to && !(await get(c.cid, 'cycles', `${c.cid}_${prev.key}`))) { canOpen = prev.key; todo.push({ who: 'hr', go: 'reviews', text: `Open the ${prev.name} reviews` }); }
   }
+  if (c.isApprover) {
+    if (s.submittedAt) todo.push({ who: 'hr', go: 'setup', text: s.setupDone ? 'Approve the changed Performance settings' : 'Approve and turn on Performance' });
+    else if (s.setupDone && draftChanged(s)) todo.push({ who: 'hr', go: 'setup', text: 'Performance settings changed and are waiting to be turned on' });
+    const tpl = (await list(c.cid, 'templates')).filter((x) => x.pending);
+    if (s.setupDone && tpl.length) todo.push({ who: 'hr', go: 'setup', text: `Approve ${tpl.length} goal template${tpl.length > 1 ? 's' : ''}` });
+  }
   if (c.isHr || c.isApprover) {
-    const toApprove = reviews.filter((r) => r.status === 'HR' && r.uid !== uid && r.managerUid !== uid);
+    const toApprove = reviews.filter((r) => r.status === 'HR' && r.uid !== uid && r.managerUid !== uid && r.managerByUid !== uid);
     if (toApprove.length) todo.push({ who: 'hr', go: 'reviews', text: `Approve ${toApprove.length} review${toApprove.length > 1 ? 's' : ''} (risky ones are at the top)` });
     for (const r of reviews.filter((x) => x.status === 'DISPUTED' && x.uid !== uid)) todo.push({ who: 'hr', go: 'review', id: r.id, text: `${r.name} disagrees with their ${r.cycleName} review` });
   }
   const blocks = logs.filter((x) => x.kind === 'EXCEPTION' && x.behaviour === 'BLOCK').length;
   if (c.isHr && blocks) todo.push({ who: 'hr', go: 'exceptions', text: `${blocks} thing${blocks > 1 ? 's are' : ' is'} blocking someone's plan or review` });
 
-  return ok({ todo, isHr: c.isHr, isApprover: c.isApprover, isManager, canReports: c.canReports, setupDone: s.setupDone, canOpen, openExceptions: logs.filter((x) => x.kind === 'EXCEPTION').length, name: c.me?.name || '' });
+  // Where this person stands this quarter, for the four-step bar: 1 set goals, 2 track work, 3 review, 4 grow.
+  const open = reviews.some((r) => r.uid === uid && ['SELF', 'MANAGER', 'HR', 'APPROVED', 'PUBLISHED', 'DISPUTED'].includes(r.status));
+  const growing = growth.some((g) => g.uid === uid && g.status === 'ACTIVE');
+  const step = mine?.status !== 'ACTIVE' ? 1 : open ? 3 : growing ? 4 : 2;
+  return ok({ todo, step, isHr: c.isHr, isApprover: c.isApprover, isManager, canReports: c.canReports, setupDone: s.setupDone, canOpen, openExceptions: logs.filter((x) => x.kind === 'EXCEPTION').length, name: c.me?.name || '' });
 }
 
 /** Everything about me on one screen. */
@@ -84,12 +112,13 @@ async function my(c: C): Promise<Result> {
   const [s, plans, evidence, checkins, reviews, growth] = await Promise.all([settingsOf(c.cid), list(c.cid, 'plans', { uid }), list(c.cid, 'evidence', { uid }), list(c.cid, 'checkins', { uid }), list(c.cid, 'reviews', { uid }), list(c.cid, 'growth', { uid })]);
   const plan = openPlanOf(plans, uid);
   return ok({
-    weights: s.weights,
+    weights: plan?.weights || frameworkOf(s).weights,
     plan: plan ? await planView(c, plan) : null,
     pastPlans: plans.filter((p) => p.status === 'CLOSED').map((p) => ({ id: p.id, designation: p.designation, department: p.department, effectiveFrom: p.effectiveFrom, effectiveTo: p.effectiveTo })),
     evidence: evidence.filter((e) => !plan || e.planId === plan.id).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 100),
     checkins: checkins.sort((a, b) => b.month.localeCompare(a.month)).slice(0, 6),
     reviews: reviews.sort((a, b) => b.cycleKey.localeCompare(a.cycleKey)).map((r) => ({ ...visible(c, r), statusText: REVIEW_WORDS[r.status] || r.status })),
+    myName: c.me?.name || '',
     growth: growth.filter((g) => g.status !== 'PROPOSED').sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))),
   });
 }
@@ -99,7 +128,8 @@ async function team(c: C): Promise<Result> {
   const uid = c.ctx.uid;
   const people = reportsOf(c, uid);
   const ids = new Set(people.map((p) => p.uid));
-  if (!ids.size && !c.isHr) return ok({ people: [], evidence: [], checkins: [], growth: [] });
+  const probation = await probationDue(c);
+  if (!ids.size && !c.isHr) return ok({ people: [], evidence: [], checkins: [], growth: [], probation });
   const [plans, evidence, checkins, reviews, growth] = await Promise.all([list(c.cid, 'plans'), list(c.cid, 'evidence', { status: 'PENDING' }), list(c.cid, 'checkins', { status: 'DUE' }), list(c.cid, 'reviews'), list(c.cid, 'growth')]);
   const rows = people.map((p) => {
     const plan = openPlanOf(plans, p.uid);
@@ -112,6 +142,7 @@ async function team(c: C): Promise<Result> {
     };
   });
   return ok({
+    probation,
     people: rows,
     evidence: evidence.filter((e) => ids.has(e.uid)).sort((a, b) => a.date.localeCompare(b.date)),
     checkins: checkins.filter((x) => ids.has(x.uid)).sort((a, b) => a.month.localeCompare(b.month)),
@@ -124,6 +155,7 @@ export async function runDaily(cid: string, c0?: C): Promise<Record<string, any>
   const c = c0 || await loadSystem(cid);
   const out: Record<string, any> = {};
   const steps: [string, () => Promise<any>][] = [
+    ['framework', () => releaseScheduled(c)],
     ['plans', async () => (await syncPlans(c)).stats],
     ['planReminders', () => planReminders(c)],
     ['feed', () => runFeed(c)],

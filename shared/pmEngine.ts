@@ -31,7 +31,7 @@ export const isSopResult = (v: unknown): v is SopResult => v === 'C' || v === 'N
 export interface Weights { results: number; behaviour: number; sop: number }
 export const DEFAULT_WEIGHTS: Weights = { results: 60, behaviour: 25, sop: 15 };
 
-export interface Competency { id: string; name: string; standard: string }
+export interface Competency { id: string; name: string; standard: string; group?: string; weight?: number; expected?: number }
 export const DEFAULT_COMPETENCIES: Competency[] = [
   { id: 'own', name: 'Ownership & Accountability', standard: 'Accepts responsibility and closes commitments' },
   { id: 'com', name: 'Communication', standard: 'Communicates clearly and in a timely manner' },
@@ -53,6 +53,52 @@ export const MANAGER_EXTRAS: Competency[] = [
   { id: 'm_fair', name: 'Fair Decision-Making', standard: 'Makes consistent, evidence-based decisions' },
   { id: 'm_dev', name: 'Team Development', standard: 'Grows the skills of the people in the team' },
 ];
+
+/** Behaviours are shown in a few groups so nobody faces one long list. */
+export const COMP_GROUPS = ['Delivery', 'Working together', 'Thinking & learning', 'Standards & trust', 'Managing people', 'Role specific'] as const;
+const GROUP_OF: Record<string, string> = {
+  own: 'Delivery', qual: 'Delivery', time: 'Delivery', com: 'Working together', team: 'Working together', client: 'Working together',
+  learn: 'Thinking & learning', prob: 'Thinking & learning', ai: 'Thinking & learning', cond: 'Standards & trust', proc: 'Standards & trust', sec: 'Standards & trust',
+};
+export const groupOf = (x: { id: string; group?: string }) => x.group || GROUP_OF[x.id] || (x.id.startsWith('m_') ? 'Managing people' : 'Role specific');
+
+/** Role-specific behaviours HR can add to a goal template. Managers get theirs automatically (MANAGER_EXTRAS). */
+export const ROLE_PRESETS: Record<string, { name: string; standard: string }[]> = {
+  'Business development': [
+    { name: 'Commercial professionalism', standard: 'Represents the company honestly and professionally' },
+    { name: 'CRM discipline', standard: 'Keeps leads and follow-ups up to date' },
+    { name: 'Proposal accuracy', standard: 'Sends correct, approved proposals' },
+    { name: 'Client handover', standard: 'Hands clients over with complete information' },
+  ],
+  Technical: [
+    { name: 'Documentation', standard: 'Records work so others can maintain it' },
+    { name: 'Code / workflow quality', standard: 'Builds maintainable, reviewed work' },
+    { name: 'Testing', standard: 'Tests before release' },
+    { name: 'Security practice', standard: 'Protects credentials, data and access' },
+    { name: 'Change control', standard: 'Releases changes through the approved steps' },
+    { name: 'Technical collaboration', standard: 'Shares knowledge and reviews with others' },
+  ],
+  Creative: [
+    { name: 'Brief interpretation', standard: 'Delivers what the brief asks for' },
+    { name: 'Originality', standard: 'Brings fresh, workable ideas' },
+    { name: 'Brand consistency', standard: 'Keeps to brand rules' },
+    { name: 'Review discipline', standard: 'Uses the review steps before release' },
+    { name: 'Feedback responsiveness', standard: 'Acts on feedback promptly' },
+  ],
+};
+export const presetStandard = (name: string) => Object.values(ROLE_PRESETS).flat().find((x) => x.name.toLowerCase() === name.toLowerCase())?.standard || '';
+
+export function competencyProblem(list: Competency[]): string | null {
+  if (!list.length) return 'Choose at least one behaviour.';
+  const names = list.map((x) => x.name.trim().toLowerCase());
+  if (new Set(names).size !== names.length) return 'Two behaviours have the same name. Give each one a different name.';
+  for (const x of list) {
+    const w = x.weight ?? 1; const e = x.expected ?? 3;
+    if (!Number.isInteger(w) || w < 1 || w > 10) return `"${x.name}": weight must be a whole number from 1 to 10.`;
+    if (!Number.isInteger(e) || e < 1 || e > 5) return `"${x.name}": expected level must be from 1 to 5.`;
+  }
+  return null;
+}
 
 /** A starting list HR can pick KPIs from when making a role template (the spec's Performance Marketing example plus common ones). */
 export const KPI_SUGGESTIONS: { kra: string; kpi: string; measure: string }[] = [
@@ -82,7 +128,57 @@ export function weightsProblem(w: Partial<Weights>): string | null {
   return null;
 }
 
-export interface KpiDef { id: string; kra: string; kpi: string; measure: string; weight: number; frequency?: string; source?: string; target?: string }
+export interface KpiDef { id: string; kra: string; kpi: string; measure: string; weight: number; frequency?: string; source?: string; target?: string; sopId?: string }
+
+// ------------------------------------------------------------------ framework: what HR sets and an approver turns on
+
+/** Different weights for a group of designations (managers, sales, specialists...). */
+export interface RoleGroup { id: string; name: string; designations: string[]; weights: Weights }
+export interface Framework {
+  weights: Weights; roleGroups: RoleGroup[]; competencies: Competency[]; managerExtras: boolean;
+  /** Share of KPI weight (0-100) that must be rated before a review can be scored. 0 switches the rule off. */
+  minRatedShare: number;
+}
+export interface FrameworkVersion extends Framework { version: number; effectiveFrom: string; approvedBy: string; approvedAt: string }
+export const DEFAULT_MIN_RATED = 50;
+export function weightsFor(fw: Pick<Framework, 'weights' | 'roleGroups'>, designation: string): Weights {
+  const d = (designation || '').trim().toLowerCase();
+  const g = (fw.roleGroups || []).find((x) => x.designations.some((y) => y.trim().toLowerCase() === d));
+  return { ...(g ? g.weights : fw.weights) };
+}
+export function roleGroupProblem(groups: RoleGroup[]): string | null {
+  const used = new Set<string>();
+  for (const g of groups) {
+    if (!g.name.trim()) return 'Give every role group a name.';
+    if (!g.designations.length) return `Role group "${g.name}": pick at least one designation.`;
+    const w = weightsProblem(g.weights); if (w) return `Role group "${g.name}": ${w}`;
+    for (const d of g.designations) {
+      if (used.has(d.toLowerCase())) return `"${d}" is in two role groups. Keep it in one.`;
+      used.add(d.toLowerCase());
+    }
+  }
+  return null;
+}
+
+// ------------------------------------------------------------------ SOP checkpoints
+
+export interface Checkpoint { id: string; text: string; critical: boolean }
+export type Severity = 'LOW' | 'MEDIUM' | 'HIGH';
+export const SEVERITY_WORDS: Record<Severity, string> = { LOW: 'Low', MEDIUM: 'Medium', HIGH: 'High' };
+export const isSeverity = (v: unknown): v is Severity => v === 'LOW' || v === 'MEDIUM' || v === 'HIGH';
+export interface SopSnap { id: string; title: string; versionNumber?: string; critical: boolean; checkpoints?: Checkpoint[]; processOwnerUid?: string }
+export interface SopItem { key: string; sopId: string; sopTitle: string; text: string; critical: boolean; processOwnerUid: string }
+/** One line to answer per checkpoint. An SOP without checkpoints is answered as one line. */
+export function sopItems(sops: SopSnap[]): SopItem[] {
+  return (sops || []).flatMap((x) => {
+    const base = { sopId: x.id, sopTitle: x.title, processOwnerUid: x.processOwnerUid || '' };
+    return x.checkpoints?.length
+      ? x.checkpoints.map((p) => ({ ...base, key: `${x.id}#${p.id}`, text: p.text, critical: !!(p.critical || x.critical) }))
+      : [{ ...base, key: x.id, text: 'Followed as written', critical: !!x.critical }];
+  });
+}
+
+export const CONTEXT_TYPES: Record<string, string> = { DEPENDENCY: 'Waited on someone else', SCOPE: 'Scope changed', CLIENT: 'Client approval delayed', WORKLOAD: 'Workload', OTHER: 'Other' };
 export function kpiProblem(kpis: KpiDef[]): string | null {
   if (!kpis.length) return 'Add at least one KPI.';
   if (kpis.length > 12) return 'Use 12 KPIs or fewer. More than that is hard to rate fairly.';
@@ -125,8 +221,11 @@ export function previousQuarter(date: string): Quarter {
 
 export interface ScoreInput {
   kpis: { id: string; weight: number; rating: unknown }[];
-  comps: { id: string; rating: unknown }[];
-  sops: { id: string; critical: boolean; result: unknown }[];
+  comps: { id: string; rating: unknown; weight?: number }[];
+  /** One entry per checkpoint. `sop` groups checkpoints of one SOP; without it each entry is its own SOP. */
+  sops: { id: string; sop?: string; critical: boolean; result: unknown }[];
+  /** Share of KPI weight that must be rated (0 = no rule). */
+  minRatedShare?: number;
 }
 export type Pillar = 'results' | 'behaviour' | 'sop';
 export interface Score {
@@ -149,12 +248,14 @@ export function scoreReview(input: ScoreInput, w: Weights): Score {
   const results = kw ? r2(k.reduce((s, x) => s + x.weight * (x.rating as number), 0) / kw) : null;
 
   const c = input.comps.filter((x) => scored(x.rating));
-  const behaviour = c.length ? r2(c.reduce((s, x) => s + (x.rating as number), 0) / c.length) : null;
+  const cw = c.reduce((s, x) => s + (x.weight || 1), 0);
+  const behaviour = c.length ? r2(c.reduce((s, x) => s + (x.weight || 1) * (x.rating as number), 0) / cw) : null;
 
-  const counted = input.sops.filter((x) => x.result === 'C' || x.result === 'N');
-  const compliant = counted.filter((x) => x.result === 'C').length;
-  // Share compliant mapped onto 1-5: all compliant = 5, none = 1.
-  const sop = counted.length ? r2(1 + (4 * compliant) / counted.length) : null;
+  // Each SOP counts once, however many checkpoints it has. Share compliant maps onto 1-5: all = 5, none = 1.
+  const bySop = new Map<string, boolean[]>();
+  for (const x of input.sops) if (x.result === 'C' || x.result === 'N') bySop.set(x.sop || x.id, [...(bySop.get(x.sop || x.id) || []), x.result === 'C']);
+  const shares = [...bySop.values()].map((l) => l.filter(Boolean).length / l.length);
+  const sop = shares.length ? r2(1 + (4 * shares.reduce((a, x) => a + x, 0)) / shares.length) : null;
   const criticalBreach = input.sops.some((x) => x.critical && x.result === 'N');
 
   const missing: Pillar[] = [];
@@ -165,6 +266,11 @@ export function scoreReview(input: ScoreInput, w: Weights): Score {
   const blocking: string[] = [];
   if (results === null) blocking.push('No KPI has a rating yet. Rate at least one KPI (or the review cannot be scored).');
   if (behaviour === null) blocking.push('No behaviour has a rating yet. Rate at least one behaviour.');
+  const allWeight = input.kpis.reduce((s, x) => s + Math.max(0, x.weight), 0);
+  const ratedShare = allWeight ? Math.round((kw / allWeight) * 100) : 0;
+  if (results !== null && input.minRatedShare && ratedShare < input.minRatedShare) {
+    blocking.push(`Not enough evidence: only ${ratedShare}% of the KPI weight is rated, ${input.minRatedShare}% is needed. Rate more KPIs, or ask HR to pause the review.`);
+  }
 
   let used: Weights = { ...w };
   if (sop === null && w.sop > 0) {
@@ -194,6 +300,17 @@ export type GrowthType = 'IMPROVEMENT' | 'DEVELOPMENT' | 'RECOGNITION';
 export const growthFor = (overall: number | null): GrowthType => (overall !== null && overall < 2.5 ? 'IMPROVEMENT' : overall !== null && overall >= 4 ? 'RECOGNITION' : 'DEVELOPMENT');
 export const GROWTH_WORDS: Record<GrowthType, string> = { IMPROVEMENT: 'Improvement plan', DEVELOPMENT: 'Development plan', RECOGNITION: 'Recognition' };
 
+/** Managers whose average sits far from the company's, for HR to look at. Never changes a score. */
+export function inconsistentRaters(rows: { managerUid: string; managerName: string; overall: number }[], gap = 0.75) {
+  if (rows.length < 4) return [] as { managerName: string; average: number; company: number; reviews: number }[];
+  const mean = (l: number[]) => l.reduce((a, x) => a + x, 0) / l.length;
+  const company = mean(rows.map((r) => r.overall));
+  const by = new Map<string, { name: string; list: number[] }>();
+  for (const r of rows) { const e = by.get(r.managerUid) || { name: r.managerName, list: [] }; e.list.push(r.overall); by.set(r.managerUid, e); }
+  return [...by.values()].filter((e) => e.list.length >= 3 && Math.abs(mean(e.list) - company) >= gap)
+    .map((e) => ({ managerName: e.name, average: r2(mean(e.list)), company: r2(company), reviews: e.list.length }));
+}
+
 // ------------------------------------------------------------------ AI guard
 
 const FORBIDDEN_INFERENCE = /\b(personalit\w*|introver\w*|extrover\w*|emotional(?:ly)?\s+(?:stab\w*|unstab\w*|fragile)|loyal\w*|disloyal\w*|motivat\w*|demotivat\w*|attitude problem|mental health|depress\w*|anxi\w*|health|illness|sick\w*|pregnan\w*|religio\w*|caste|gender|marital|married|ethnic\w*|race|racial|disabilit\w*|sexual\w*|political\w*|dating|affair|biometric|login (?:hours|duration)|private (?:chat|message)\w*)\b/i;
@@ -222,7 +339,7 @@ export const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b
 
 export const PLAN_WORDS: Record<string, string> = { ON_HOLD: 'On hold: setup missing', SET_TARGETS: 'Manager to set targets', HR_CHECK: 'Waiting for HR', ACTIVE: 'Active', CLOSED: 'Closed (kept for history)' };
 export const REVIEW_WORDS: Record<string, string> = {
-  ON_HOLD: 'On hold: setup missing', SELF: 'Waiting for self-review', MANAGER: 'Waiting for manager', HR: 'Waiting for HR approval', APPROVED: 'Approved, shared soon',
+  ON_HOLD: 'On hold: setup missing', SELF: 'Waiting for self-review', MANAGER: 'Waiting for manager', HR: 'Waiting for HR calibration and approval', APPROVED: 'Approved, shared soon',
   PUBLISHED: 'Shared: waiting for employee', ACKNOWLEDGED: 'Done', DISPUTED: 'Employee disagrees', RESOLVED: 'Done (disagreement handled)', DEFERRED: 'Paused (long leave)',
 };
 export const GROWTH_STATUS_WORDS: Record<string, string> = { PROPOSED: 'Manager to confirm', ACTIVE: 'In progress', DONE: 'Completed', CANCELLED: 'Cancelled' };

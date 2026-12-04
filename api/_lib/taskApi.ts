@@ -63,6 +63,7 @@ async function recordEvidence(c: TC, t: Doc): Promise<{ evidenceId: string; evid
   const ev = await pmPut('evidence', {
     id, companyId: c.cid, uid: t.assigneeUid, name: t.assigneeName || '', planId: k.planId, kpiId: k.kpiId, kpiName: k.kpiName, date: today(), title: String(t.title).slice(0, 200), link: '',
     source: 'TASK', taskId: t.id, status: vouched ? 'VERIFIED' : 'PENDING', addedBy: c.who, addedByUid: c.ctx.uid, verifiedBy: vouched ? c.who : '', verifiedAt: vouched ? nowIso() : '',
+    rework: t.reworkCount || 0, late: !!t.dueDate && today() > t.dueDate,
   });
   await audit(c, id, 'EVIDENCE_FROM_TASK', `${t.title} → ${k.kpiName}`, t.assigneeUid);
   return { evidenceId: id, evidenceStatus: ev.status, note: vouched ? 'Added to Performance as verified work.' : 'Added to Performance. The manager will verify it.' };
@@ -71,6 +72,11 @@ async function withdrawEvidence(c: TC, t: Doc): Promise<void> {
   if (!t.evidenceId) return;
   const ev = await pmGet(c.cid, 'evidence', t.evidenceId);
   if (ev && ev.status === 'PENDING') await pmDel('evidence', ev.id);
+}
+
+/** A KPI-linked task that moves or disappears is noted in Performance, so a gap in recorded work can be explained. */
+async function kpiTaskChanged(c: TC, t: Doc, what: string): Promise<void> {
+  await audit(c, `task_${t.id}`, 'KPI_TASK_CHANGED', `"${t.title}" (KPI ${t.kpi.kpiName}) ${what}`, t.assigneeUid);
 }
 
 // ------------------------------------------------------------------ meta (everything a screen needs to open)
@@ -208,6 +214,7 @@ async function saveTask(c: TC, b: any): Promise<Result> {
     if ((existing.kpi?.kpiId || '') !== (saved.kpi?.kpiId || '')) changes.push(saved.kpi ? `linked to KPI "${saved.kpi.kpiName}"` : 'KPI link removed');
     if ((existing.reviewerUid || '') !== saved.reviewerUid) changes.push(saved.reviewerUid ? `reviewer ${saved.reviewerName}` : 'review not needed');
     if (changes.length) await logTask(c, saved.id, 'EDITED', changes.join('; '));
+    if (reassigned && existing.kpi) await kpiTaskChanged(c, existing, `was given to ${who.name}`);
     if (reassigned && assigneeUid !== c.ctx.uid) await tell(c, [assigneeUid], `Task given to you: ${saved.title}`, `${c.who} gave you the task "${saved.title}" (due ${nice(saved.dueDate)}).`);
   }
   return ok({ item: taskView(c, saved, projects), message: existing ? 'Saved.' : 'Task created.' });
@@ -227,6 +234,7 @@ async function moveTask(c: TC, b: any): Promise<Result> {
 
   const from = t.status;
   const next: Doc = { ...t, status: to, order };
+  if (to === 'REWORK') next.reworkCount = (t.reworkCount || 0) + 1;
   let message = '';
   if (to === 'DONE') {
     next.completedAt = nowIso(); next.completedBy = c.who;
@@ -279,6 +287,7 @@ async function removeTask(c: TC, b: any): Promise<Result> {
   for (const a of t.attachments || []) await attachments().remove(a.publicId, a.resourceType).catch(() => null);
   for (const l of await tList(c.cid, 'log', { taskId: t.id })) await tDel('log', l.id);
   await tDel('items', t.id);
+  if (t.kpi) await kpiTaskChanged(c, t, 'was deleted');
   return ok({ message: 'Deleted.' });
 }
 

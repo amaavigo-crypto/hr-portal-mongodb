@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
-import { AlertTriangle, RefreshCw } from 'lucide-react';
+import { RefreshCw, Download, Lock, Sparkles } from 'lucide-react';
 import { pmService } from '../../services/pmService';
 import { Loading, useLoad, Pill } from '../common/loadUi';
-import { Card, Field, btnGhost, btnPrimary, input, useRunner } from '../leave/ui';
+import { Card, ConfirmButton, Field, btnGhost, btnPrimary, input, useRunner } from '../leave/ui';
 import { Empty, Explain, GuardedButton, Intro, Note, ResultNote, StatusChip, Tabs, score, when } from './common';
 import type { Go } from './Home';
+import { downloadGoalSheet } from './planPdf';
 
 /** Everyone's targets. Waiting-for-HR first, then on-hold (with the reason), then the rest. */
 export const Plans: React.FC<{ go: Go }> = () => {
@@ -42,6 +43,7 @@ export const Plans: React.FC<{ go: Go }> = () => {
               <div className="mt-2 bg-slate-50 rounded-lg p-3 space-y-2">
                 <table className="w-full text-sm"><tbody>{p.kpis.map((k: any) => <tr key={k.id} className="border-t border-slate-200 first:border-t-0"><td className="py-1">{k.kpi}</td><td>{k.target || <span className="text-slate-400">no target yet</span>}</td><td className="text-right">{k.weight}%</td></tr>)}</tbody></table>
                 <p className="text-xs text-slate-500">{p.competencies.length} behaviours · SOPs: {(p.sops || []).map((x: any) => `${x.title}${x.ackAt ? ' ✓' : ''}`).join(', ') || 'none'}</p>
+                <button className={btnGhost} onClick={() => downloadGoalSheet(p, p.name)}><Download className="w-4 h-4" />Goal sheet (PDF)</button>
                 {p.status === 'HR_CHECK' && (
                   <div className="space-y-2">
                     <div className="flex gap-2"><button className={btnPrimary} disabled={busy} onClick={() => run(async () => { await pmService.post('plan-approve', { id: p.id }); setOpen(''); await reload(); }, `Approved. ${p.name} has been asked to acknowledge.`)}>Approve</button></div>
@@ -54,13 +56,37 @@ export const Plans: React.FC<{ go: Go }> = () => {
           </div>
         ))}
       </Card>
+      <ImprovementPlans />
       {data.noPlan?.length > 0 && <p className="text-xs text-slate-500">No plan yet (setup not finished or just joined): {data.noPlan.map((x: any) => x.name).join(', ')}.</p>}
     </div>
   );
 };
 
-/** Review cycles (one per quarter) and every review, riskiest first. */
-export const Reviews: React.FC<{ go: Go; hr: boolean }> = ({ go, hr }) => {
+/** HR looks over improvement plans so the expected standard and the support are fair. */
+const ImprovementPlans: React.FC = () => {
+  const { data, reload } = useLoad(() => pmService.get('growth'), []);
+  const [text, setText] = useState<Record<string, string>>({});
+  const { busy, note, run } = useRunner();
+  const rows = (data?.items || []).filter((g: any) => g.type === 'IMPROVEMENT' && g.status === 'ACTIVE' && !g.hrReviewedBy);
+  if (!rows.length) return null;
+  return (
+    <Card title="Improvement plans to look over">
+      <ResultNote note={note} />
+      {rows.map((g: any) => (
+        <div key={g.id} className="border-t border-slate-100 first:border-t-0 py-2 space-y-1">
+          <p className="text-sm"><b>{g.name}</b> · manager {g.managerName}</p>
+          <p className="text-xs text-slate-600">Objective: {g.objective} · Expected: {g.expected} · Support: {g.support} · Follow-up {g.reviewDate}</p>
+          {g.evidenceNote && <p className="text-xs text-slate-500">Based on: {g.evidenceNote}</p>}
+          <div className="flex gap-2"><input className={input} placeholder="Note to the manager (optional)" value={text[g.id] || ''} onChange={(e) => setText({ ...text, [g.id]: e.target.value })} />
+            <button className={btnPrimary} disabled={busy} onClick={() => run(async () => { await pmService.post('growth-hr-review', { id: g.id, note: text[g.id] || '' }); await reload(); }, 'Marked as reviewed.')}>Reviewed</button></div>
+        </div>
+      ))}
+    </Card>
+  );
+};
+
+/** Compare side by side (calibration), risky ones on top. Only clean reviews can be approved together. */
+export const Reviews: React.FC<{ go: Go; hr: boolean; approver: boolean }> = ({ go, hr, approver }) => {
   const cy = useLoad(() => pmService.get('cycles'), []);
   const [cycle, setCycle] = useState('');
   const [tab, setTab] = useState('todo');
@@ -73,39 +99,91 @@ export const Reviews: React.FC<{ go: Go; hr: boolean }> = ({ go, hr }) => {
     progress: items.filter((r) => ['SELF', 'MANAGER', 'ON_HOLD', 'DEFERRED', 'APPROVED', 'PUBLISHED'].includes(r.status)),
     done: items.filter((r) => ['ACKNOWLEDGED', 'RESOLVED'].includes(r.status)),
   };
+  const rows = groups[tab];
+  const clean = groups.todo.filter((r) => r.bulkOk);
+  const critical = groups.todo.filter((r) => r.score?.criticalBreach).length;
+  const look = groups.todo.filter((r) => !r.score?.criticalBreach && (r.flags?.length || r.status === 'DISPUTED')).length;
+  const chosen = cy.data.items.find((c: any) => c.key === cycle);
+  const check = (r: any) => (r.status === 'DISPUTED' ? 'Disagrees' : r.score?.criticalBreach ? 'Critical SOP missed' : r.flags?.length ? r.flags.join(' · ') : r.status === 'HR' ? 'Clean' : '');
+  const reloadAll = async () => { await cy.reload(); await rv.reload(); };
   return (
     <div className="space-y-4">
-      <Intro title="Reviews" what="One review per person per quarter. They open by themselves on the first day after each quarter ends; you can also open one now." todo={groups.todo.length ? 'Open the reviews waiting for you. Risky ones (critical SOP, unusual ratings, disagreements) are at the top; clean ones sink to the bottom.' : undefined} />
+      <Intro title="Reviews & compare" what="Compare people side by side before approving. Risky ones are on top. Open a review to change a rating, with a reason." />
       <ResultNote note={note} />
       {hr && cy.data.canOpen.length > 0 && (
-        <Card title="Open a quarter">
-          <div className="flex flex-wrap gap-2">{cy.data.canOpen.map((q: any) => <button key={q.key} className={btnPrimary} disabled={busy} onClick={() => run(async () => { await pmService.post('cycle-open', { key: q.key }); await cy.reload(); await rv.reload(); }, `${q.name} opened.`)}>Open {q.name}</button>)}</div>
-          <p className="text-xs text-slate-500 mt-1">Opening is safe: one review per person, never twice. People without approved targets wait (on hold) and start by themselves.</p>
+        <Card title="Open a quarter" subtitle="Quarters also open by themselves. Never twice.">
+          <div className="flex flex-wrap gap-2">{cy.data.canOpen.map((q: any) => <button key={q.key} className={btnPrimary} disabled={busy} onClick={() => run(async () => { await pmService.post('cycle-open', { key: q.key }); await reloadAll(); }, `${q.name} opened.`)}>Open {q.name}</button>)}</div>
         </Card>
       )}
-      {cy.data.items.length > 0 && (
-        <div className="flex flex-wrap gap-2 items-end">
-          <Field label="Quarter"><select className={input} value={cycle} onChange={(e) => setCycle(e.target.value)}><option value="">All quarters</option>{cy.data.items.map((c: any) => <option key={c.key} value={c.key}>{c.name} · {c.done}/{c.total} done</option>)}</select></Field>
+      <div className="flex flex-wrap gap-2 items-end">
+        {cy.data.items.length > 0 && <Field label="Quarter"><select className={input} value={cycle} onChange={(e) => setCycle(e.target.value)}><option value="">All quarters</option>{cy.data.items.map((c: any) => <option key={c.key} value={c.key}>{c.name} · {c.done}/{c.total} done{c.locked ? ' · locked' : ''}</option>)}</select></Field>}
+        {approver && chosen && <button className={btnGhost} disabled={busy} onClick={() => run(async () => { await pmService.post('cycle-lock', { key: chosen.key, locked: !chosen.locked }); await reloadAll(); }, chosen.locked ? 'Unlocked.' : 'Locked.')}><Lock className="w-4 h-4" />{chosen.locked ? 'Unlock quarter' : 'Lock quarter'}</button>}
+      </div>
+      <Tabs value={tab} onChange={setTab} items={[{ key: 'todo', label: 'Waiting for HR', count: groups.todo.length }, { key: 'progress', label: 'In progress', count: groups.progress.length }, { key: 'done', label: 'Done', count: groups.done.length }]} />
+      {tab === 'todo' && groups.todo.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {critical > 0 && <Pill tone="red">{critical} critical SOP</Pill>}
+          {look > 0 && <Pill tone="amber">{look} need a look</Pill>}
+          <Pill tone="green">{clean.length} clean</Pill>
         </div>
       )}
-      <Tabs value={tab} onChange={setTab} items={[{ key: 'todo', label: 'Waiting for HR', count: groups.todo.length }, { key: 'progress', label: 'In progress', count: groups.progress.length }, { key: 'done', label: 'Done', count: groups.done.length }]} />
       <Card>
-        {rv.loading && !rv.data ? <Loading loading /> : groups[tab].length === 0 ? <Empty text="Nothing here." /> : groups[tab].map((r) => (
-          <button key={r.id} onClick={() => go.review(r.id)} className="w-full text-left border-t border-slate-100 first:border-t-0 py-2 flex flex-wrap items-center justify-between gap-2 hover:bg-slate-50">
-            <span className="text-sm"><b>{r.name}</b> · {r.cycleName}{r.score?.overall ? <span className="text-slate-500"> · {score(r.score.overall)} ({r.score.band})</span> : ''}
-              {r.score?.criticalBreach && <span className="ml-2 text-rose-700 text-xs font-bold inline-flex items-center gap-0.5"><AlertTriangle className="w-3.5 h-3.5" />critical SOP</span>}
-              {(r.flags || []).filter((f: string) => !f.startsWith('A critical')).map((f: string, i: number) => <span key={i} className="block text-[11px] text-amber-800">{f}</span>)}
-            </span>
-            <StatusChip status={r.status} kind="review" />
-          </button>
-        ))}
+        {rv.loading && !rv.data ? <Loading loading /> : rows.length === 0 ? <Empty text="Nothing here." /> : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm min-w-[820px]">
+              <thead><tr className="text-left text-xs text-slate-500"><th className="py-1">Person</th><th>Manager</th><th>Results</th><th>Behaviour</th><th>SOP</th><th>Overall</th><th>Last quarter</th><th>Check</th><th /></tr></thead>
+              <tbody>{rows.map((r) => (
+                <tr key={r.id} className="border-t border-slate-100 align-top">
+                  <td className="py-2"><b>{r.name}</b><div className="text-[11px] text-slate-500">{r.cycleName}</div></td>
+                  <td>{r.managerName || '-'}</td>
+                  <td>{score(r.score?.results)}</td><td>{score(r.score?.behaviour)}</td><td>{score(r.score?.sop)}</td>
+                  <td className="font-bold">{score(r.score?.overall)}</td><td className="text-slate-500">{score(r.previousOverall)}</td>
+                  <td className={`text-xs max-w-[220px] ${r.score?.criticalBreach || r.status === 'DISPUTED' ? 'text-rose-700 font-bold' : r.flags?.length ? 'text-amber-800' : 'text-emerald-700'}`}>{check(r) || <StatusChip status={r.status} kind="review" />}</td>
+                  <td className="text-right"><button className={btnGhost} onClick={() => go.review(r.id)}>Open</button></td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+        )}
       </Card>
+      {tab === 'todo' && clean.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs text-slate-500">Flagged reviews must be opened one by one.</span>
+          <ConfirmButton className={btnPrimary} question={`Approve ${clean.length} without opening?`} yes="Approve" disabled={busy} onConfirm={() => run(async () => { await pmService.post('review-approve-clean', { ids: clean.map((r) => r.id) }); await reloadAll(); }, 'Approved.')}>Approve {clean.length} clean review{clean.length > 1 ? 's' : ''}</ConfirmButton>
+        </div>
+      )}
     </div>
   );
 };
 
 /** Everything that needs a person to act: blocking first, then late, then for information. */
-export const Exceptions: React.FC = () => {
+export const Exceptions: React.FC<{ hr: boolean; approver: boolean }> = ({ hr, approver }) => (
+  <div className="space-y-4">
+    {approver && <Conduct showEmpty={!hr} />}
+    {hr ? <ExceptionList /> : !approver && <Card><Empty text="Nothing for you here." /></Card>}
+  </div>
+);
+
+/** Confidential hand-offs: who and when only. The person concerned never sees theirs. */
+const Conduct: React.FC<{ showEmpty: boolean }> = ({ showEmpty }) => {
+  const { data, error, loading, reload } = useLoad(() => pmService.get('conduct-list'), []);
+  const { busy, note, run } = useRunner();
+  if (!data) return showEmpty ? <Loading error={error} loading={loading} /> : null;
+  if (!data.items.length) return showEmpty ? <Card><Empty text="Nothing needs your attention." /></Card> : null;
+  return (
+    <Card title="Conduct matters (confidential)" subtitle="Handed to the separate process. No details are stored here and nothing affects a score.">
+      <ResultNote note={note} />
+      {data.items.map((x: any) => (
+        <div key={x.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 first:border-t-0 py-2 text-sm">
+          <span><b>{x.name}</b> · raised by {x.raisedBy} · {x.on}</span>
+          {x.status === 'OPEN' ? <button className={btnGhost} disabled={busy} onClick={() => run(async () => { await pmService.post('conduct-close', { id: x.id }); await reload(); }, 'Closed.')}>Mark as taken over</button> : <Pill tone="green">Closed</Pill>}
+        </div>
+      ))}
+    </Card>
+  );
+};
+
+const ExceptionList: React.FC = () => {
   const [all, setAll] = useState(false);
   const { data, error, loading, reload } = useLoad(() => pmService.get('exceptions', { all: all ? '1' : undefined }), [all]);
   const [open, setOpen] = useState(''); const [text, setText] = useState('');
@@ -143,7 +221,9 @@ export const Exceptions: React.FC = () => {
 /** Grouped figures only. Individual scores stay in the review screens. */
 export const Reports: React.FC<{ hr: boolean }> = ({ hr }) => {
   const [cycle, setCycle] = useState('');
-  const { data, error, loading } = useLoad(() => pmService.get('report', { cycle: cycle || undefined }), [cycle]);
+  const [dept, setDept] = useState('');
+  const { data, error, loading } = useLoad(() => pmService.get('report', { cycle: cycle || undefined, dept: dept || undefined }), [cycle, dept]);
+  const [insights, setInsights] = useState<{ insights: string[]; ai: boolean } | null>(null);
   const { busy, note, run } = useRunner();
   if (!data) return <Loading error={error} loading={loading} />;
   const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : '-');
@@ -153,12 +233,15 @@ export const Reports: React.FC<{ hr: boolean }> = ({ hr }) => {
   const maxDist = Math.max(1, ...Object.values(data.distribution as Record<string, number>));
   return (
     <div className="space-y-4">
-      <Intro title="Reports" what="Company figures in groups. Department averages appear only for groups of 3 or more, so nobody can work out one person's score." />
+      <Intro title="Reports" what={`${data.scope}. Figures in groups. Averages appear only for groups of 3 or more.`} />
       <ResultNote note={note} />
       <div className="flex flex-wrap gap-2 items-end">
         {data.cycles.length > 0 && <Field label="Quarter"><select className={input} value={cycle || data.cycle} onChange={(e) => setCycle(e.target.value)}>{data.cycles.map((c: string) => <option key={c} value={c}>{c}</option>)}</select></Field>}
+        {data.departmentNames.length > 1 && <Field label="Department"><select className={input} value={dept} onChange={(e) => { setDept(e.target.value); setInsights(null); }}><option value="">All</option>{data.departmentNames.map((d: string) => <option key={d} value={d}>{d}</option>)}</select></Field>}
+        <button className={btnGhost} disabled={busy} onClick={() => run(async () => { setInsights(await pmService.post('report-insights', { cycle: cycle || data.cycle, dept })); })}><Sparkles className="w-4 h-4" />Summarise</button>
         {hr && <button className={btnGhost} disabled={busy} onClick={() => run(async () => { await pmService.post('run-daily'); }, 'Daily checks done.')}><RefreshCw className="w-4 h-4" />Run the daily checks now</button>}
       </div>
+      {insights && <Card title={insights.ai ? 'Summary (AI, from grouped figures only)' : 'Summary'}><ul className="list-disc pl-5 text-sm space-y-1">{insights.insights.map((x, i) => <li key={i}>{x}</li>)}</ul></Card>}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
         <Tile label="Reviews done" value={pct(data.done, data.total)} sub={`${data.done} of ${data.total}`} />
         <Tile label="Disagreements" value={data.disputed} />
@@ -181,6 +264,26 @@ export const Reports: React.FC<{ hr: boolean }> = ({ hr }) => {
           </table>
         )}
       </Card>
+      {data.trend.length > 1 && (
+        <Card title="Trend">
+          <table className="w-full text-sm"><thead><tr className="text-left text-xs text-slate-500"><th className="py-1">Quarter</th><th>Reviewed</th><th className="text-right">Average</th></tr></thead>
+            <tbody>{data.trend.map((t: any) => <tr key={t.key} className="border-t border-slate-100"><td className="py-1.5">{t.key}</td><td>{t.reviewed}</td><td className="text-right">{score(t.average)}</td></tr>)}</tbody></table>
+        </Card>
+      )}
+      <div className="grid md:grid-cols-2 gap-4">
+        <Card title="Behaviour gaps" subtitle="Below the expected level, 3 or more people">
+          {data.gaps.length === 0 ? <Empty text="None." /> : data.gaps.map((g: any, n: number) => <p key={n} className="text-sm border-t border-slate-100 first:border-t-0 py-1.5"><b>{g.behaviour}</b>{g.designation ? ` · ${g.designation}` : ''}<span className="text-slate-500"> · {score(g.average)} vs {score(g.expected)} ({g.people})</span></p>)}
+        </Card>
+        <Card title="SOP problems">
+          {data.sopGaps.length === 0 ? <Empty text="None." /> : data.sopGaps.map((x: any) => <p key={x.title} className="text-sm border-t border-slate-100 first:border-t-0 py-1.5"><b>{x.title}</b><span className="text-slate-500"> · {x.problems} problem(s){x.high ? `, ${x.high} serious` : ''}</span></p>)}
+        </Card>
+      </div>
+      {data.fairness && (
+        <Card title="Fairness checks" subtitle="Things to look at. They never change a score.">
+          <p className="text-sm">Rated without proof: <b>{data.fairness.noEvidence}</b> · Same rating everywhere: <b>{data.fairness.sameRating}</b> · Big self vs manager gap: <b>{data.fairness.selfGap}</b></p>
+          {data.fairness.raters.map((r: any) => <p key={r.managerName} className="text-sm text-amber-800 mt-1">{r.managerName}'s average is {score(r.average)} against {score(r.company)} overall ({r.reviews} reviews).</p>)}
+        </Card>
+      )}
     </div>
   );
 };

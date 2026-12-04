@@ -182,7 +182,7 @@ export async function generateCheckins(c: C): Promise<{ created: number }> {
 async function checkinSave(c: C, b: any): Promise<Result> {
   const ci = await get(c.cid, 'checkins', str(b.id, 200));
   if (!ci) return notFound('The check-in');
-  const isEmp = ci.uid === c.ctx.uid; const isMgr = ci.managerUid === c.ctx.uid || isManagerOf(c, ci.uid);
+  const isEmp = ci.uid === c.ctx.uid; const isMgr = !isEmp && (managerOf(c, ci.uid) || ci.managerUid) === c.ctx.uid;
   if (!isEmp && !isMgr) return denied();
   if (ci.status === 'DONE') return bad('This check-in is already done.');
   const next: Doc = { ...ci };
@@ -210,7 +210,7 @@ export async function checkinReminders(c: C): Promise<{ reminded: number }> {
     if (!remindNow(ci, 'mgr', s.timing.remindEvery * 2)) continue;
     reminded++;
     await put('checkins', ci);
-    await tell(c, [ci.managerUid], `Check-in with ${ci.name}`, `The ${ci.month} check-in with ${ci.name} is not done yet. It takes 2 minutes: open My team → Check-ins.`);
+    await tell(c, [ci.managerUid], `Check-in with ${ci.name}`, `The ${ci.month} check-in with ${ci.name} is not done yet. It takes 2 minutes: open Performance → Team → Monthly check-ins.`);
     if (old) await raise(c, 'CHECKIN_LATE', ci.id, { subjectUid: ci.uid, text: `The ${ci.month} check-in between ${ci.managerName} and ${ci.name} was missed.` });
   }
   return { reminded };
