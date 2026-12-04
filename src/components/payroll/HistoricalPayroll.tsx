@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { inr, payrollService, previousMonth } from '../../services/payrollService';
+import { inr, payrollService, previousMonth, shiftMonth } from '../../services/payrollService';
 import { btnGhost, btnPrimary, Card, Field, input, Notice, useRunner } from '../leave/ui';
 
 function Differences({ report }: { report: any }) {
@@ -20,7 +20,9 @@ export function HistoricalPayroll({ canManage }: { canManage: boolean }) {
   const [people, setPeople] = useState<{ uid: string; name: string }[]>([]);
   const [uid, setUid] = useState('');
   const [source, setSource] = useState<any>(null);
+  const [revisionId, setRevisionId] = useState('');
   const [component, setComponent] = useState('');
+  const [segment, setSegment] = useState('');
   const [amount, setAmount] = useState('');
   const [date, setDate] = useState('');
   const [fraction, setFraction] = useState('1');
@@ -29,6 +31,7 @@ export function HistoricalPayroll({ canManage }: { canManage: boolean }) {
   const [evidence, setEvidence] = useState('');
   const [reviewNote, setReviewNote] = useState('');
   const [reviewId, setReviewId] = useState('');
+  const [posting, setPosting] = useState({ month: '', accounting: '', statutory: '', recovery: '' });
   const { busy, note, setNote, run } = useRunner();
 
   const refresh = useCallback(async () => {
@@ -49,7 +52,9 @@ export function HistoricalPayroll({ canManage }: { canManage: boolean }) {
   const openEmployee = (employeeUid: string) => {
     setUid(employeeUid);
     setSource(null);
+    setRevisionId('');
     setComponent('');
+    setSegment('');
     setAmount('');
     setDate('');
     setPreview(null);
@@ -57,7 +62,8 @@ export function HistoricalPayroll({ canManage }: { canManage: boolean }) {
   };
 
   const change = {
-    salary: component && amount !== '' ? { [component]: Number(amount) } : {},
+    ...(revisionId ? { revisionId } : segment ? { salarySegmentStart: segment } : {}),
+    salary: !revisionId && component && amount !== '' ? { [component]: Number(amount) } : {},
     attendance: date ? [{ date, fraction: Number(fraction) }] : [],
   };
 
@@ -76,14 +82,31 @@ export function HistoricalPayroll({ canManage }: { canManage: boolean }) {
         run(async () => setPreview((await payrollService.previewHistoricalPayroll({ month, uid, change })).preview));
       }} onChange={() => setPreview(null)}>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Salary component"><select className={input} value={component} onChange={(event) => {
+          {source.revisions?.length > 0 && <Field label="Approved salary revision">
+            <select className={input} value={revisionId} onChange={(event) => setRevisionId(event.target.value)}>
+              <option value="">Enter a correction manually</option>
+              {source.revisions.map((revision: { id: string; effectiveFrom: string }) =>
+                <option key={revision.id} value={revision.id}>Effective {revision.effectiveFrom}</option>)}
+            </select>
+          </Field>}
+          {!revisionId && !!source.salarySegments.length && <Field label="Effective salary segment">
+            <select className={input} value={segment} onChange={(event) => {
+              setSegment(event.target.value);
+              setComponent('');
+              setAmount('');
+            }}><option value="">Choose a salary segment</option>
+              {source.salarySegments.map((entry: any) => <option key={entry.effectiveFrom}>{entry.effectiveFrom}</option>)}
+            </select>
+          </Field>}
+          {!revisionId && <><Field label="Salary component"><select className={input} value={component} disabled={!!source.salarySegments.length && !segment} onChange={(event) => {
             setComponent(event.target.value);
-            setAmount(source.amounts[event.target.value] ?? '');
+            const selected = source.salarySegments.find((entry: any) => entry.effectiveFrom === segment);
+            setAmount((selected?.amounts ?? source.amounts)[event.target.value] ?? '');
           }}>
             <option value="">No salary change</option>
             {source.components.map((item: any) => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select></Field>
-          <Field label="Corrected full-month amount"><input type="number" step="0.01" min="0" className={input} disabled={!component} value={amount} onChange={(event) => setAmount(event.target.value)} /></Field>
+          <Field label="Corrected full-month amount"><input type="number" step="0.01" min="0" className={input} disabled={!component} value={amount} onChange={(event) => setAmount(event.target.value)} /></Field></>}
           {Object.keys(source.payableByDate).length > 0 && <>
             <Field label="Corrected attendance date"><select className={input} value={date} onChange={(event) => setDate(event.target.value)}>
               <option value="">No attendance change</option>
@@ -92,7 +115,7 @@ export function HistoricalPayroll({ canManage }: { canManage: boolean }) {
             <Field label="Corrected payable fraction"><input className={input} type="number" min="0" max="1" step="0.01" required={!!date} disabled={!date} value={fraction} onChange={(event) => setFraction(event.target.value)} /></Field>
           </>}
         </div>
-        <button className={btnPrimary} disabled={busy || (!component && !date)}>Calculate difference</button>
+        <button className={btnPrimary} disabled={busy || (!revisionId && !component && !date)}>Calculate difference</button>
       </form>}
       {preview && <div className="mt-4 space-y-3">
         <Differences report={preview.report} />
@@ -114,6 +137,45 @@ export function HistoricalPayroll({ canManage }: { canManage: boolean }) {
             <Differences report={proposal.report} />
             <p className="text-sm text-slate-600">{proposal.evidence}</p>
             {proposal.note && <p className="text-sm text-slate-600">{proposal.note}</p>}
+            {proposal.postingMonth && ['QUEUED', 'POSTED'].includes(proposal.status) &&
+              <p className="text-sm text-slate-600">Posting period {proposal.postingMonth}</p>}
+            {record.canReview && proposal.status === 'REVIEWED' && (
+              reviewId !== proposal.id ? <button className={btnGhost} onClick={() => {
+                setReviewId(proposal.id);
+                setPosting({ month: shiftMonth(month, 1), accounting: '', statutory: '', recovery: '' });
+              }}>Schedule in payroll</button> :
+                <form className="grid gap-3 sm:grid-cols-2" onSubmit={(event) => {
+                  event.preventDefault();
+                  run(async () => {
+                    await payrollService.scheduleHistoricalPayroll({
+                      id: proposal.id, hash: proposal.hash, postingMonth: posting.month, accountingReference: posting.accounting,
+                      statutoryReference: posting.statutory, recoveryReference: posting.recovery,
+                    });
+                    setReviewId('');
+                    await refresh();
+                  }, 'Correction scheduled.');
+                }}>
+                  <Field label="Posting month"><input type="month" required min={shiftMonth(month, 1)} className={input} value={posting.month} onChange={(event) => setPosting({ ...posting, month: event.target.value })} /></Field>
+                  <Field label="Accounting reference"><input required className={input} value={posting.accounting} onChange={(event) => setPosting({ ...posting, accounting: event.target.value })} /></Field>
+                  <Field label="Statutory disposition reference"><input required className={input} value={posting.statutory} onChange={(event) => setPosting({ ...posting, statutory: event.target.value })} /></Field>
+                  {proposal.report.net < 0 && <Field label="Recovery authorization"><input required className={input} value={posting.recovery} onChange={(event) => setPosting({ ...posting, recovery: event.target.value })} /></Field>}
+                  <button className={btnPrimary} disabled={busy}>Schedule correction</button>
+                </form>
+            )}
+            {record.canReview && proposal.status === 'QUEUED' && (
+              reviewId !== proposal.id ? <button className={btnGhost} onClick={() => { setReviewId(proposal.id); setReviewNote(''); }}>Release scheduled correction</button> :
+                <form className="flex items-end gap-2" onSubmit={(event) => {
+                  event.preventDefault();
+                  run(async () => {
+                    await payrollService.unscheduleHistoricalPayroll({ id: proposal.id, hash: proposal.hash, reason: reviewNote });
+                    setReviewId('');
+                    await refresh();
+                  }, 'Correction released.');
+                }}>
+                  <Field label="Release reason"><input required className={input} value={reviewNote} onChange={(event) => setReviewNote(event.target.value)} /></Field>
+                  <button className={btnGhost} disabled={busy}>Release</button>
+                </form>
+            )}
             {record.canReview && proposal.status === 'PROPOSED' && <>
               {reviewId !== proposal.id ? <button className={btnGhost} onClick={() => { setReviewId(proposal.id); setReviewNote(''); }}>Review</button> : <>
                 <Field label="Review evidence"><input className={input} maxLength={500} value={reviewNote} onChange={(event) => setReviewNote(event.target.value)} /></Field>

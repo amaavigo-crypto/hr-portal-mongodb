@@ -9,6 +9,8 @@ export const ApprovalPanel: React.FC<{ month: string; status: string; canManage:
   const [cal, setCal] = useState<any | null>(null);
   const [ap, setAp] = useState<any | null>(null);
   const [note, setNoteText] = useState('');
+  const [availableFunds, setAvailableFunds] = useState('');
+  const [fundingReference, setFundingReference] = useState('');
   const [reason, setReason] = useState('');
   const { busy, note: msg, run } = useRunner();
 
@@ -58,13 +60,20 @@ export const ApprovalPanel: React.FC<{ month: string; status: string; canManage:
                 {s.done ? <span className="text-slate-600">{s.done.by} · {s.done.at.slice(0, 16).replace('T', ' ')}{s.done.note ? ` · ${s.done.note}` : ''}</span>
                   : ap.next === s.step && draft ? (s.problem ? <span className="text-slate-500">{s.problem}</span> : <>
                     <input className={`${input} w-56`} placeholder="Note (optional)" value={note} onChange={(e) => setNoteText(e.target.value)} />
-                    <button className={btnPrimary} disabled={busy} onClick={() => act(async () => {
-                      try { await payrollService.approvalStep({ month, step: s.step, expectedHash: ap.hash, note }); }
+                    {s.step === 'FINANCE' && ap.requiresFunding && <>
+                      <label className="text-slate-600">Available funds<input className={`${input} w-36`} type="number" min={ap.net} step="0.01" value={availableFunds} onChange={(event) => setAvailableFunds(event.target.value)} /></label>
+                      <label className="text-slate-600">Funding reference<input className={`${input} w-48`} value={fundingReference} onChange={(event) => setFundingReference(event.target.value)} /></label>
+                    </>}
+                    <button className={btnPrimary} disabled={busy || (s.step === 'FINANCE' && ap.requiresFunding && (!availableFunds || !fundingReference.trim()))} onClick={() => act(async () => {
+                      const funding = s.step === 'FINANCE' && ap.requiresFunding ? { availableFunds: Number(availableFunds), fundingReference } : {};
+                      try { await payrollService.approvalStep({ month, step: s.step, expectedHash: ap.hash, note, ...funding }); }
                       catch (e: any) {
                         if (String(e.message).includes('has not ended') && window.confirm('This month has not ended yet. Days still to come will be paid in full. Continue?')) await payrollService.approvalStep({ month, step: s.step, expectedHash: ap.hash, note, force: true });
                         else throw e;
                       }
                       setNoteText('');
+                      setAvailableFunds('');
+                      setFundingReference('');
                     }, 'Recorded.')}>{NEXT_LABEL[s.step]}</button>
                   </>) : <span className="text-slate-400">Waiting</span>}
               </li>

@@ -71,7 +71,30 @@ export interface LwfRule {
   employer: number;
 }
 
+export interface EsiContinuityRule {
+  anchorMonth: number;
+  periodMonths: number;
+}
+
+export function priorEsiContributionMonths(month: string, rule: EsiContinuityRule): string[] {
+  if (!Number.isInteger(rule.anchorMonth) || rule.anchorMonth < 1 || rule.anchorMonth > 12 ||
+    !Number.isInteger(rule.periodMonths) || rule.periodMonths < 1 || rule.periodMonths > 12 || 12 % rule.periodMonths !== 0) return [];
+  const [year, monthNumber] = month.split('-').map(Number);
+  const distance = monthNumber - rule.anchorMonth;
+  const elapsed = ((distance % rule.periodMonths) + rule.periodMonths) % rule.periodMonths;
+  return Array.from({ length: elapsed }, (_, index) =>
+    new Date(Date.UTC(year, monthNumber - index - 2, 1)).toISOString().slice(0, 7));
+}
+
+export interface WageFloorRule {
+  state: string;
+  category: string;
+  monthlyFloor: number;
+  componentIds: string[];
+}
+
 export interface PayrollSettings {
+  wageFloors?: WageFloorRule[];
   /** CALENDAR: pay for the real days of the month. FIXED_30: always treat the month as 30 days. */
   daysBasis: 'CALENDAR' | 'FIXED_30';
   /**
@@ -85,7 +108,7 @@ export interface PayrollSettings {
   components: PayComponent[];
   ctcTemplate: CtcTemplateRow[];
   pf: { enabled: boolean; employeePct: number; employerPct: number; edliPct: number; adminPct: number; wageCeiling: number };
-  esic: { enabled: boolean; employeePct: number; employerPct: number; wageCeiling: number };
+  esic: { enabled: boolean; employeePct: number; employerPct: number; wageCeiling: number; continuity?: EsiContinuityRule };
   pt: { enabled: boolean; defaultState: string; states: Record<string, PtSlab[]> };
   /** Labour Welfare Fund by state. Off until HR turns it on and enters the rates. */
   lwf?: { enabled: boolean; states: Record<string, LwfRule> };
@@ -102,6 +125,7 @@ export interface SalaryStructure {
   /** Full-month amount for each component id. */
   amounts: Record<string, number>;
   state: string;
+  wageCategory?: string;
   gender?: 'F' | 'M' | 'O' | '';
   pfApplicable: boolean;
   esicApplicable: boolean;
@@ -115,7 +139,16 @@ export interface Adjustment {
   amount: number;
 }
 
+export interface HistoricalMovement {
+  id: string;
+  sourceMonth: string;
+  hash: string;
+  amount: number;
+}
+
 export interface LineInput {
+  historicalMovements?: HistoricalMovement[];
+  esiContinued?: boolean;
   settings: PayrollSettings;
   structure: SalaryStructure;
   /** 1 to 12 and the year, so February can be recognised. */
@@ -141,6 +174,9 @@ export interface LineAmount {
 }
 
 export interface PayrollLine {
+  esiCovered?: boolean;
+  wageFloorFailed?: boolean;
+  historicalMovements?: HistoricalMovement[];
   paidDays: number;
   payDays: number;
   earnings: LineAmount[];
@@ -392,6 +428,25 @@ export function calculateLine(i: LineInput): PayrollLine {
   const sumOf = (rows: LineAmount[], pick: (c: PayComponent) => boolean, useFull = false) =>
     round(sum(rows.filter((r) => pick(s.components.find((c) => c.id === r.id)!)).map((r) => useFull ? r.full : r.amount)), 2);
 
+  let wageFloorFailed = false;
+  if (s.wageFloors?.length && paidDays > 0) {
+    const state = st.state || s.pt.defaultState;
+    const rule = s.wageFloors.find((row) => row.state === state && row.category === st.wageCategory);
+    if (!rule) {
+      blocking = true;
+      wageFloorFailed = true;
+      warnings.push('The employee needs an approved minimum-wage jurisdiction and category.');
+    } else {
+      const qualifying = round(sum(earnings.filter((entry) => rule.componentIds.includes(entry.id)).map((entry) => entry.amount)), 2);
+      const floor = round(new PayrollDecimal(rule.monthlyFloor).times(paidDays).div(payDays), 2);
+      if (qualifying < floor) {
+        blocking = true;
+        wageFloorFailed = true;
+        warnings.push(`Qualifying wages ${qualifying} are below the approved prorated wage floor ${floor}.`);
+      }
+    }
+  }
+
   // leave encashment
   const baseFull = s.encashmentBase === 'BASIC' ? sumOf(earnings, (c) => !!c.isBasic, true) : sumOf(earnings, () => true, true);
   const perDay = round(new PayrollDecimal(baseFull).div(30), 2);
@@ -417,7 +472,9 @@ export function calculateLine(i: LineInput): PayrollLine {
   const esicWageFull = sumOf(earnings, (c) => c.esicWage, true);
   const esicWage = sumOf(earnings, (c) => c.esicWage);
   let esicEmployee = 0, esicEmployer = 0;
-  if (s.esic.enabled && st.esicApplicable && esicWageFull > 0 && esicWageFull <= s.esic.wageCeiling) {
+  const esiCovered = s.esic.enabled && st.esicApplicable && esicWageFull > 0 &&
+    (esicWageFull <= s.esic.wageCeiling || (!!s.esic.continuity && i.esiContinued === true));
+  if (esiCovered) {
     esicEmployee = ceilInt(percentOf(esicWage, s.esic.employeePct));
     esicEmployer = ceilInt(percentOf(esicWage, s.esic.employerPct));
   }
@@ -443,7 +500,8 @@ export function calculateLine(i: LineInput): PayrollLine {
   });
   const tds = round(sum(tdsDeductions.map((row) => row.amount)), 2);
   const totalDeductions = round(sum([componentDed, pfEmployee, esicEmployee, pt, lwf.employee, loanTotal]).plus(adjDed), 2);
-  const rawNet = round(sum([gross, reimbursementTotal, -totalDeductions]), 2);
+  const historicalNet = sum((i.historicalMovements || []).map((movement) => movement.amount));
+  const rawNet = round(sum([gross, reimbursementTotal, -totalDeductions]).plus(historicalNet), 2);
   const net = Math.max(0, rawNet);
   const shortfall = rawNet < 0 ? r2(-rawNet) : 0;
 
@@ -458,6 +516,9 @@ export function calculateLine(i: LineInput): PayrollLine {
   }
 
   return {
+    ...(s.esic.continuity ? { esiCovered } : {}),
+    ...(wageFloorFailed ? { wageFloorFailed } : {}),
+    ...(i.historicalMovements?.length ? { historicalMovements: i.historicalMovements } : {}),
     paidDays, payDays, earnings, deductions, adjustments: i.adjustments, encashment: encash, loans: i.loanRecoveries,
     reimbursements, reimbursementTotal, tds,
     statutory: { pfWage, pfEmployee, pfEmployer, edli, pfAdmin, esicWage, esicEmployee, esicEmployer, pt, ...(lwf.employee || lwf.employer ? { lwfEmployee: lwf.employee, lwfEmployer: lwf.employer } : {}) },

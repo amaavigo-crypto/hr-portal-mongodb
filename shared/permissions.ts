@@ -60,6 +60,8 @@ export const PERMISSIONS: PermissionDef[] = [
   // Payroll (everyone can see their own payslips). Not part of any default role except Company Admin:
   // give these to a role or a person on purpose, because they expose everyone's salary.
   { key: 'payroll.manage', label: 'Run payroll: salary structures, statutory setup, payroll runs, approve and lock', group: 'Payroll' },
+  { key: 'payroll.bank.view', label: 'View bank and statutory identifiers on payroll profiles', group: 'Payroll' },
+  { key: 'payroll.statutory.export', label: 'Export statutory payroll filing data', group: 'Payroll' },
   { key: 'payroll.analytics', label: 'View aggregated payroll and project cost reports', group: 'Payroll' },
   { key: 'payroll.query.resolve', label: 'Respond to and resolve employee payroll queries', group: 'Payroll' },
   { key: 'payroll.view', label: 'View payroll runs, salaries and payslips for everyone (read-only)', group: 'Payroll' },

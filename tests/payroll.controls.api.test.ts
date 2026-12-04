@@ -4,6 +4,7 @@ import { FakeFirestore } from './fakeFirestore.ts';
 import { routeLeave } from '../api/_lib/leaveApi.ts';
 import { routePayroll } from '../api/_lib/payrollApi.ts';
 import { addDays, istToday } from '../shared/leaveEngine.ts';
+import { PARITY_FIELDS, payrollParityRow } from '../shared/payrollParity.ts';
 import { r2 } from '../shared/payrollEngine.ts';
 
 const fdb = new FakeFirestore();
@@ -163,6 +164,9 @@ const emp1 = made.payment.instructions.find((i: any) => i.uid === 'u_emp');
 const resp = await ok(REL, 'POST', 'payment-import', { month: M1, csv: `Employee ID,Status,Reference,Reason\n${emp1.empId},FAILED,,Account closed\nZZZ,PAID,U1,\n` });
 assert.equal(resp.updated, 1);
 assert.deepEqual(resp.unknownEmployees, ['ZZZ']);
+const bankExceptions = (await ok(PV, 'GET', 'governance', {}, { month: M1 })).exceptionRegister;
+assert.equal(bankExceptions.filter((entry: any) => entry.source === 'Bank reconciliation').length, 1);
+assert.ok(!JSON.stringify(bankExceptions).includes('Account closed'), 'the register does not copy private bank failure details');
 assert.equal((await call(REL, 'POST', 'payment-close', { month: M1 })).status, 409, 'not everything is paid');
 assert.equal((await call(REL, 'POST', 'payment-mark', { month: M1, uid: 'u_emp', status: 'PAID' })).status, 400, 'a reference is needed');
 await ok(REL, 'POST', 'payment-mark', { month: M1, uid: 'u_emp', status: 'PAID', ref: 'UTR1' });
@@ -226,6 +230,29 @@ assert.equal((await call(PM, 'POST', 'statutory-confirm-remittance', receipt)).s
 const reviewed = await ok(FIN, 'POST', 'statutory-confirm-remittance', receipt);
 assert.equal(reviewed.record.amount, pf.amount);
 assert.equal((await call(PM, 'POST', 'delete-challan', { id: deposit.id })).status, 409);
+const filing = { authority: 'PF', periodStart: M1, periodEnd: M1, reference: 'Return-123', evidence: 'Official receipt', filedOn: istToday(), amount: pf.amount };
+assert.equal((await call(PM, 'POST', 'filing-register', { ...filing, status: 'FILED' })).status, 403);
+await ok(FIN, 'POST', 'filing-register', { ...filing, status: 'FAILED', evidence: 'Portal validation error' });
+assert.equal((await call(FIN, 'POST', 'filing-register', { ...filing, status: 'FILED', amount: pf.amount + 0.01 })).status, 409);
+await ok(FIN, 'POST', 'filing-register', { ...filing, status: 'FILED' });
+assert.equal((await call(FIN, 'POST', 'filing-register', { ...filing, status: 'FILED' })).status, 409);
+const filings = await ok(PV, 'GET', 'filing-register', {}, { month: M1 });
+assert.deepEqual(filings.records[0].attempts.map((attempt: any) => attempt.status), ['FAILED', 'FILED']);
+
+
+const reviewEventId = 'a'.repeat(64);
+fdb.seed('payrollWorkflowReceipts', reviewEventId, {
+  companyId: CID, month: M1, workflow: 'PAY-WF-020', eventId: reviewEventId, requestHash: reviewEventId, status: 'REVIEW_REQUIRED', actorUid: 'u_rel', createdAt: new Date().toISOString(),
+});
+const reviewEvent = { id: reviewEventId, month: M1, evidence: 'Bank audit and batch history reconciled' };
+assert.equal((await call(PM, 'POST', 'automation-review', reviewEvent)).status, 403);
+assert.equal((await call(FIN, 'POST', 'automation-review', { ...reviewEvent, month: M2 })).status, 404);
+await ok(FIN, 'POST', 'automation-review', reviewEvent);
+assert.equal((await call(FIN, 'POST', 'automation-review', reviewEvent)).status, 409);
+const reviewedEvent = (await ok(PV, 'GET', 'automation', {}, { month: M1 })).receipts.find((entry: any) => entry.id === reviewEventId);
+assert.equal(reviewedEvent.status, 'REVIEWED');
+assert.ok(reviewedEvent.reviewedAt);
+assert.equal(reviewedEvent.reviewEvidence, undefined);
 
 // Closure verifies the controlled policy and captured evidence beyond bank payment.
 assert.equal((await call(PM, 'POST', 'close-period', { month: M1 })).status, 403);
@@ -235,6 +262,12 @@ fdb.seed('payrollGovernance', policyId, {
   companyId: CID, kind: 'POLICY', status: 'APPROVED', effectiveMonth: M1, hash: closed.run.policyHash,
 });
 fdb.seed('payrollRuns', `${CID}__${M1}`, { ...closed.run, policyVersionId: policyId });
+const sourceExceptions = (await ok(PV, 'GET', 'governance', {}, { month: M1 })).exceptionRegister;
+assert.deepEqual(sourceExceptions.map((entry: any) => entry.source).sort(), ['Bank reconciliation', 'Statutory filing']);
+assert.match((await call(SIG, 'POST', 'close-period', { month: M1 })).json.error, /open payroll exceptions/i);
+for (const entry of sourceExceptions) {
+  await ok(FIN, 'POST', 'governance-exception', { month: M1, id: entry.id, status: 'RESOLVED', note: 'Retry evidence reviewed' });
+}
 assert.match((await call(SIG, 'POST', 'close-period', { month: M1 })).json.error, /closure evidence/i);
 const evidence = { month: M1, status: 'DONE', evidence: 'Reconciled test reference' };
 const codes = ['INPUTS', 'REVIEW', 'BANK', 'STATUTORY', 'ACCOUNTING', 'DOCUMENTS'];
@@ -248,8 +281,7 @@ assert.equal((await call(FIN, 'POST', 'governance-exception', { ...resolveExcept
 assert.equal((await call(SIG, 'POST', 'close-period', { month: M1 })).status, 409);
 await ok(FIN, 'POST', 'governance-exception', resolveException);
 const register = (await ok(PV, 'GET', 'governance', {}, { month: M1 })).exceptionRegister;
-assert.equal(register[0].status, 'RESOLVED');
-assert.equal(register[0].events.length, 2);
+assert.ok(register.every((entry: any) => entry.status === 'RESOLVED' && entry.events.length === 2));
 const period = await ok(SIG, 'POST', 'close-period', { month: M1 });
 assert.ok(period.closedAt);
 assert.equal((await ok(SIG, 'POST', 'close-period', { month: M1 })).closedAt, period.closedAt, 'closure is idempotent');
@@ -259,5 +291,31 @@ assert.equal(closedPeriod.closureEvidence.length, 6);
 assert.equal((await call(FIN, 'POST', 'governance-exception', { ...resolveException, status: 'OPEN' })).status, 409);
 assert.equal((await call(PM, 'POST', 'governance-task', { ...evidence, code: 'BANK' })).status, 409);
 assert.equal((await call(PM, 'POST', 'save-challan', { month: M1, authority: 'PF', amount: 10 })).status, 409);
+
+const baseline = ['employeeId', ...PARITY_FIELDS].join(',') + '\n' + lines.map((entry: any) => {
+  const row = payrollParityRow(entry.employee.empId, entry.line);
+  if (entry.uid === 'u_emp') row.amounts.gross += 1;
+  return [row.employeeId, ...PARITY_FIELDS.map((field) => row.amounts[field])].join(',');
+}).join('\n');
+const comparison = await ok(PM, 'POST', 'parallel-payroll', { month: M1, operation: 'compare', csv: baseline, reference: 'Approved calculation register' });
+const verification = { month: M1, hash: comparison.hash, note: 'Verified baseline and differences' };
+assert.equal((await call(FIN, 'POST', 'parallel-payroll', { ...verification, operation: 'sign-off' })).status, 409);
+assert.equal((await call(H2, 'POST', 'parallel-payroll', { ...verification, operation: 'review-hr', explanations: {} })).status, 400);
+await ok(H2, 'POST', 'parallel-payroll', { ...verification, operation: 'review-hr', explanations: { U_EMP: 'Approved rounding adjustment' } });
+await ok(FIN, 'POST', 'parallel-payroll', { ...verification, operation: 'sign-off' });
+assert.deepEqual((await ok(PV, 'GET', 'parallel-payroll', {}, { month: M1 })).signedPeriods, [M1]);
+
+const proposedLoan = { uid: 'u_emp', principal: 1200, installment: 300, startMonth: CUR, authorizationReference: 'Employee consent' };
+const recovery = await ok(PM, 'POST', 'save-loan', proposedLoan);
+assert.equal((await ok(PV, 'GET', 'loans')).items.find((loan: any) => loan.id === recovery.id).active, false);
+const recoveryApproval = { id: recovery.id, decision: 'APPROVE', evidence: 'Verified consent and disbursement', disbursementReference: 'Bank transfer' };
+assert.equal((await call(PM, 'POST', 'review-loan', recoveryApproval)).status, 403);
+assert.equal((await call(FIN, 'POST', 'review-loan', { ...recoveryApproval, disbursementReference: '' })).status, 400);
+await ok(FIN, 'POST', 'review-loan', recoveryApproval);
+assert.equal((await ok(PV, 'GET', 'loans')).items.find((loan: any) => loan.id === recovery.id).active, true);
+await ok(FIN, 'POST', 'review-loan', { id: recovery.id, decision: 'PAUSE', evidence: 'Recovery pause authorized' });
+assert.equal((await ok(PV, 'GET', 'loans')).items.find((loan: any) => loan.id === recovery.id).approvalStatus, 'PAUSED');
+await ok(FIN, 'POST', 'review-loan', { id: recovery.id, decision: 'RESUME', evidence: 'Recovery resumed by Finance' });
+assert.equal((await ok(PV, 'GET', 'loans')).items.find((loan: any) => loan.id === recovery.id).active, true);
 
 console.log('payroll controls api tests passed');

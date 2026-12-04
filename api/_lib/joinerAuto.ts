@@ -36,18 +36,17 @@ async function safeMail(to: string, name: string, subject: string, body: string)
 }
 
 /** Only one engine may run the setup: whoever flips the flag inside the transaction does the work. */
-async function claim(offerId: string): Promise<Item | null> {
+async function claim(cid: string, offerId: string): Promise<Item | null> {
   const ref = db().collection('hiringItems').doc(offerId);
-  let mine: Item | null = null;
-  await db().runTransaction(async (tx: any) => {
+  return db().runTransaction(async (tx: any) => {
     const snap = await tx.get(ref);
-    if (!snap.exists) return;
+    if (!snap.exists) return null;
     const cur = snap.data() as Item;
-    if (cur.joinerSetupAt) return;
-    mine = { ...cur, joinerSetupAt: nowIso() };
-    tx.set(ref, clean(mine));
+    if (cur.companyId !== cid || cur.kind !== 'offer' || !['ACCEPTED', 'JOINED'].includes(cur.status) || cur.joinerSetupAt) return null;
+    const claimed = { ...cur, joinerSetupAt: nowIso() };
+    tx.set(ref, clean(claimed));
+    return claimed;
   });
-  return mine;
 }
 
 async function personTask(cid: string, offer: Item, key: 'it' | 'asset', ownerUid: string, people: Awaited<ReturnType<typeof loadPeople>>): Promise<string> {
@@ -75,7 +74,7 @@ async function personTask(cid: string, offer: Item, key: 'it' | 'asset', ownerUi
  * `settings` are the onboard step's settings (itOwnerUid, assetOwnerUid).
  */
 export async function runJoinerSetup(cid: string, offerId: string, settings: Record<string, any>, hrUid: string, origin?: string): Promise<string[]> {
-  const offer = await claim(offerId);
+  const offer = await claim(cid, offerId);
   if (!offer) return [];
   const notes: string[] = [];
   const by = 'Automation';
@@ -101,7 +100,7 @@ export async function runJoinerSetup(cid: string, offerId: string, settings: Rec
 
   if (uid) {
     // 2. payroll
-    notes.push((await createStructureFromOffer(cid, uid, Number(offer.approvedCtcLpa), by)).note);
+    notes.push((await createStructureFromOffer(cid, uid, Number(offer.approvedCtcLpa), by, { offerId: offer.id, joiningDate: joinDate })).note);
 
     // 3. leave profile
     try {

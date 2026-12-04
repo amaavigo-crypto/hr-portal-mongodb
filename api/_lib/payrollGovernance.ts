@@ -60,7 +60,7 @@ const isReviewer = (c: Awaited<ReturnType<typeof controls>>, uid: string) => c.c
 export async function canReviewPayroll(who: Who): Promise<boolean> { return isReviewer(await controls(who.cid), actor(who)); }
 const readyControls = (c: Awaited<ReturnType<typeof controls>>) => c.chain.enabled && c.sod.enabled && c.calendar.enabled && c.calendar.requireFreeze && c.chain.hr.length > 0 && c.chain.finance.length > 0 && c.chain.signatory.length > 0 && new Set([...c.chain.hr,...c.chain.finance,...c.chain.signatory]).size >= 3;
 function profileHash(st: StructureDoc, joinDate: string) {
-  return fingerprint({ amounts: st.amounts, annualCtc: st.annualCtc, state: st.state, gender: st.gender || '', pfApplicable: st.pfApplicable, esicApplicable: st.esicApplicable, pfOnActualWage: st.pfOnActualWage, bankName: st.bankName, bankAccount: st.bankAccount, ifsc: st.ifsc, pan: st.pan, uan: st.uan, esicNo: st.esicNo, joinDate });
+  return fingerprint({ amounts: st.amounts, annualCtc: st.annualCtc, state: st.state, ...(st.wageCategory ? { wageCategory: st.wageCategory } : {}), gender: st.gender || '', pfApplicable: st.pfApplicable, esicApplicable: st.esicApplicable, pfOnActualWage: st.pfOnActualWage, bankName: st.bankName, bankAccount: st.bankAccount, ifsc: st.ifsc, pan: st.pan, uan: st.uan, esicNo: st.esicNo, joinDate });
 }
 export async function readiness(cid: string) {
   const [people, profiles, structures, checks] = await Promise.all([loadPeople(cid), loadProfiles(cid), loadStructures(cid), items(cid, 'PROFILE')]);
@@ -104,9 +104,10 @@ export async function salaryVersionsFor(cid: string) {
 export function salaryForPeriod(st: StructureDoc, versions: SalaryVersion[], input: InputRow, month: string, settings: PayrollSettings) {
   const errors: string[] = [];
   const start = month + '-01', end = month + '-' + String(input.monthDays).padStart(2,'0');
-  const first = versionAsOf(versions, start);
-  const changes = versions.filter(v => v.effectiveFrom > start && v.effectiveFrom <= end).sort((a,b) => a.effectiveFrom.localeCompare(b.effectiveFrom) || a.at.localeCompare(b.at));
-  if (!first) { errors.push('No salary version effective on the first day of the payroll period'); return { structure: st, errors }; }
+  const employmentStart = isIsoDate(input.joinDate) && input.joinDate > start && input.joinDate <= end ? input.joinDate : start;
+  const first = versionAsOf(versions, employmentStart);
+  const changes = versions.filter(v => v.effectiveFrom > employmentStart && v.effectiveFrom <= end).sort((a,b) => a.effectiveFrom.localeCompare(b.effectiveFrom) || a.at.localeCompare(b.at));
+  if (!first) { errors.push('No salary version effective on the first eligible day of payroll'); return { structure: st, errors }; }
   if (!changes.length) return { structure: { ...st, amounts: first.amounts, annualCtc: first.annualCtc }, errors };
   const dated=input.payableByDate;
   const validDated=dated && Object.keys(dated).length===input.monthDays && Object.entries(dated).every(([d,v])=>isIsoDate(d)&&d>=start&&d<=end&&Number.isFinite(v)&&v>=0&&v<=(input.payDays||input.monthDays)/input.monthDays+1e-9) && r2(Object.values(dated).reduce((a,b)=>a+b,0))===input.paidDays;
@@ -115,23 +116,41 @@ export function salaryForPeriod(st: StructureDoc, versions: SalaryVersion[], inp
   }
   const byDate = new Map<string, SalaryVersion>([[start, first]]);
   for (const v of changes) byDate.set(v.effectiveFrom, v);
-  const segments = [...byDate.entries()];
-  const ids = new Set(segments.flatMap(([,v]) => Object.keys(v.amounts)));
+  const segments = [...byDate.entries()].map(([effectiveFrom, version]) => ({ effectiveFrom, amounts: version.amounts }));
+  const blended = blendSalarySegments(segments, input, settings, validDated ? dated : undefined);
+  return { structure: { ...st, amounts: blended.amounts, annualCtc: changes[changes.length - 1].annualCtc }, errors: blended.errors, segments };
+}
+
+export interface PayrollSalarySegment {
+  effectiveFrom: string;
+  amounts: Record<string, number>;
+}
+
+export function blendSalarySegments(
+  segments: PayrollSalarySegment[], input: Pick<InputRow, 'monthDays' | 'paidDays'>, settings: PayrollSettings,
+  payableByDate?: Record<string, number>,
+) {
+  const errors: string[] = [];
+  const totals = segments.map((segment, index) => {
+    const next = segments[index + 1]?.effectiveFrom;
+    if (payableByDate) return Object.entries(payableByDate)
+      .filter(([date]) => date >= segment.effectiveFrom && (!next || date < next)).reduce((units, [, value]) => units + value, 0);
+    return (next ? Number(next.slice(8)) : input.monthDays + 1) - Number(segment.effectiveFrom.slice(8));
+  });
   const amounts: Record<string, number> = {};
-  for (const id of ids) {
-    const component = settings.components.find(c => c.id === id);
-    const values = segments.map(([,v]) => v.amounts[id] || 0);
-    if ((!component || !component.prorate || component.kind !== 'EARNING') && values.some(v => v !== values[0])) {
+  for (const id of new Set(segments.flatMap((segment) => Object.keys(segment.amounts)))) {
+    const values = segments.map((segment) => segment.amounts[id] || 0);
+    if (values.every((value) => value === values[0])) {
+      amounts[id] = values[0];
+      continue;
+    }
+    const component = settings.components.find((candidate) => candidate.id === id);
+    if (!component || !component.prorate || component.kind !== 'EARNING') {
       errors.push('Mid-period change to a non-prorated component requires Finance review: ' + id);
     }
-    if (values.every(v=>v===values[0])) { amounts[id]=values[0]; continue; }
-    amounts[id] = r2(segments.reduce((sum, [d,v], i) => {
-      const next=i+1<segments.length?segments[i+1][0]:null;
-      const days = validDated ? Object.entries(dated!).filter(([date])=>date>=d&&(!next||date<next)).reduce((n,[,units])=>n+units,0) : (next ? Number(next.slice(8)) : input.monthDays+1) - Number(d.slice(8));
-      return sum + (v.amounts[id] || 0) * days / (input.paidDays || input.monthDays);
-    },0));
+    amounts[id] = r2(values.reduce((total, value, index) => total + value * totals[index] / (input.paidDays || input.monthDays), 0));
   }
-  return { structure: { ...st, amounts, annualCtc: changes[changes.length-1].annualCtc }, errors };
+  return { amounts, errors };
 }
 const checklist = [
   ['INPUTS','HR','Attendance and payroll inputs reconciled'],
@@ -160,6 +179,17 @@ export async function newCalculationExceptions(
       events: [{ at, status: 'OPEN', note: 'Flagged during payroll calculation', actorUid }],
     } }];
   });
+}
+
+export function preparePayrollSourceException(cid: string, month: string, actorUid: string, source: string, eventId: string, summary: string) {
+  const at = nowIso();
+  return {
+    ref: ref(cid, 'EXCEPTION', fingerprint([month, source, eventId])),
+    data: {
+      companyId: cid, kind: 'EXCEPTION', month, summary, owner: 'FINANCE', status: 'OPEN',
+      source, at, updatedAt: at, events: [{ at, status: 'OPEN', note: 'Recorded from ' + source, actorUid }],
+    },
+  };
 }
 
 function canHandleException(who: Who, c: Awaited<ReturnType<typeof controls>>, owner: PayrollExceptionOwner) {
@@ -294,7 +324,7 @@ export async function routeGovernance(action: string, method: string, who: Who, 
     if (!['APPROVED','REJECTED'].includes(decision)||!note||b.expectedHash!==p.hash) return fail(400,'Choose a decision, review the fingerprint, and enter a reason.');
     if (decision==='APPROVED'&&!readyControls(c)) return fail(409,'Configure independent approvers, separation of duties and mandatory input freeze first.');
     await pRef.update({status:decision,approvedBy:actor(who),approvedAt:nowIso(),decisionNote:note});
-    return ok({});
+    return ok({ status: decision, month: p.effectiveMonth });
   }
   if (action === 'profile-verify') {
     needView(who);

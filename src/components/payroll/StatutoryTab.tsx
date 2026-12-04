@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { downloadCsv } from '../../services/leaveService';
 import { inr, monthLabel, payrollService, previousMonth, shiftMonth } from '../../services/payrollService';
+import { StatutoryFilingRegister } from './StatutoryFilingRegister';
 import { AccountingExport } from './AccountingExport';
 import { Card, Field, Notice, btnDanger, btnGhost, btnPrimary, input, useRunner } from '../leave/ui';
 
@@ -137,6 +138,7 @@ export const StatutoryTab: React.FC<{ canManage: boolean; fixedMonth?: string }>
           </form>}
       </Card>}
 
+      <StatutoryFilingRegister month={month} />
       <Card title="TDS return data (quarter)">
         <div className="flex items-center gap-2 mb-2">
           <button className={btnPrimary} disabled={busy} onClick={() => run(async () => setTds(await payrollService.statutoryTds(fyOf(month), quarterOf(month))))}>Prepare FY {fyOf(month)} Q{quarterOf(month)}</button>

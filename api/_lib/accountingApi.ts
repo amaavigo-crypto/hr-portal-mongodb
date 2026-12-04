@@ -55,6 +55,9 @@ async function journalPayload(who: Who, month: string, requireLocked = false) {
   if (requireLocked && (!mapping.exists || !run.contentHash || runHash(month, lines) !== run.contentHash)) {
     throw new PayrollError(409, 'Save the accounting mappings and verify the locked payroll fingerprint.');
   }
+  if (lines.some((line) => line.line.historicalMovements?.length) && !mapping.get('ledgers')?.historicalPayrollClearing) {
+    throw new PayrollError(409, 'Configure the historical payroll clearing ledger before exporting.');
+  }
   const { settings } = await loadPayrollSettings(who.cid);
   const ledgers = { ...defaultLedgers(), ...mapping.get('ledgers') };
   const journal = buildJournal(month, lines.map((line) => line.line), ledgers);

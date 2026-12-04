@@ -24,6 +24,8 @@ export interface PayrollCorrection {
   createdAt: string;
   createdBy: string;
   appliedAt?: string;
+  affectedDates?: string[];
+  historicalProposalId?: string;
 }
 
 const nextMonth = (m: string) => {
@@ -66,6 +68,7 @@ export async function postCorrections(cid: string, req: LeaveRequest, unpaid: bo
       id, companyId: cid, uid: req.uid, name: req.name, requestId: req.id, sourceMonth: month, applyMonth: apply,
       lopDelta: Math.round((mode === 'ADD' ? days : -days) * 100) / 100,
       reason: mode === 'ADD' ? `${req.typeName} (${days} day(s)) recorded after ${month} payroll was locked.` : `${req.typeName} (${days} day(s)) in ${month} was cancelled after that payroll was locked.`,
+      affectedDates: [...new Set(req.detail.filter((day) => day.date.startsWith(month + '-')).map((day) => day.date))].sort(),
       status: 'PENDING', createdAt: nowIso(), createdBy: actor.name,
     };
     await ref.set(doc);

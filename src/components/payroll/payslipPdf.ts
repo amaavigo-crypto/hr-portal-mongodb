@@ -99,6 +99,17 @@ export function downloadPayslipPdf(slip: any) {
     y += 12;
   }
 
+  if (l.historicalMovements?.length) {
+    doc.setFont('helvetica', 'bold').setFontSize(10).text('Historical payroll corrections', xL + 6, y);
+    y += 14;
+    doc.setFont('helvetica', 'normal').setFontSize(9.5);
+    for (const entry of l.historicalMovements) {
+      doc.text(entry.sourceMonth, xL + 6, y).text(num(entry.amount), xL + colW - 6, y, { align: 'right' });
+      y += 14;
+    }
+    y += 12;
+  }
+
   doc.setFillColor(250, 112, 20).rect(M, y - 14, W - 2 * M, 28, 'F');
   doc.setTextColor(255).setFontSize(12).text('Net pay', M + 10, y + 4).text(`Rs. ${num(l.net)}`, W - M - 10, y + 4, { align: 'right' });
   doc.setTextColor(0);

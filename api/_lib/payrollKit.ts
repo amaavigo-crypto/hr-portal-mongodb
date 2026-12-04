@@ -15,7 +15,7 @@ import { allocateAttendance, overrideList, type AttendanceOverrides } from '../.
 import { daysBetween, isIsoDate } from '../../shared/leaveEngine.js';
 import type { Approvals } from '../../shared/payrollControls.js';
 import {
-  daysInMonth, emptyPayrollSettings, paidDaysFor, payDaysFor, r2,
+  daysInMonth, emptyPayrollSettings, maskAccount, paidDaysFor, payDaysFor, r2,
   type PayrollLine, type PayrollSettings, type RunTotals, type SalaryStructure,
 } from '../../shared/payrollEngine.js';
 
@@ -24,6 +24,7 @@ void authErrorResponse;
 export interface PayrollRequestIn {
   method: string;
   action: string;
+  automated?: boolean;
   query: Record<string, any>;
   body: any;
   headers: Record<string, any>;
@@ -56,6 +57,9 @@ export async function whoIs(headers: Record<string, any>): Promise<Who> {
   const canManage = ctx.isCompanyAdmin || hasPerm(ctx.perms, 'payroll.manage');
   return { ctx, cid: ctx.companyId, canManage, canView: canManage || hasPerm(ctx.perms, 'payroll.view') };
 }
+
+export const canViewPayrollIdentifiers = (w: Who) => w.canManage || hasPerm(w.ctx.perms, 'payroll.bank.view');
+export const hasStatutoryExportPermission = (w: Who) => w.ctx.isCompanyAdmin || hasPerm(w.ctx.perms, 'payroll.statutory.export');
 
 export const canViewPayrollAnalytics = (w: Who) => w.canView || hasPerm(w.ctx.perms, 'payroll.analytics');
 export const canManagePayrollQueries = (w: Who) => w.canManage || hasPerm(w.ctx.perms, 'payroll.query.resolve');
@@ -141,6 +145,7 @@ export async function loadPayrollSettings(cid: string): Promise<{ settings: Payr
 }
 
 export interface StructureDoc extends SalaryStructure {
+  sourceOfferId?: string;
   companyId: string;
   uid: string;
   annualCtc: number;
@@ -214,7 +219,7 @@ export async function loadInputs(cid: string, month: string, ps: PayrollSettings
     if (!recs.has(x.uid)) recs.set(x.uid, new Map());
     recs.get(x.uid)!.set(x.date, x);
   });
-  const fixes = await pendingCorrections(cid, month);
+  const fixes = (await pendingCorrections(cid, month)).filter((correction) => !correction.historicalProposalId);
   const unpaidTypes = new Set(ls.types.filter((t) => t.paid === false || t.isLop).map((t) => t.id));
 
   const exits = new Map<string,string>();
@@ -300,6 +305,7 @@ export interface RunDoc {
   /** Fingerprint of the calculated figures; the approvals below are valid only while it is unchanged. */
   contentHash?: string;
   policyVersionId?: string;
+  fundingRequired?: boolean;
   calculationVersionId?: string;
   policyHash?: string;
   /** Exact rules used by the calculation, retained alongside the locked lines. */
@@ -341,6 +347,11 @@ export interface LoanDoc {
   companyId: string;
   uid: string;
   label: string;
+  approvalStatus?: 'PENDING' | 'APPROVED' | 'REJECTED' | 'PAUSED';
+  startMonth?: string;
+  authorizationReference?: string;
+  proposedByUid?: string;
+  reviewedByUid?: string;
   principal: number;
   installment: number;
   balance: number;
@@ -378,9 +389,11 @@ export interface LineDoc {
     manualAdjustments?: import('../../shared/payrollAttendance.js').DatedOverride[];
     engineVersion?: 'monthly-decimal-v1';
     salaryHasSegments?: boolean;
+    esiContinued?: boolean;
+    salarySegments?: import('./payrollGovernance.js').PayrollSalarySegment[];
     projectCostShares?: import('./payrollAnalytics.js').ProjectCostShare[];
     projectAllocationConflict?: boolean;
-    structure?: Pick<SalaryStructure, 'state' | 'gender' | 'pfApplicable' | 'esicApplicable' | 'pfOnActualWage'>;
+    structure?: Pick<SalaryStructure, 'state' | 'wageCategory' | 'gender' | 'pfApplicable' | 'esicApplicable' | 'pfOnActualWage'>;
     adjustmentIds?: string[];
     autoTds?: number;
     taxReplay?: Pick<Parameters<typeof import('./payrollTax.js').monthlyTds>[0], 'decl' | 'paid' | 'fullMonth'>;
@@ -392,8 +405,13 @@ export async function loadLines(cid: string, month: string): Promise<LineDoc[]> 
   return snap.docs.map((d) => d.data() as LineDoc).sort((a, b) => a.employee.name.localeCompare(b.employee.name));
 }
 
-export const stripBank = ({ bank: _bank, calculationSnapshot, ...line }: LineDoc) => {
-  if (!calculationSnapshot) return line;
+export const maskStatutoryIdentifiers = <T extends { pan: string; uan: string; esicNo: string }>(employee: T): T => ({
+  ...employee, pan: maskAccount(employee.pan || ''), uan: maskAccount(employee.uan || ''), esicNo: maskAccount(employee.esicNo || ''),
+});
+
+export const stripBank = ({ bank: _bank, calculationSnapshot, employee, ...line }: LineDoc) => {
+  const masked = { ...line, employee: maskStatutoryIdentifiers(employee) };
+  if (!calculationSnapshot) return masked;
   const { taxReplay: _taxReplay, ...snapshot } = calculationSnapshot;
-  return { ...line, calculationSnapshot: snapshot };
+  return { ...masked, calculationSnapshot: snapshot };
 };

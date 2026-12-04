@@ -15,19 +15,20 @@
  */
 import { createHash } from 'node:crypto';
 import { pendingCorrections } from './leavePayroll.js';
+import { prepareHistoricalSettlement } from './payrollHistoricalApi.js';
 import { prepareRecoveryWrites } from './payrollRecoveries.js';
-import { requireControlledApproval, readiness, strictPayroll } from './payrollGovernance.js';
+import { fingerprint, preparePayrollSourceException, requireControlledApproval, readiness, strictPayroll } from './payrollGovernance.js';
 import { db, loadPeople, nowIso, personByUid, str } from './leaveCore.js';
 import { istToday } from '../../shared/leaveEngine.js';
 import { maskAccount, r2 } from '../../shared/payrollEngine.js';
 import {
-  PayrollError, actorName, clean, fail, loadLines, loadPayrollSettings, loadStructures, needManage, needMonth, needView, ok, runId, runOf,
+  PayrollError, actorName, clean, fail, loadLines, loadPayrollSettings, loadStructures, money, needManage, needMonth, needView, ok, runId, runOf, runPayrollTransaction,
   type LineDoc, type Result, type RunDoc, type Who,
 } from './payrollKit.js';
 import {
   STEPS, STEP_LABEL, allocationProblem, applyBankRows, buildInstructions, checkControls, defaultControls, dutyProblem, nextStep, paymentSummary,
   parseBankResponse, parseStatus, periodDates, periodOf, readControls, slugId, splitByAllocation, stageOf, stepProblem, versionAsOf,
-  type AllocRow, type Controls, type Instruction, type SalaryVersion, type Step,
+  type AllocRow, type Approval, type Controls, type Instruction, type SalaryVersion, type Step,
 } from '../../shared/payrollControls.js';
 
 // ------------------------------------------------------------------ loading and guards
@@ -113,6 +114,17 @@ async function controlsSave(who: Who, body: any): Promise<Result> {
 
 // ------------------------------------------------------------------ approval chain
 
+function debitAccountFingerprint(entity: Controls['entity']): string {
+  return fingerprint([entity.bankName, entity.bankAccount, entity.bankIfsc]);
+}
+
+export function hasApprovedFunding(run: RunDoc, controls: Controls): boolean {
+  const finance = run.approvals?.FINANCE;
+  return !!finance?.funding && finance.hash === run.contentHash &&
+    finance.funding.available >= run.totals.net &&
+    finance.funding.debitAccountFingerprint === debitAccountFingerprint(controls.entity);
+}
+
 async function approvalState(who: Who, q: any): Promise<Result> {
   needView(who);
   const month = needMonth(q.month);
@@ -125,7 +137,7 @@ async function approvalState(who: Who, q: any): Promise<Result> {
     step: s, label: STEP_LABEL[s], done: run.approvals?.[s] ? { by: run.approvals[s]!.name, at: run.approvals[s]!.at, note: run.approvals[s]!.note || '' } : null,
     problem: step === s ? stepProblem({ controls: c, uid: who.ctx.uid, step: s, approvals: run.approvals, touchedBy: run.touchedBy || [], salaryEditors: editors }) : '',
   }));
-  return ok({ enabled: true, status: run.status, hash: run.contentHash || '', next: step, steps });
+  return ok({ enabled: true, status: run.status, hash: run.contentHash || '', next: step, steps, requiresFunding: !!run.fundingRequired, net: run.totals.net });
 }
 
 export interface Deps { calculateRun: (who: Who, month: string) => Promise<{ run: RunDoc; lines: LineDoc[] }> }
@@ -168,9 +180,25 @@ async function approvalStep(who: Who, body: any, deps: Deps): Promise<Result> {
   const stale = STEPS.filter((s) => run!.approvals?.[s] && run!.approvals[s]!.hash !== hash);
   if (stale.length) throw new PayrollError(409, 'An earlier approval no longer matches this run. Approvals must be repeated.');
 
+  let funding: Approval['funding'];
+  if (run.fundingRequired) {
+    if (step === 'FINANCE') {
+      const reference = str(body?.fundingReference, 500);
+      if (!reference || body?.availableFunds === undefined || body.availableFunds === '' || body.availableFunds === null) {
+        return fail(400, 'Record the available funding and independent evidence.');
+      }
+      const available = money(body.availableFunds, 'Available funds');
+      if (!c.entity.bankAccount || !c.entity.bankIfsc || !c.entity.bankName) return fail(409, 'Configure the funding bank account first.');
+      if (available < run.totals.net) return fail(409, 'Verified funding is below the net payroll total.');
+      funding = { available, reference, debitAccountFingerprint: debitAccountFingerprint(c.entity) };
+    }
+    if (step === 'SIGNATORY' && !hasApprovedFunding(run, c)) {
+      return fail(409, 'Finance must verify funding for this payroll and debit account. Repeat approvals if the account changed.');
+    }
+  }
   const by = await actorName(who);
   const now = nowIso();
-  const approvals = { ...(run.approvals || {}), [step]: { uid: who.ctx.uid, name: by, at: now, hash, note: str(body?.note, 300) } };
+  const approvals = { ...(run.approvals || {}), [step]: { uid: who.ctx.uid, name: by, at: now, hash, note: str(body?.note, 300), ...(funding ? { funding } : {}) } };
   const events = [...run.events, { at: now, by, action: `APPROVED_${step}`, note: str(body?.note, 300) }].slice(-100);
   const done = nextStep(approvals) === null;
   const next: RunDoc = {
@@ -270,6 +298,7 @@ async function paymentCreate(who: Who, body: any): Promise<Result> {
   const now = nowIso();
   const strict = await strictPayroll(who.cid);
   const checks = strict ? await readiness(who.cid) : [];
+  if (run.fundingRequired && !hasApprovedFunding(run, c)) return fail(409, 'Finance has not verified funding for this payroll and debit account.');
   if (strict && (!c.entity.bankAccount || !c.entity.bankIfsc || !c.entity.bankName)) throw new PayrollError(409, 'Verify the company debit account before payment.');
   const instructions = buildInstructions(lines.map((l) => ({
     uid: l.uid, empId: l.employee.empId, name: l.employee.name, net: l.line.net, bankName: l.employee.bankName || '', account: l.bank.account || '', ifsc: l.employee.ifsc || '',
@@ -305,6 +334,15 @@ const save = async (who: Who, month: string, p: any, action: string, note: strin
     const latest = await tx.get(ref);
     const current = latest.data();
     if (!latest.exists || current.status === 'CLOSED' || JSON.stringify(current.events) !== JSON.stringify(p.events)) throw new PayrollError(409, 'The payment batch changed. Refresh before retrying.');
+    const previous = new Map<string, string>(current.instructions.map((entry: Instruction) => [entry.uid, entry.status]));
+    const failed = (next.instructions as Instruction[]).filter((entry) =>
+      ['FAILED', 'RETURNED'].includes(entry.status) && previous.get(entry.uid) !== entry.status);
+    if (failed.length) {
+      const eventId = fingerprint([next.events.length, failed.map((entry) => [entry.uid, entry.status])]);
+      const issue = preparePayrollSourceException(who.cid, month, who.ctx.uid, 'Bank reconciliation', eventId,
+        `${failed.length} payment(s) failed or were returned. Review the bank batch and record the resolution.`);
+      tx.set(issue.ref, issue.data);
+    }
     tx.set(ref, clean(next));
   });
   return next;
@@ -449,13 +487,15 @@ async function paymentClose(who: Who, body: any): Promise<Result> {
   if (run.deferredRecoveries && runHash(month, lines) !== run.contentHash) throw new PayrollError(409, 'Locked payroll fingerprint changed.');
   const corrections = run.deferredRecoveries ? await pendingCorrections(who.cid, month) : [];
   const next = { ...p, status: 'CLOSED', closedAt: now, closedBy: by, events: [...p.events, { at: now, by, action: 'CLOSED', note: 'reconciled' }] };
-  await db().runTransaction(async (tx: any) => {
+  await runPayrollTransaction(async (tx: any) => {
     const currentRun = await tx.get(runRef);
     const currentBatch = await tx.get(batchRef);
     if (currentRun.get('status') !== 'LOCKED' || currentRun.get('contentHash') !== run.contentHash || !currentBatch.exists || currentBatch.get('status') === 'CLOSED' || JSON.stringify(currentBatch.get('events')) !== JSON.stringify(p.events)) throw new PayrollError(409, 'Payroll or payment batch changed. Refresh and reconcile again.');
     if (run.deferredRecoveries) {
-      const writes = await prepareRecoveryWrites(tx, who.cid, month, lines, corrections.map(c=>c.id), now);
-      for (const w of writes) tx.set(w.ref, clean(w.data));
+      const writes = await prepareRecoveryWrites(tx, who.cid, month, lines, corrections.filter((correction) => !correction.historicalProposalId).map((correction) => correction.id), now);
+      const historical = await prepareHistoricalSettlement(tx, who.cid, month, lines, now, who.ctx.uid);
+      if (writes.length + historical.length > 395) throw new PayrollError(409, 'Reconciliation exceeds atomic transaction capacity.');
+      for (const w of [...writes, ...historical]) tx.set(w.ref, clean(w.data));
     }
     tx.set(runRef, clean(nextRun));
     tx.set(batchRef, clean(next));

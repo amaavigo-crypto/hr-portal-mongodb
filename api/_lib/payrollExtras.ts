@@ -10,6 +10,8 @@
  *   payrollClaimFiles/{claimId}           the bill, kept apart from the claim so lists stay small
  *   payrollSettlements/{companyId__uid}   one full and final settlement per person: DRAFT > APPROVED > PAID
  */
+import { hasFeature, serviceHasEnded } from './access.js';
+import { historicalRevisionHash } from './payrollHistoricalApi.js';
 import { base64Bytes, ensureStorageRoom } from './usage.js';
 import {
   addDays, cycleOf, daysBetween, isIsoDate, istToday, typeStartMonth,
@@ -35,6 +37,7 @@ import { claimFlags, suggestCategory, type Flag, type ScanInfo } from '../../sha
 import { scanBill } from './claimQuickApi.js';
 import { declarationFor, loadDeclaration, monthlyTds, paidLinesInFy, sumPaid } from './payrollTax.js';
 import { recordVersion, guardFrozen } from './payrollControlsApi.js';
+import { loadEsiContinuingEmployees } from './payrollEsi.js';
 import { prepareRecoveryWrites } from './payrollRecoveries.js';
 import { strictPayroll, canReviewPayroll, fingerprint } from './payrollGovernance.js';
 
@@ -99,6 +102,12 @@ async function revisionsList(who: Who, q: any): Promise<Result> {
   return ok({ items, strict: await strictPayroll(who.cid), canReview: await canReviewPayroll(who) });
 }
 
+async function hasReconciledRevisionCorrection(cid: string, id: string) {
+  const records = await db().collection('payrollHistoricalCorrections').where('companyId', '==', cid)
+    .where('revisionId', '==', id).where('status', 'in', ['QUEUED', 'POSTED']).limit(1).get();
+  return !records.empty;
+}
+
 async function saveRevision(who: Who, body: any): Promise<Result> {
   needManage(who);
   const { settings, configured } = await loadPayrollSettings(who.cid);
@@ -129,6 +138,7 @@ async function saveRevision(who: Who, body: any): Promise<Result> {
     const snap = await db().collection('payrollRevisions').doc(id).get();
     if (!snap.exists || snap.get('companyId') !== who.cid) return fail(404, 'Revision not found.');
     if (!['SCHEDULED','PENDING_REVIEW'].includes(snap.get('status'))) throw new PayrollError(409, 'Only an unapplied revision can be edited.');
+    if (await hasReconciledRevisionCorrection(who.cid, id)) return fail(409, 'Reconcile the posted or queued historical correction before editing this revision.');
   }
   const ref = db().collection('payrollRevisions').doc(id || db().collection('payrollRevisions').doc().id);
   const doc: RevisionDoc = {
@@ -157,6 +167,7 @@ async function cancelRevision(who: Who, body: any): Promise<Result> {
   const snap = await ref.get();
   if (!snap.exists || snap.get('companyId') !== who.cid) return fail(404, 'Revision not found.');
   if (!['SCHEDULED','PENDING_REVIEW'].includes(snap.get('status'))) throw new PayrollError(409, 'Only an unapplied revision can be cancelled.');
+  if (await hasReconciledRevisionCorrection(who.cid, ref.id)) return fail(409, 'Reconcile the posted or queued historical correction before cancelling this revision.');
   await ref.update({ status: 'CANCELLED' });
   return ok({});
 }
@@ -179,10 +190,15 @@ async function applyRevisions(who: Who, body: any): Promise<Result> {
     .sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom) || a.createdAt.localeCompare(b.createdAt));
   if (due.length === 0) return ok({ month, items: [], applied: false });
   if(strict && due.some(r=>!r.reviewedByUid)) return fail(409,'Re-submit legacy scheduled revisions for independent review before applying.');
-  if(strict && due.some(r=>r.effectiveFrom.slice(0,7)<month)) return fail(409,'Historical revisions need a Finance-reviewed original-rule arrears calculation before application.');
+
+  const retroactive = strict ? due.filter((revision) => revision.effectiveFrom.slice(0, 7) < month) : [];
+  if (retroactive.some((revision) => due.filter((candidate) => candidate.uid === revision.uid).length > 1)) {
+    return fail(409, 'Apply one backdated revision per employee at a time to avoid overlapping historical corrections.');
+  }
 
   const earliest = due[0].effectiveFrom.slice(0, 7);
   const paidByMonth = new Map<string, Map<string, PayrollLine>>();
+  const sourceRuns = new Map<string, { status: string; contentHash: string }>();
   const runSnap = await db().collection('payrollRuns').where('companyId', '==', who.cid).get();
   for (const d of runSnap.docs) {
     const m = String(d.get('month'));
@@ -190,9 +206,39 @@ async function applyRevisions(who: Who, body: any): Promise<Result> {
       throw new PayrollError(409, `The ${m} payroll is still ${String(d.get('status')).toLowerCase()}. Lock or delete it first so the arrears for that month are worked out correctly.`);
     }
     if (m < earliest || m >= month || !['LOCKED', 'PAID'].includes(String(d.get('status')))) continue;
+    sourceRuns.set(m, { status: d.get('status'), contentHash: d.get('contentHash') });
     const map = new Map<string, PayrollLine>();
     (await loadLines(who.cid, m)).forEach((l) => map.set(l.uid, l.line));
     paidByMonth.set(m, map);
+  }
+
+  const reconciled = new Map<string, { month: string; amount: number }[]>();
+  for (const revision of retroactive) {
+    if (!revision.reviewedByUid || !revision.reviewedAt) return fail(409, 'The backdated revision requires independent approval.');
+    const revisionHash = historicalRevisionHash({
+      effectiveFrom: revision.effectiveFrom, amounts: revision.amounts, reviewedByUid: revision.reviewedByUid, reviewedAt: revision.reviewedAt,
+    });
+    const [corrections, versions] = await Promise.all([
+      db().collection('payrollHistoricalCorrections').where('companyId', '==', who.cid).where('uid', '==', revision.uid)
+        .where('revisionHash', '==', revisionHash).get(),
+      db().collection('payrollSalaryVersions').where('companyId', '==', who.cid).where('uid', '==', revision.uid).get(),
+    ]);
+    if (!versions.docs.length || versions.docs.some((doc) => doc.get('effectiveFrom') >= revision.effectiveFrom)) {
+      return fail(409, 'Reconcile existing salary versions before applying a backdated revision.');
+    }
+    const periods: { month: string; amount: number }[] = [];
+    for (const [period, lines] of paidByMonth) {
+      if (period < revision.effectiveFrom.slice(0, 7) || !lines.has(revision.uid)) continue;
+      const sourceRun = sourceRuns.get(period)!;
+      const correction = corrections.docs.find((doc) => doc.get('month') === period && doc.get('change')?.revisionId === revision.id &&
+        doc.get('sourceHash') === sourceRun.contentHash && ['QUEUED', 'POSTED'].includes(doc.get('status')) &&
+        doc.get('postingMonth') <= month && (doc.get('status') !== 'QUEUED' || doc.get('postingMonth') === month));
+      if (sourceRun.status !== 'PAID' || !correction) {
+        return fail(409, `Reconcile the approved revision using the historical payroll correction for ${period} before applying it.`);
+      }
+      periods.push({ month: period, amount: correction.get('report').net });
+    }
+    reconciled.set(revision.id, periods.sort((a, b) => a.month.localeCompare(b.month)));
   }
 
   const items: any[] = [];
@@ -208,7 +254,14 @@ async function applyRevisions(who: Who, body: any): Promise<Result> {
     }
     const attributed = new Map<string, { month: string; amount: number }[]>();
     const monthsOut: { month: string; amount: number }[] = [];
-    for (const [m, lines] of [...paidByMonth.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+    if (strict) {
+      for (const revision of mine) {
+        const matched = reconciled.get(revision.id) || [];
+        attributed.set(revision.id, matched);
+        monthsOut.push(...matched);
+      }
+    }
+    for (const [m, lines] of (strict ? [] : [...paidByMonth.entries()]).sort((a, b) => a[0].localeCompare(b[0]))) {
       const line = lines.get(uid);
       if (!line) continue;
       const rev = [...mine].reverse().find((r) => r.effectiveFrom.slice(0, 7) <= m);
@@ -240,7 +293,17 @@ async function applyRevisions(who: Who, body: any): Promise<Result> {
       },
     });
     for (const r of mine) {
-      await recordVersion(who.cid, uid, { effectiveFrom: r.effectiveFrom, amounts: r.amounts, annualCtc: r.annualCtc, source: 'REVISION', by, note: r.note });
+      if (strict) {
+        const versions = db().collection('payrollSalaryVersions');
+        const first = (await versions.where('companyId', '==', who.cid).where('uid', '==', uid).get()).empty;
+        ops.push({
+          ref: versions.doc(`${structureId(who.cid, uid)}__revision__${r.id}`),
+          data: { companyId: who.cid, uid, effectiveFrom: first ? '2000-01-01' : r.effectiveFrom,
+            amounts: r.amounts, annualCtc: r.annualCtc, source: 'REVISION', revisionId: r.id, by, note: r.note, at: now },
+        });
+      } else {
+        await recordVersion(who.cid, uid, { effectiveFrom: r.effectiveFrom, amounts: r.amounts, annualCtc: r.annualCtc, source: 'REVISION', by, note: r.note });
+      }
       const rows = attributed.get(r.id) || [];
       ops.push({
         ref: db().collection('payrollRevisions').doc(r.id),
@@ -250,7 +313,7 @@ async function applyRevisions(who: Who, body: any): Promise<Result> {
         }),
       });
     }
-    if (total !== 0) {
+    if (!strict && total !== 0) {
       const first = monthsOut[0].month;
       const lastM = monthsOut[monthsOut.length - 1].month;
       ops.push({
@@ -262,7 +325,10 @@ async function applyRevisions(who: Who, body: any): Promise<Result> {
       });
     }
   }
-  if (!dryRun) await commitChunks(ops);
+  if (!dryRun && strict) {
+    if (ops.length > 400) return fail(409, 'Apply fewer salary revisions in one operation.');
+    await runPayrollTransaction(async (tx) => { for (const operation of ops) tx.set(operation.ref, clean(operation.data)); });
+  } else if (!dryRun) await commitChunks(ops);
   return ok({ month, items, applied: !dryRun });
 }
 
@@ -573,6 +639,8 @@ export interface SettlementDoc {
   createdAt: string;
   paidOn?: string;
   paidRef?: string;
+  companySnapshot?: PayrollSettings['company'];
+  provisionalExitEvent?: string;
   approvedByUid?: string;
   approvedHash?: string;
   paymentEvidence?: { amount: number; reference: string; evidence: string; reconciledByUid: string; reconciledAt: string };
@@ -583,7 +651,7 @@ const settlementId = (cid: string, uid: string) => `${cid}__${uid}`;
 export async function settledMap(cid: string): Promise<Map<string, string>> {
   const snap = await db().collection('payrollSettlements').where('companyId', '==', cid).get();
   const m = new Map<string, string>();
-  snap.docs.forEach((d) => { const x = d.data() as SettlementDoc; m.set(x.uid, x.input.lastWorkingDay.slice(0, 7)); });
+  snap.docs.forEach((d) => { const x = d.data() as SettlementDoc; if (!x.provisionalExitEvent) m.set(x.uid, x.input.lastWorkingDay.slice(0, 7)); });
   return m;
 }
 
@@ -645,7 +713,7 @@ async function computeSettlement(cid: string, person: Person, structure: SalaryS
   const encash = input.encashDays ?? (alreadyPaid ? 0 : row.encashDays);
   const encashLedgerExtra = Math.max(0, r2(encash - (alreadyPaid ? 0 : row.encashDays)));
 
-  const loanList = (await loadLoans(cid)).filter((l) => l.uid === uid && l.active && l.balance > 0);
+  const loanList = (await loadLoans(cid)).filter((l) => l.uid === uid && l.active && l.balance > 0 && (!controlled || l.approvalStatus === 'APPROVED'));
   const loanRecoveries = loanList.map((l) => ({ id: l.id, label: l.label, amount: r2(l.balance) }));
   const claims = (await loadApprovedClaims(cid)).filter((c) => c.uid === uid);
   const reimbursements = claims.map((c) => ({ id: c.id, label: `${c.category}: ${c.description}`.slice(0, 80), amount: c.approvedAmount }));
@@ -669,6 +737,7 @@ async function computeSettlement(cid: string, person: Person, structure: SalaryS
   const base = {
     settings, structure: { ...structure, gender: ((row.gender as SalaryStructure['gender']) || structure.gender || '') as SalaryStructure['gender'] }, month: lwdMonth,
     paidDays, payDays: row.payDays, encashDays: encash, adjustments: input.extras, loanRecoveries, reimbursements,
+    esiContinued: (await loadEsiContinuingEmployees(cid, lwdMonth, settings)).has(uid),
   };
   let line = calculateLine(base);
   let tax: SettlementCalc['tax'] = null;
@@ -681,6 +750,7 @@ async function computeSettlement(cid: string, person: Person, structure: SalaryS
     line = calculateLine({ ...base, tds: r.tds });
     tax = { regime: r.regime, annualTax: r.annualTax, taxDeductedSoFar: r.taxDeductedSoFar };
   }
+  if (line.wageFloorFailed) throw new PayrollError(409, 'Resolve the applicable wage floor before settling this employee.');
   // the settlement works out its own net (it may be negative), so the monthly shortfall warning does not apply
   line.warnings = line.warnings.filter((w) => !w.startsWith('Deductions exceed pay'));
   line.blocking = false;
@@ -717,14 +787,86 @@ function employeeBlock(person: Person, st: SalaryStructure & { pan?: string; ban
   };
 }
 
+function exitSettlementInputs(exit: { lastWorkingDay: string; resignationDate: string; reason: string; noticeRequiredDays: number; noticeServedDays: number; clearance?: { status: string; dues: number; label: string }[] }) {
+  return {
+    lastWorkingDay: exit.lastWorkingDay, resignationDate: exit.resignationDate,
+    reason: ({ END_OF_CONTRACT: 'OTHER', ABSCONDING: 'TERMINATION' } as Record<string, string>)[exit.reason] || exit.reason,
+    noticeRequiredDays: exit.noticeRequiredDays, noticeServedDays: exit.noticeServedDays,
+    extras: (exit.clearance || []).filter((item) => item.status === 'DUES' && item.dues > 0)
+      .map((item) => ({ kind: 'DEDUCTION', label: `No-dues: ${item.label.slice(0, 60)}`, amount: item.dues })),
+  };
+}
+
+/** Called by the authorized Lifecycle approval path after its source transaction commits. */
+export async function draftPayrollForApprovedExit(cid: string, uid: string, actorUid: string) {
+  if (!(await hasFeature(cid, 'payroll')) || await serviceHasEnded(cid) || !(await strictPayroll(cid))) return;
+  const exitRef = db().collection('lifecycleExits').doc(settlementId(cid, uid));
+  const target = db().collection('payrollSettlements').doc(settlementId(cid, uid));
+  const exit = (await exitRef.get()).data();
+  if (!exit || exit.companyId !== cid || exit.uid !== uid || exit.status !== 'APPROVED' || !isDate(exit.lastWorkingDay)) return;
+  const inputSeed = exitSettlementInputs(exit as Parameters<typeof exitSettlementInputs>[0]);
+  const eventId = fingerprint([uid, exit.createdAt, inputSeed]);
+  const workflow = 'PAY-WF-017';
+  const month = exit.lastWorkingDay.slice(0, 7);
+  const receipt = db().collection('payrollWorkflowReceipts').doc(fingerprint([cid, workflow, eventId]));
+  if ((await receipt.get()).exists) return;
+  let draft: SettlementDoc | undefined;
+  try {
+    const [{ settings, configured }, person, structures] = await Promise.all([
+      loadPayrollSettings(cid), personByUid(cid, uid), loadStructures(cid),
+    ]);
+    const structure = structures.get(uid);
+    if (configured && person && structure && inputSeed.extras.length <= 20) {
+      const input = parseSettlementInput(inputSeed, settings);
+      const calc = await computeSettlement(cid, person, structure, input, settings);
+      const at = nowIso();
+      draft = {
+        companyId: cid, uid, status: 'DRAFT', employee: employeeBlock(person, structure), input, calc,
+        provisionalExitEvent: eventId, createdAt: at,
+        events: [{ at, by: 'Payroll automation', action: 'CREATED', note: 'Prepared from an approved exit for payroll review' }],
+      };
+    }
+  } catch {
+    // The source approval is already committed. The payroll operator owns reconciliation.
+  }
+  await runPayrollTransaction(async (tx) => {
+    const [source, current, recorded] = await Promise.all([tx.get(exitRef), tx.get(target), tx.get(receipt)]);
+    if (recorded.exists || !source.exists || fingerprint(source.data()) !== fingerprint(exit)) return;
+    const existing = current.data() as SettlementDoc | undefined;
+    if (existing && !existing.provisionalExitEvent) return;
+    const at = nowIso();
+    if (draft) tx.set(target, clean(draft));
+    tx.set(receipt, {
+      companyId: cid, month, workflow, eventId, requestHash: eventId, actorUid, createdAt: at, completedAt: at,
+      status: draft ? 'COMPLETED' : 'REVIEW_REQUIRED',
+      result: ok({ outcome: { draftPrepared: !!draft } }),
+    });
+  });
+}
+
 async function settlementsList(who: Who): Promise<Result> {
   needView(who);
-  const snap = await db().collection('payrollSettlements').where('companyId', '==', who.cid).get();
-  const items = snap.docs.map((d) => d.data() as SettlementDoc).map((s) => ({
+  const [snap, exits, people] = await Promise.all([
+    db().collection('payrollSettlements').where('companyId', '==', who.cid).get(),
+    db().collection('lifecycleExits').where('companyId', '==', who.cid).where('status', 'in', ['APPROVED', 'COMPLETED']).get(),
+    loadPeople(who.cid),
+  ]);
+  const activeExits = new Set(exits.docs.map((exit) => exit.get('uid')));
+  const items = snap.docs.map((d) => d.data() as SettlementDoc)
+    .filter((entry) => !entry.provisionalExitEvent || activeExits.has(entry.uid)).map((s) => ({
     uid: s.uid, name: s.employee.name, empId: s.employee.empId, status: s.status, reason: s.input.reason, lastWorkingDay: s.input.lastWorkingDay,
     net: s.calc.totals.net, payable: s.calc.totals.payable, recoverable: s.calc.totals.recoverable, paidOn: s.paidOn || '',
   })).sort((a, b) => b.lastWorkingDay.localeCompare(a.lastWorkingDay));
-  return ok({ items });
+  const settled = new Set(items.map((item) => item.uid));
+  const byUid = new Map(people.map((person) => [person.uid, person]));
+  const pendingExits = exits.docs.flatMap((exit) => {
+    const uid = exit.get('uid');
+    const person = byUid.get(uid);
+    const lastWorkingDay = exit.get('lastWorkingDay');
+    if (settled.has(uid) || !person || !isIsoDate(lastWorkingDay)) return [];
+    return [{ uid, name: person.name, empId: person.empId, lastWorkingDay }];
+  }).sort((a, b) => a.lastWorkingDay.localeCompare(b.lastWorkingDay) || a.name.localeCompare(b.name));
+  return ok({ items, pendingExits });
 }
 
 async function leaveBalances(cid: string, uid: string, lwd: string) {
@@ -754,10 +896,7 @@ async function settlementOf(who: Who, q: any): Promise<Result> {
     const es = await db().collection('lifecycleExits').doc(`${who.cid}__${uid}`).get();
     const ex: any = es.exists ? es.data() : null;
     if (ex && ex.companyId === who.cid && ['APPROVED', 'COMPLETED'].includes(ex.status)) {
-      exitHint = {
-        lastWorkingDay: ex.lastWorkingDay, resignationDate: ex.resignationDate, reason: ({ END_OF_CONTRACT: 'OTHER', ABSCONDING: 'TERMINATION' } as Record<string, string>)[ex.reason] || ex.reason, noticeRequiredDays: ex.noticeRequiredDays, noticeServedDays: ex.noticeServedDays,
-        extras: (ex.clearance || []).filter((c: any) => c.status === 'DUES' && c.dues > 0).map((c: any) => ({ kind: 'DEDUCTION', label: `No-dues: ${String(c.label).slice(0, 60)}`, amount: c.dues })),
-      };
+      exitHint = exitSettlementInputs(ex);
     }
   }
   const canReconcile = who.canView && (await strictPayroll(who.cid)
@@ -765,7 +904,7 @@ async function settlementOf(who: Who, q: any): Promise<Result> {
     : who.canManage);
   const statement = doc && !who.canView ? { ...doc, paymentEvidence: undefined, approvedByUid: undefined, approvedHash: undefined } : doc;
   return ok({
-    settlement: statement, canReconcile, company: settings.company,
+    settlement: statement, canReconcile, company: doc?.companySnapshot || settings.company,
     exitHint, defaults: { name: person.name, joinDate: profile?.joinDate || '', noticeDays: settings.defaultNoticeDays, leaveBalances: balances, hasStructure: (await loadStructures(who.cid)).has(uid) },
   });
 }
@@ -781,6 +920,15 @@ async function saveSettlement(who: Who, body: any): Promise<Result> {
   if (!structure) throw new PayrollError(409, `${person.name} has no salary on file, so a settlement cannot be worked out.`);
   const prev = await loadSettlement(who.cid, uid);
   if (prev && prev.status !== 'DRAFT') throw new PayrollError(409, prev.status === 'PAID' ? 'This settlement has been paid and cannot change.' : 'Reopen the settlement before changing it.');
+  const exitRef = db().collection('lifecycleExits').doc(settlementId(who.cid, uid));
+  const source = prev?.provisionalExitEvent ? (await exitRef.get()).data() : undefined;
+  if (prev?.provisionalExitEvent) {
+    const exit = source;
+    if (!exit || exit.companyId !== who.cid || !['APPROVED', 'COMPLETED'].includes(exit.status) ||
+      exit.lastWorkingDay !== body?.lastWorkingDay || exit.resignationDate !== body?.resignationDate) {
+      return fail(409, 'Confirm the dates against the approved exit before saving the proposed settlement.');
+    }
+  }
   const input = parseSettlementInput(body, settings);
   const calc = await computeSettlement(who.cid, person, structure, input, settings);
   const by = await actorName(who);
@@ -790,7 +938,20 @@ async function saveSettlement(who: Who, body: any): Promise<Result> {
     events: [...(prev?.events || []), { at: now, by, action: prev ? 'RECALCULATED' : 'CREATED', note: `net ${calc.totals.net}` }].slice(-50),
     createdAt: prev?.createdAt || now,
   };
-  await db().collection('payrollSettlements').doc(settlementId(who.cid, uid)).set(clean(doc));
+  const target = db().collection('payrollSettlements').doc(settlementId(who.cid, uid));
+  if (source && prev?.provisionalExitEvent) {
+    return runPayrollTransaction(async (tx) => {
+      const latest = await tx.get(exitRef);
+      const current = await tx.get(target);
+      if (!latest.exists || fingerprint(latest.data()) !== fingerprint(source) ||
+        current.get('provisionalExitEvent') !== prev.provisionalExitEvent) {
+        return fail(409, 'The approved exit or the provisional settlement changed. Refresh the draft before saving.');
+      }
+      tx.set(target, clean(doc));
+      return ok({ settlement: doc });
+    });
+  }
+  await target.set(clean(doc));
   return ok({ settlement: doc });
 }
 
@@ -808,6 +969,7 @@ async function approveSettlement(who: Who, body: any): Promise<Result> {
   const uid = str(body?.uid, 128);
   const doc = await loadSettlement(who.cid, uid);
   if (!doc) throw new PayrollError(404, 'No settlement for this person.');
+  if (doc.provisionalExitEvent) return fail(409, 'Review the approved exit details and save the draft before approval.');
   if (doc.status !== 'DRAFT') throw new PayrollError(409, `This settlement is already ${doc.status.toLowerCase()}.`);
   if (body?.expectedNet === undefined || !Number.isFinite(Number(body.expectedNet))) throw new PayrollError(400, 'Send the net amount you reviewed.');
   const { settings } = await loadPayrollSettings(who.cid);
@@ -872,6 +1034,7 @@ async function paySettlement(who: Who, body: any): Promise<Result> {
     if (line.exists) return fail(409, 'Reconcile the locked monthly payroll for this employee first.');
   }
 
+  const { settings: { company } } = await loadPayrollSettings(who.cid);
   const by = await actorName(who);
   const now = nowIso();
   const extra = doc.calc.inputs.encashLedgerExtra;
@@ -898,7 +1061,7 @@ async function paySettlement(who: Who, body: any): Promise<Result> {
     const writes = await prepareRecoveryWrites(tx, who.cid, 'FNF', [{ uid, line: doc.calc.line }], [], now);
     if (encashment) writes.push(encashment);
     const next: SettlementDoc = {
-      ...current, status: 'PAID', paidOn, paidRef: reference,
+      ...current, status: 'PAID', paidOn, paidRef: reference, companySnapshot: company,
       paymentEvidence: { amount, reference, evidence, reconciledByUid: who.ctx.uid, reconciledAt: now },
       events: [...current.events, { at: now, by, action: 'PAID', note: `Reconciled on ${paidOn}` }].slice(-50),
     };

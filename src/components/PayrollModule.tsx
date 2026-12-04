@@ -9,10 +9,12 @@ import { SettlementsTab } from './payroll/SettlementsTab';
 import { MyTax, TaxAdmin } from './payroll/TaxTab';
 import { HistoricalPayroll } from './payroll/HistoricalPayroll';
 import { InputsTab } from './payroll/InputsTab';
+import { MySalaryHistory } from './payroll/MySalaryHistory';
 import { MyPayslips } from './payroll/MyPayslips';
 import { QueriesTab } from './payroll/QueriesTab';
 import { PayrollSetup } from './payroll/PayrollSetup';
 import { GovernanceTab } from './payroll/GovernanceTab';
+import { PayrollAutomation } from './payroll/PayrollAutomation';
 import { PayrollAnalytics } from './payroll/PayrollAnalytics';
 import { MonthlyPayroll } from './payroll/MonthlyPayroll';
 import { RunTab } from './payroll/RunTab';
@@ -69,12 +71,14 @@ export const PayrollModule: React.FC<{ currentUser: User; inlineNav?: boolean }>
         {inlineNav && navItems.length > 1 && <ModuleSubNav nav={payrollNav} label="Payroll sections" variant="pills" />}
         {me.canView && !me.configured && !me.canManage && <Notice>Payroll has not been set up yet.</Notice>}
         {active === 'payslips' && <MyPayslips />}
+        {active === 'salaryHistory' && <MySalaryHistory />}
         {active === 'claims' && <MyClaims />}
         {active === 'tax' && <MyTax />}
         {active === 'queries' && <QueriesTab key="mine" />}
         {active === 'queryInbox' && <QueriesTab key="queue" queue />}
         {active === 'governance' && <GovernanceTab canManage={me.canManage} />}
         {active === 'monthly' && <MonthlyPayroll canManage={me.canManage} />}
+        {active === 'automation' && <PayrollAutomation />}
         {active === 'analytics' && <PayrollAnalytics />}
         {active === 'run' && <RunTab canManage={me.canManage} />}
         {active === 'inputs' && <InputsTab />}

@@ -4,7 +4,7 @@ import { inr, payrollService } from '../../services/payrollService';
 import { downloadCsv } from '../../services/leaveService';
 import { Card, Field, Notice, btnGhost, btnPrimary, input, useRunner } from '../leave/ui';
 
-const blank = { amounts: {} as Record<string, number>, annualCtc: 0, state: '', pfApplicable: true, esicApplicable: true, pfOnActualWage: false, pan: '', uan: '', esicNo: '', bankName: '', bankAccount: '', ifsc: '' };
+const blank = { amounts: {} as Record<string, number>, annualCtc: 0, state: '', wageCategory: '', pfApplicable: true, esicApplicable: true, pfOnActualWage: false, pan: '', uan: '', esicNo: '', bankName: '', bankAccount: '', ifsc: '' };
 
 const Editor: React.FC<{ uid: string; name: string; settings: any; states: string[]; canManage: boolean; onSaved: () => void; onClose: () => void }> = ({ uid, name, settings, states, canManage, onSaved, onClose }) => {
   const [f, setF] = useState<any | null>(null);
@@ -62,6 +62,13 @@ const Editor: React.FC<{ uid: string; name: string; settings: any; states: strin
         </div>
         <div className="space-y-3">
           <Field label="State for professional tax"><select className={input} disabled={ro} value={f.state} onChange={(e) => set({ state: e.target.value })}><option value="">Company default ({settings.pt.defaultState || 'none'})</option>{states.map((x) => <option key={x} value={x}>{x}</option>)}</select></Field>
+          {!!settings.wageFloors?.length && <Field label="Minimum wage category">
+            <select className={input} disabled={ro} value={f.wageCategory} onChange={(event) => set({ wageCategory: event.target.value })}>
+              <option value="">Choose an approved category</option>
+              {settings.wageFloors.filter((rule: any) => rule.state === (f.state || settings.pt.defaultState)).map((rule: any) =>
+                <option key={rule.category}>{rule.category}</option>)}
+            </select>
+          </Field>}
           <div className="flex flex-wrap gap-4 text-xs">
             <label className="flex items-center gap-1.5"><input type="checkbox" disabled={ro} checked={f.pfApplicable} onChange={(e) => set({ pfApplicable: e.target.checked })} /> PF applies</label>
             <label className="flex items-center gap-1.5"><input type="checkbox" disabled={ro} checked={f.pfOnActualWage} onChange={(e) => set({ pfOnActualWage: e.target.checked })} /> PF on actual wage (above ceiling)</label>

@@ -3,6 +3,7 @@ import { calculateSha256 } from '../shared/documentContentHash.ts';
 import { __useFakeAdmin } from '../api/_lib/firebaseAdmin.ts';
 import { FakeFirestore } from './fakeFirestore.ts';
 import { routeLeave } from '../api/_lib/leaveApi.ts';
+import { runPayrollCalendarAll } from '../api/_lib/payrollAutomation.ts';
 import { routePayroll } from '../api/_lib/payrollApi.ts';
 import { addDays, istToday } from '../shared/leaveEngine.ts';
 import { calculateLine, daysInMonth, r2 } from '../shared/payrollEngine.ts';
@@ -167,6 +168,9 @@ assert.equal(esha.statutory.pt, 200, 'female above 25,000 in Maharashtra');
 assert.equal(esha.net, r2(esha.gross - esha.totalDeductions));
 assert.ok(!JSON.stringify(calc.lines).includes('1234567890'), 'run lines do not expose full account numbers');
 assert.equal(lineOf(calc.lines, 'u_emp').employee.bankAccountMasked, 'XXXXXX7890');
+assert.equal((await ok(PV, 'GET', 'structure', {}, { uid: 'u_emp' })).structure.bankAccount, 'XXXXXX7890');
+const identifierViewer = tokenFor('u_bank', ['payroll.view', 'payroll.bank.view']);
+assert.equal((await ok(identifierViewer, 'GET', 'structure', {}, { uid: 'u_emp' })).structure.bankAccount, '1234567890');
 
 const omar = lineOf(calc.lines, 'u_other').line;
 assert.equal(omar.deductions.find((d: any) => d.code === 'TDS').amount, 1000);
@@ -255,6 +259,12 @@ assert.equal(mine.items[0].net, esha.net);
 const slip = await ok(EMP, 'GET', 'payslip', undefined, { month: MONTH });
 assert.equal(slip.line.net, esha.net);
 assert.equal(slip.company.legalName, 'Acme Ltd');
+const liveLineRef = fdb.collection('payrollRunLines').doc(`${CID}__${MONTH}__u_emp`);
+const archivedFixture = (await liveLineRef.get()).data()!;
+await liveLineRef.update({ line: { ...archivedFixture.line, net: 1 } });
+assert.equal((await ok(EMP, 'GET', 'payslip', {}, { month: MONTH })).line.net, slip.line.net,
+  'paid payslips use the integrity-checked archive');
+await liveLineRef.set(archivedFixture);
 assert.equal((await call(EMP, 'GET', 'payslip', {}, { month: MONTH, uid: 'u_other' })).status, 403, 'cannot read a colleague payslip');
 assert.equal((await call(OTHER, 'GET', 'payslip', {}, { month: MONTH, uid: 'u_emp' })).status, 403);
 assert.equal((await call(tokenFor('u_none'), 'GET', 'payslip', {}, { month: MONTH })).status, 404, 'no line for a person outside the run');
@@ -310,6 +320,8 @@ assert.equal((await call(analyst, 'GET', 'run', {}, { month: MONTH })).status, 4
 const limitedAnalytics = await ok(analyst, 'GET', 'analytics', {}, { month: MONTH });
 assert.ok(!limitedAnalytics.projects.some((row: any) => row.id === 'project-1'), 'aggregate-only roles cannot read single-person groups');
 const analytics = await ok(PV, 'GET', 'analytics', {}, { month: MONTH });
+assert.equal(limitedAnalytics.operations, null, 'aggregate analytics access excludes operational registers');
+assert.equal(analytics.operations.settlements.length, 3);
 const caseWorker = tokenFor('u_case', ['payroll.query.resolve']);
 assert.equal((await call(caseWorker, 'GET', 'structures')).status, 403);
 assert.equal((await ok(caseWorker, 'GET', 'queries', {}, { scope: 'queue' })).items[0].id, query.id);
@@ -324,7 +336,11 @@ const reviewer = tokenFor('u_fin', ['payroll.view']);
 fdb.seed('payrollControls', CID, { companyId: CID, chain: { finance: ['u_fin'] } });
 const source = await ok(PV, 'GET', 'historical-source', {}, { month: MONTH, uid: 'u_emp' });
 const basic = source.components.find((component: any) => component.isBasic).id;
-const replayRequest = { month: MONTH, uid: 'u_emp', change: { salary: { [basic]: source.amounts[basic] + 1500 } } };
+const linkedDate = Object.keys(source.payableByDate).find((day) => source.payableByDate[day] >= 1);
+assert.ok(linkedDate);
+const replayRequest = { month: MONTH, uid: 'u_emp', change: {
+  salary: { [basic]: source.amounts[basic] + 1500 }, attendance: [{ date: linkedDate, fraction: 0.9 }],
+} };
 assert.equal((await call(EMP, 'GET', 'historical-source', {}, { month: MONTH, uid: 'u_emp' })).status, 403);
 assert.equal((await call(PM, 'GET', 'historical-source', {}, { month: M3, uid: 'u_emp' })).status, 409);
 const historical = (await ok(PM, 'POST', 'historical-preview', replayRequest)).preview;
@@ -346,6 +362,41 @@ assert.equal((await call(PM, 'POST', 'historical-review', review)).status, 403);
 await ok(reviewer, 'POST', 'historical-review', review);
 assert.equal((await ok(PV, 'GET', 'historical-payroll', {}, { month: MONTH })).records[0].status, 'REVIEWED');
 assert.deepEqual((await ok(EMP, 'GET', 'payslip', {}, { month: MONTH })).line, slip.line);
+const postingMonth = addDays(`${M3}-01`, 40).slice(0, 7);
+await ok(PM, 'POST', 'save-accounting-mapping', { ledgers: { historicalPayrollClearing: 'Prior-period payroll clearing' } });
+const postingDraft = (await ok(PM, 'POST', 'calculate', { month: postingMonth })).run;
+fdb.seed('leavePayrollInputs', 'linked-leave-correction', {
+  id: 'linked-leave-correction', companyId: CID, uid: 'u_emp', sourceMonth: MONTH, applyMonth: postingMonth,
+  affectedDates: [linkedDate], lopDelta: 0.1, status: 'PENDING',
+});
+const posting = { id: submitted.id, hash: historical.hash, postingMonth, accountingReference: 'Journal 42', statutoryReference: 'Finance disposition 42' };
+assert.equal((await call(PM, 'POST', 'historical-post', posting)).status, 403);
+assert.equal((await call(reviewer, 'POST', 'historical-post', { ...posting, statutoryReference: '' })).status, 400);
+await ok(reviewer, 'POST', 'historical-post', posting);
+await ok(reviewer, 'POST', 'historical-post', posting);
+await ok(reviewer, 'POST', 'historical-unschedule', { ...posting, reason: 'Check destination period' });
+await ok(reviewer, 'POST', 'historical-post', posting);
+const withCorrection = (await ok(PM, 'POST', 'calculate', { month: postingMonth })).run;
+assert.equal(withCorrection.totals.net, r2(postingDraft.totals.net + historical.report.net));
+assert.equal(withCorrection.totals.gross, postingDraft.totals.gross);
+assert.equal(withCorrection.totals.pfEmployee, postingDraft.totals.pfEmployee);
+await ok(PM, 'POST', 'approve', { month: postingMonth, expectedNet: withCorrection.totals.net, expectedHash: withCorrection.contentHash, force: true });
+await ok(PM, 'POST', 'lock', { month: postingMonth });
+assert.equal((await call(reviewer, 'POST', 'historical-unschedule', { ...posting, reason: 'Locked' })).status, 409);
+const journal = (await ok(PM, 'GET', 'accounting-export', {}, { month: postingMonth, format: 'preview' })).journal;
+assert.equal(journal.balanced, true);
+assert.ok(journal.entries.some((entry: any) => entry.key === 'historicalPayrollClearing' && entry.debit === historical.report.net));
+const correctionBatch = await ok(PM, 'POST', 'payment-create', { month: postingMonth });
+for (const instruction of correctionBatch.payment.instructions) {
+  await ok(PM, 'POST', 'payment-mark', { month: postingMonth, uid: instruction.uid, status: 'PAID', ref: 'RETRO-' + instruction.uid });
+}
+await ok(PM, 'POST', 'payment-close', { month: postingMonth });
+const posted = (await ok(PV, 'GET', 'historical-payroll', {}, { month: MONTH })).records[0];
+assert.equal(posted.status, 'POSTED');
+assert.equal((await fdb.collection('leavePayrollInputs').doc('linked-leave-correction').get()).get('status'), 'APPLIED');
+const adjustedSlip = await ok(EMP, 'GET', 'payslip', {}, { month: postingMonth });
+assert.equal(adjustedSlip.line.historicalMovements[0].amount, historical.report.net);
+assert.deepEqual((await ok(EMP, 'GET', 'payslip', {}, { month: MONTH })).line, slip.line);
 const archived = fdb.collection('payrollCalculationVersionLines').doc(`${paid.run.calculationVersionId}__u_emp`);
 const archivedRow = (await archived.get()).data()!;
 await archived.set({ ...archivedRow, snapshot: { ...archivedRow.snapshot, line: { ...archivedRow.snapshot.line, gross: 0 } } });
@@ -364,5 +415,73 @@ const template = (await fdb.collection('versions').doc(`${CID}__HR-PAY-DOC-010__
 assert.equal(template.documentMasterId, `${CID}__HR-PAY-DOC-010`);
 assert.ok(!template.rawContent.includes('1234567890'));
 assert.equal(template.contentHash, calculateSha256(template.rawContent));
+
+// Native workflow receipts are tenant-scoped, deduplicated, and exclude salary data.
+const workflows = await ok(PV, 'GET', 'automation', {}, { month: MONTH });
+assert.equal(workflows.workflows.length, 20);
+const event = { workflow: 'PAY-WF-004', eventId: 'calendar-test-1', month: MONTH };
+const releaseEvent = { month: MONTH, workflow: 'PAY-WF-014', eventId: 'verify-paid-payslips' };
+const releaseReceipt = await ok(PV, 'POST', 'automation', releaseEvent);
+assert.deepEqual(releaseReceipt.outcome, { released: true, payslips: paid.run.totals.headcount });
+assert.equal((await call(EMP, 'POST', 'automation', releaseEvent)).status, 403);
+const firstEvent = await ok(PV, 'POST', 'automation', event);
+assert.deepEqual(await ok(PV, 'POST', 'automation', event), firstEvent);
+assert.equal((await call(PV, 'POST', 'automation', { ...event, month: NEXT })).status, 409);
+assert.equal((await call(PM, 'POST', 'automation', event)).status, 409);
+assert.equal((await call(EMP, 'POST', 'automation', event)).status, 403);
+assert.equal((await call(PV, 'POST', 'automation', { ...event, workflow: 'PAY-WF-009' })).status, 403);
+assert.equal((await call(PM, 'POST', 'automation', { ...event, workflow: 'PAY-WF-009' })).status, 409, 'legacy tenants cannot automate writes');
+assert.ok(!JSON.stringify(firstEvent).includes('1234567890'));
+fdb.seed('companies', CID, { name: 'Acme Ltd', status: 'ACTIVE' });
+fdb.seed('payrollControls', CID, { companyId: CID, calendar: { enabled: true, cutoffDay: 2, payDay: 5 } });
+assert.equal((await runPayrollCalendarAll(istToday())).refreshed, 1);
+await runPayrollCalendarAll(istToday());
+const receiptList = (await ok(PV, 'GET', 'automation', {}, { month: MONTH })).receipts;
+assert.equal(receiptList.filter((entry: any) => entry.eventId === event.eventId).length, 1);
+assert.equal(receiptList.filter((entry: any) => entry.eventId === `calendar-${istToday()}`).length, 1);
+assert.equal(receiptList.find((entry: any) => entry.eventId === `calendar-${istToday()}`).outcome.stage, 'PAID');
+
+const ownHistory = await ok(EMP, 'GET', 'my-salary-history', {}, { uid: 'u_other' });
+assert.ok(ownHistory.records.length > 0);
+assert.ok(ownHistory.records.every((entry: any) => !('uid' in entry) && !('note' in entry)));
+assert.ok(fdb.all('payrollGovernance').some((entry: any) => entry.action === 'payslip-access' && entry.actorUid === 'u_emp' && entry.outcome === '200'));
+assert.ok(fdb.all('payrollGovernance').some((entry: any) => entry.action === 'payslip-access' && entry.actorUid === 'u_emp' && entry.outcome === '403'));
+
+const olderPeriod = addDays(`${MONTH}-01`, -1).slice(0, 7);
+fdb.seed('payrollRuns', `${CID}__${olderPeriod}`, { ...paid.run, month: olderPeriod, totals: { ...paid.run.totals, gross: 100000 } });
+const forecastReport = await ok(PV, 'GET', 'analytics', {}, { month: NEXT });
+assert.equal(forecastReport.forecast.periods.length, 3);
+assert.equal(forecastReport.forecast.gross, r2((forecastReport.totals.gross + paid.run.totals.gross + 100000) / 3));
+assert.ok(forecastReport.operational);
+assert.equal((await ok(analyst, 'GET', 'analytics', {}, { month: NEXT })).operational, null);
+
+// Independently approved backdated salary revisions must reconcile the original payroll before application.
+const revisedSource = await ok(PV, 'GET', 'historical-source', {}, { month: postingMonth, uid: 'u_other' });
+const effectiveFrom = `${postingMonth}-16`;
+const revisionTarget = addDays(`${postingMonth}-01`, 40).slice(0, 7);
+fdb.seed('payrollGovernance', `${CID}__POLICY__revision-test`, {
+  companyId: CID, kind: 'POLICY', status: 'APPROVED', effectiveMonth: revisionTarget, settings: paid.run.calculationRules,
+});
+fdb.seed('payrollControls', CID, { companyId: CID, chain: { finance: ['u_fin'] } });
+const revision = await ok(PM, 'POST', 'save-revision', {
+  uid: 'u_other', effectiveFrom, amounts: { ...revisedSource.amounts, [basic]: revisedSource.amounts[basic] + 1000 },
+  note: 'Approved backdated increase',
+});
+const revisionReplay = { month: postingMonth, uid: 'u_other', change: { revisionId: revision.id } };
+assert.equal((await call(PM, 'POST', 'historical-preview', revisionReplay)).status, 409);
+await ok(reviewer, 'POST', 'decide-revision', { id: revision.id, decision: 'APPROVE', note: 'Reviewed compensation approval' });
+assert.equal((await call(PM, 'POST', 'apply-revisions', { month: revisionTarget })).status, 409);
+const revisionPreview = (await ok(PM, 'POST', 'historical-preview', revisionReplay)).preview;
+assert.equal(revisionPreview.revisionId, revision.id);
+assert.ok(revisionPreview.report.gross > 0 && revisionPreview.report.gross < 1000, 'the archived attendance weights the mid-month increase');
+const proposal = await ok(PM, 'POST', 'historical-propose', { ...revisionReplay, hash: revisionPreview.hash, evidence: 'Approved revision' });
+await ok(reviewer, 'POST', 'historical-review', { id: proposal.id, hash: revisionPreview.hash, status: 'REVIEWED', note: 'Reviewed archived inputs' });
+await ok(reviewer, 'POST', 'historical-post', { id: proposal.id, hash: revisionPreview.hash, postingMonth: revisionTarget, accountingReference: 'Journal 81', statutoryReference: 'Disposition 81' });
+assert.equal((await call(PM, 'POST', 'cancel-revision', { id: revision.id })).status, 409);
+const appliedRevision = await ok(PM, 'POST', 'apply-revisions', { month: revisionTarget });
+assert.equal(appliedRevision.items[0].arrearsTotal, revisionPreview.report.net);
+assert.equal((await fdb.collection('payrollRevisions').doc(revision.id).get()).get('status'), 'APPLIED');
+assert.equal((await call(reviewer, 'POST', 'historical-unschedule', { id: proposal.id, hash: revisionPreview.hash, reason: 'Test applied revision' })).status, 409);
+assert.equal(fdb.all('payrollAdjustments').filter((entry) => entry.month === revisionTarget && entry.source === 'REVISION').length, 0);
 
 console.log('payroll api tests passed');
