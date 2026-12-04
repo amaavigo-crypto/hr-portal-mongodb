@@ -44,6 +44,7 @@ import {
   type TenantClaims,
 } from '../../shared/permissions.js';
 import { toNameCase } from '../../shared/nameCase.js';
+import { appPasswordLink } from './inviteLink.js';
 
 export interface TenantRequest {
   method: string;
@@ -258,6 +259,8 @@ async function sendInvite(email: string, name: string, companyName: string, orig
   let link: string;
   try {
     link = await adminAuth().generatePasswordResetLink(email, origin ? { url: origin } : undefined);
+    // Firebase accepted this address as one of ours, so the person can set the password on the app itself.
+    if (origin) link = appPasswordLink(link, origin);
   } catch (e) {
     if (!origin) throw e;
     link = await adminAuth().generatePasswordResetLink(email);

@@ -9,6 +9,8 @@ import type { PublicPlan } from '../../shared/billing';
 import {
   onAuthStateChanged,
   sendPasswordResetEmail,
+  verifyPasswordResetCode,
+  confirmPasswordReset,
   signInWithEmailAndPassword,
   signOut,
   type User as FirebaseUser,
@@ -75,6 +77,39 @@ export async function signOutUser(): Promise<void> {
   await signOut(auth).catch(() => {});
   setTenant(null);
   clearLocalCaches();
+}
+
+const passwordLinkError = (err: any): string => {
+  const code = String(err?.code || '');
+  if (code.includes('expired-action-code') || code.includes('invalid-action-code')) return 'This link has expired or was already used. Use "Forgot password" on the sign-in page, or ask your administrator to send a new invitation.';
+  if (code.includes('weak-password') || code.includes('password-does-not-meet')) return 'Choose a stronger password.';
+  return friendlyAuthError(err);
+};
+
+/** The email address an invitation code belongs to. Throws when the code is no longer good. */
+export async function checkPasswordCode(code: string): Promise<string> {
+  try {
+    return await verifyPasswordResetCode(auth, code);
+  } catch (err) {
+    throw new Error(passwordLinkError(err));
+  }
+}
+
+/** Saves the password, then signs that person in. False when the password was saved but signing in did not work. */
+export async function setPasswordAndSignIn(code: string, email: string, password: string): Promise<boolean> {
+  try {
+    await confirmPasswordReset(auth, code, password);
+  } catch (err) {
+    throw new Error(passwordLinkError(err));
+  }
+  // whoever was signed in on this browser is signed out first, with their cached data
+  await signOutUser();
+  try {
+    await signInWithEmailAndPassword(auth, email, password);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export async function requestPasswordReset(email: string): Promise<void> {
