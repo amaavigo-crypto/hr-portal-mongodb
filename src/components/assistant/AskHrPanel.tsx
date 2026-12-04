@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { MessageCircle, X, Send, ThumbsUp, ThumbsDown, RotateCcw, Mail, FileText, Database, Check, Loader2, Bell } from 'lucide-react';
 import { assistantService, type AssistantSource, type Nudge, type ProposalCard } from '../../services/assistantService';
 
@@ -21,7 +22,8 @@ export const suggestionsFor = (perms?: string[] | null, isAdmin?: boolean): stri
 };
 const KEY = (uid: string) => `ask-hr-chat:${uid}`;
 
-export const AskHrPanel: React.FC<{ userId: string; perms?: string[] | null; isAdmin?: boolean }> = ({ userId, perms, isAdmin }) => {
+/** `slots` are places in the top bars (desktop and small screens) where the button that opens the panel is drawn. */
+export const AskHrPanel: React.FC<{ userId: string; perms?: string[] | null; isAdmin?: boolean; slots: (HTMLElement | null)[] }> = ({ userId, perms, isAdmin, slots }) => {
   const [open, setOpen] = useState(false);
   const [msgs, setMsgs] = useState<Msg[]>(() => {
     try { const v = JSON.parse(localStorage.getItem(KEY(userId)) || '[]');
@@ -104,12 +106,13 @@ export const AskHrPanel: React.FC<{ userId: string; perms?: string[] | null; isA
 
   return (
     <>
-      {!open && (
-        <button type="button" onClick={() => setOpen(true)} aria-label="Open Ask HR" className="fixed bottom-5 right-5 z-40 flex items-center gap-2 rounded-full bg-[#6050D0] px-4 py-3 text-sm font-bold text-white shadow-lg hover:bg-[#5747C6] cursor-pointer">
-          <MessageCircle className="h-4 w-4" /> Ask HR
-          {nudge && <span className="ml-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-white px-1 text-[11px] font-bold text-[#6050D0]" aria-label={`${nudge.count} things need your attention`}>{nudge.count}</span>}
-        </button>
-      )}
+      {slots.map((slot, i) => slot && createPortal(
+        <button type="button" onClick={() => setOpen(true)} aria-haspopup="dialog" aria-expanded={open} title="Ask HR"
+          aria-label={nudge ? `Ask HR (${nudge.count} things need your attention)` : 'Ask HR'}
+          className="relative w-10 h-10 shrink-0 rounded-xl flex items-center justify-center text-slate-700 hover:bg-slate-100 cursor-pointer">
+          <MessageCircle className="w-[22px] h-[22px]" />
+          {nudge && <span aria-hidden className="absolute top-1 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#6d4cf0] px-1 text-[10px] font-bold leading-none text-white ring-2 ring-white">{nudge.count > 9 ? '9+' : nudge.count}</span>}
+        </button>, slot, `ask-hr-${i}`))}
       {open && (
         <aside role="dialog" aria-label="Ask HR" className="fixed inset-y-0 right-0 z-50 flex w-full flex-col border-l border-slate-200 bg-white shadow-2xl sm:w-[400px]">
           <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">

@@ -138,6 +138,9 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
   // Everyone has a Home; the rest of these links follow what the person is allowed to do.
   const canAcknowledge = hasAnyPerm(currentUser.perms, ['doc.acknowledge']);
 
+  // where the Ask HR button sits in the desktop and small-screen top bars
+  const [askHrSlot, setAskHrSlot] = useState<HTMLElement | null>(null);
+  const [askHrMobileSlot, setAskHrMobileSlot] = useState<HTMLElement | null>(null);
   const [isLeaveExpanded, setIsLeaveExpanded] = useState<boolean>(true);
   const [isPayrollExpanded, setIsPayrollExpanded] = useState<boolean>(true);
   const [isPeopleExpanded, setIsPeopleExpanded] = useState<boolean>(true);
@@ -334,6 +337,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
         </div>
 
         <div className="flex items-center space-x-2">
+          <span ref={setAskHrMobileSlot} className="contents" />
           <span className="text-xs font-semibold text-slate-600 font-mono bg-slate-100 px-2.5 py-1 rounded-md border border-slate-200">
             {displayId}
           </span>
@@ -938,6 +942,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
             </div>
             {/* Same width rule as the breadcrumb side, so the search box sits in the middle of the header. */}
             <div className="flex-1 basis-0 min-w-max flex items-center justify-end gap-4">
+            <span ref={setAskHrSlot} className="contents" />
             {onOpenNotifications && (
               <button type="button" onClick={onOpenNotifications} aria-label={notificationCount > 0 ? `Notifications (${notificationCount} unread)` : 'Notifications'} title="Notifications" className="relative w-10 h-10 rounded-xl flex items-center justify-center text-slate-700 hover:bg-slate-100 cursor-pointer">
                 <Bell className="w-[22px] h-[22px]" />
@@ -979,7 +984,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
           </main>
         </div>
       </div>
-      {hasPlanFeature(features, 'assistant') && <AskHrPanel userId={currentUser.authUid || currentUser.id} perms={currentUser.perms} isAdmin={!!currentUser.isCompanyAdmin} />}
+      {hasPlanFeature(features, 'assistant') && <AskHrPanel userId={currentUser.authUid || currentUser.id} perms={currentUser.perms} isAdmin={!!currentUser.isCompanyAdmin} slots={[askHrSlot, askHrMobileSlot]} />}
 
     </div>
   );
