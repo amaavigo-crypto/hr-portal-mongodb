@@ -182,28 +182,7 @@ export async function resolvePlayableMediaUrl(
     return URL.createObjectURL(localMatch.blob);
   }
 
-  // 4. If fileUrl is a server endpoint, check if we can format a clean stream endpoint
-  if (fileUrl && (fileUrl.startsWith('/api/storage/file/') || fileUrl.startsWith('/api/storage/download/'))) {
-    return fileUrl.replace('/api/storage/download/', '/api/storage/file/');
-  }
-
-  // 5. If fileUrl is a download key /api/storage/download?key=..., convert to server file route
-  if (fileUrl && fileUrl.includes('/api/storage/download?key=')) {
-    const rawKey = fileUrl.split('/api/storage/download?key=')[1];
-    const key = decodeURIComponent(rawKey);
-    const baseName = key.split('/').pop() || '';
-    if (baseName) {
-      return `/api/storage/file/${encodeURIComponent(baseName)}`;
-    }
-  }
-
-  // 6. If we have versionId or documentId and no fileUrl, return canonical server file endpoint
-  if (versionId) {
-    return `/api/storage/file/${versionId}`;
-  }
-  if (documentId) {
-    return `/api/storage/file/${documentId}`;
-  }
-
+  // 4. A server link only opens with the signature the upload gave it, so it is used as stored (never rebuilt from an id).
+  if (fileUrl && fileUrl.startsWith('/api/storage/download/')) return fileUrl.replace('/api/storage/download/', '/api/storage/file/');
   return fileUrl || '';
 }
