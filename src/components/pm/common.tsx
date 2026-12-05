@@ -100,6 +100,23 @@ export const GuardedButton: React.FC<{ missing: string[]; onClick: () => void; b
   </div>
 );
 
+/** A closed row that opens on tap. Content is built on first open and then kept, so half-typed text survives closing it. */
+export const Fold: React.FC<{ title: React.ReactNode; hint?: React.ReactNode; open?: boolean; onToggle?: (open: boolean) => void; defaultOpen?: boolean; children: React.ReactNode }> = ({ title, hint, open, onToggle, defaultOpen = false, children }) => {
+  const [own, setOwn] = useState(defaultOpen);
+  const shown = open ?? own;
+  const [built, setBuilt] = useState(shown);
+  if (shown && !built) setBuilt(true);
+  return (
+    <section className="bg-white border border-slate-200 rounded-2xl">
+      <button type="button" aria-expanded={shown} onClick={() => { setOwn(!shown); onToggle?.(!shown); }} className="w-full min-h-[52px] flex items-center justify-between gap-3 px-5 py-3 text-left">
+        <span className="flex flex-wrap items-center gap-x-2"><b className="text-sm text-slate-900">{title}</b>{hint && <span className="text-xs text-slate-500">{hint}</span>}</span>
+        {shown ? <ChevronDown className="w-4 h-4 shrink-0 text-slate-400" /> : <ChevronRight className="w-4 h-4 shrink-0 text-slate-400" />}
+      </button>
+      {built && <div hidden={!shown} className="px-5 pb-5 space-y-3">{children}</div>}
+    </section>
+  );
+};
+
 export const score = (n: number | null | undefined) => (n === null || n === undefined ? '-' : n.toFixed(2));
 export const when = (iso?: string) => (iso ? new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
 

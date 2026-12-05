@@ -23,12 +23,24 @@ export const Setup: React.FC = () => {
       <Intro title={s.setupDone ? 'Performance setup' : 'Set up in 3 steps'} what={s.setupDone ? 'Running. Weight, behaviour and goal-template changes need an approver. SOP and timing changes apply at once.' : 'Recommended settings are filled in. Change only if needed. Nothing starts until step 3.'} />
       {s.setupDone && data.changed && <Notice tone="warn">Settings changed but not turned on yet (step 3).</Notice>}
       {s.setupDone && pendingTemplates > 0 && <Notice tone="warn">{pendingTemplates} goal template(s) waiting for an approver (step 2).</Notice>}
-      <div className="flex flex-wrap gap-1.5">
-        {STEPS.map((x) => <button key={x.key} onClick={() => setStep(x.key)} className={step === x.key ? btnPrimary : btnGhost}>{x.label}</button>)}
-      </div>
-      {step === 'settings' && <SettingsStep data={data} reload={reload} next={() => setStep('templates')} />}
-      {step === 'templates' && <Templates data={data} reload={reload} next={() => setStep('finish')} />}
-      {step === 'finish' && <Finish data={data} reload={reload} />}
+      {STEPS.map((x) => {
+        const open = step === x.key;
+        const ready = data.designations.filter((d: any) => data.templates.some((t: any) => t.designation.toLowerCase() === d.designation.toLowerCase() && !(s.setupDone && t.pending))).length;
+        const info = x.key === 'settings' ? { done: s.setupDone || step !== 'settings', hint: `${s.weights.results} / ${s.weights.behaviour} / ${s.weights.sop} · ${s.competencies.length} behaviours · ${s.sops.length} SOP(s)` }
+          : x.key === 'templates' ? { done: data.designations.length > 0 && ready === data.designations.length, hint: `${ready} of ${data.designations.length} job titles ready` }
+            : { done: s.setupDone && !data.changed, hint: s.setupDone && !data.changed ? 'On' : 'An approver does this' };
+        return (
+          <div key={x.key} className="space-y-3">
+            <button type="button" aria-expanded={open} onClick={() => setStep(x.key)} className={`w-full min-h-[56px] flex flex-wrap items-center justify-between gap-2 text-left bg-white rounded-2xl px-5 py-3 border-2 ${open ? 'border-[#6050D0]' : 'border-slate-200'}`}>
+              <span className="text-sm font-bold text-slate-900">{x.label}{info.done ? ' ✓' : ''}</span>
+              <span className="text-xs text-slate-500">{info.hint}</span>
+            </button>
+            {open && x.key === 'settings' && <SettingsStep data={data} reload={reload} next={() => setStep('templates')} />}
+            {open && x.key === 'templates' && <Templates data={data} reload={reload} next={() => setStep('finish')} />}
+            {open && x.key === 'finish' && <Finish data={data} reload={reload} />}
+          </div>
+        );
+      })}
     </div>
   );
 };
@@ -208,6 +220,10 @@ const blankKpi = (): KpiDef => ({ id: `k_${Date.now().toString(36)}_${Math.rando
 const Templates: React.FC<{ data: any; reload: () => void; next: () => void }> = ({ data, reload, next }) => {
   const [edit, setEdit] = useState<{ designation: string; kpis: KpiDef[]; extra: string } | null>(null);
   const [preset, setPreset] = useState(Object.keys(data.presets)[0] || '');
+  const [showAll, setShowAll] = useState(false);
+  const templateOf = (designation: string) => data.templates.find((x: any) => x.designation.toLowerCase() === designation.toLowerCase());
+  const gaps = data.designations.filter((d: any) => { const t = templateOf(d.designation); return !t || (data.settings.setupDone && t.pending); });
+  const shownDesignations = showAll ? data.designations : gaps;
   const extraList = (text: string) => text.split(',').map((x) => x.trim()).filter(Boolean);
   const [checks, setChecks] = useState<Record<string, { problem: string | null; suggestion: string }>>({});
   const { busy, note, run } = useRunner();
@@ -263,10 +279,10 @@ const Templates: React.FC<{ data: any; reload: () => void; next: () => void }> =
   return (
     <Card title="Goal templates by designation" subtitle="One per designation. No approved template = those people wait.">
       <ResultNote note={note} />
-      {data.designations.length === 0 ? <Empty text="Nobody has a designation yet. Set designations in People first." /> : (
+      {data.designations.length === 0 ? <Empty text="Nobody has a designation yet. Set designations in People first." /> : shownDesignations.length === 0 ? <p className="text-sm font-bold text-emerald-700">Every job title has goals.</p> : (
         <table className="w-full text-sm">
           <thead><tr className="text-left text-xs text-slate-500"><th className="py-1">Designation</th><th>People</th><th>Template</th><th /></tr></thead>
-          <tbody>{data.designations.map((d: any) => {
+          <tbody>{shownDesignations.map((d: any) => {
             const t = data.templates.find((x: any) => x.designation.toLowerCase() === d.designation.toLowerCase());
             return (
               <tr key={d.designation} className="border-t border-slate-100">
@@ -278,7 +294,10 @@ const Templates: React.FC<{ data: any; reload: () => void; next: () => void }> =
           })}</tbody>
         </table>
       )}
-      <div className="mt-3"><button className={btnPrimary} onClick={next}>Continue</button></div>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button className={btnPrimary} onClick={next}>Continue</button>
+        {data.designations.length > gaps.length && <button type="button" className={btnGhost} aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>{showAll ? 'Show only gaps' : `Show all ${data.designations.length} job titles`}</button>}
+      </div>
     </Card>
   );
 };

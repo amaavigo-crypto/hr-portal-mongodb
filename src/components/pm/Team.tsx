@@ -6,21 +6,49 @@ import { Card, ConfirmButton, Drawer, Field, Notice, btnGhost, btnPrimary, input
 import { hrbpService } from '../../services/hrbpService';
 import { RECOMMENDATION_LABEL } from '../../../shared/talentCycle';
 import { GrowthNotes, YearSummary } from './YearSummary';
-import { Empty, GuardedButton, Intro, Note, ResultNote, StatusChip } from './common';
+import { Empty, Fold, GuardedButton, Intro, Note, ResultNote, StatusChip } from './common';
 import { GROWTH_WORDS, kpiProblem } from '../../../shared/pmEngine';
 import type { Go } from './Home';
 
-/** A manager's page: the team at a glance, then each kind of task in its own box. */
+type Kind = 'prob' | 'verify' | 'checkin' | 'growth';
+const KINDS: Record<Kind, { button: string; text: (n: number) => string }> = {
+  prob: { button: 'Write review', text: () => 'Probation review due' },
+  verify: { button: 'Verify work', text: (n) => `${n} work item${n > 1 ? 's' : ''} to verify` },
+  checkin: { button: 'Do check-in', text: (n) => `${n > 1 ? `${n} check-ins` : 'Monthly check-in'} waiting` },
+  growth: { button: 'Growth plan', text: () => 'Growth plan to act on' },
+};
+
+/** A manager's page: one row per person with one next step. Everything for that person opens under their row. */
 export const Team: React.FC<{ go: Go }> = ({ go }) => {
   const { data, error, loading, reload } = useLoad(() => Promise.all([pmService.get('team'), pmService.get('sop-checks').catch(() => ({ items: [] }))]).then(([team, sop]) => ({ ...team, sopChecks: sop.items })), []);
   const [person, setPerson] = useState<{ uid: string; name: string } | null>(null);
+  // The boxes shown are fixed when the row is opened, so finishing the last item still shows its confirmation.
+  const [open, setOpen] = useState<{ uid: string; kinds: Kind[] } | null>(null);
   if (!data) return <Loading error={error} loading={loading} />;
+  const uids = new Set(data.people.map((p: any) => p.uid));
+  const probation: any[] = data.probation || [];
+  const today = todayIst();
+  const of = (uid: string) => ({
+    prob: probation.filter((x) => x.uid === uid),
+    verify: data.evidence.filter((x: any) => x.uid === uid),
+    checkin: data.checkins.filter((x: any) => x.uid === uid),
+    growth: data.growth.filter((x: any) => x.uid === uid),
+  });
+  const boxes = (kinds: Kind[], items: Record<Kind, any[]>) => (
+    <>
+      {kinds.includes('prob') && items.prob.some((p) => !p.own) && <ProbationBox items={items.prob.filter((p) => !p.own)} reload={reload} />}
+      {kinds.includes('prob') && items.prob.some((p) => p.own) && <OwnProbationBox items={items.prob.filter((p) => p.own)} reload={reload} />}
+      {kinds.includes('verify') && <VerifyBox items={items.verify} reload={reload} />}
+      {kinds.includes('checkin') && <CheckinBox items={items.checkin} reload={reload} />}
+      {kinds.includes('growth') && <GrowthBox items={items.growth} reload={reload} />}
+    </>
+  );
+  // Probation reviews for someone who is not in the list below (for example their manager changed) must not disappear.
+  const others = probation.filter((p) => !uids.has(p.uid));
   return (
     <div className="space-y-4">
-      <Intro title="Team" what="Targets, work to verify, check-ins, reviews and growth plans." />
+      <Intro title="My team" what="One row per person, one next step." />
       <PersonDrawer person={person} close={() => setPerson(null)} />
-      {data.probation?.some((p: any) => !p.own) && <ProbationBox items={data.probation.filter((p: any) => !p.own)} reload={reload} />}
-      {data.probation?.some((p: any) => p.own) && <OwnProbationBox items={data.probation.filter((p: any) => p.own)} reload={reload} />}
       {data.sopChecks.some((x: any) => x.pending) && (
         <Card title="SOP checks" subtitle="You own these processes. Answer only your SOP lines.">
           {data.sopChecks.filter((x: any) => x.pending).map((x: any) => (
@@ -31,26 +59,47 @@ export const Team: React.FC<{ go: Go }> = ({ go }) => {
           ))}
         </Card>
       )}
-      <Card title="People">
-        {data.people.length === 0 ? <Empty text="Nobody reports to you in the portal." /> : (
-          <table className="w-full text-sm">
-            <thead><tr className="text-left text-xs text-slate-500"><th className="py-1">Person</th><th>Targets</th><th>Latest review</th><th className="text-right">Work to verify</th></tr></thead>
-            <tbody>{data.people.map((p: any) => (
-              <tr key={p.uid} className="border-t border-slate-100">
-                <td className="py-1.5"><button type="button" className="font-bold underline decoration-slate-300 hover:decoration-slate-700" onClick={() => setPerson({ uid: p.uid, name: p.name })}>{p.name}</button><div className="text-xs text-slate-500">{p.designation}</div></td>
-                <td>{p.plan ? (p.plan.status === 'SET_TARGETS' ? <button className={btnPrimary} onClick={() => go.targets(p.plan.id)}>Set targets</button> : <StatusChip status={p.plan.status} kind="plan" />) : '-'}
-                  {p.plan?.status === 'ON_HOLD' && <div className="text-[11px] text-amber-700 mt-0.5">{p.plan.holds.join(' ')}</div>}</td>
-                <td>{p.review ? <button className="text-left" onClick={() => go.review(p.review.id)}><StatusChip status={p.review.status} kind="review" /><div className="text-[11px] text-slate-500">{p.review.cycleName}</div></button> : '-'}</td>
-                <td className="text-right">{p.pending || '-'}</td>
-              </tr>
-            ))}</tbody>
-          </table>
-        )}
-      </Card>
-      <VerifyBox items={data.evidence} reload={reload} />
-      <CheckinBox items={data.checkins} reload={reload} />
-      <GrowthBox items={data.growth} reload={reload} />
-      <ImportBox reload={reload} />
+      {others.length > 0 && boxes(['prob'], { prob: others, verify: [], checkin: [], growth: [] })}
+      <div className="bg-white border border-slate-200 rounded-2xl px-5">
+        {data.people.length === 0 ? <Empty text="Nobody reports to you in the portal." /> : data.people.map((p: any) => {
+          const items = of(p.uid);
+          const have = (Object.keys(KINDS) as Kind[]).filter((k) => items[k].length > 0);
+          // A growth plan only becomes a next step when it needs confirming or its follow-up date has come.
+          const due = have.filter((k) => k !== 'growth' || items.growth.some((g: any) => g.status === 'PROPOSED' || g.reviewDate <= today));
+          const targets = p.plan?.status === 'SET_TARGETS';
+          const review = p.review?.status === 'MANAGER';
+          const isOpen = open?.uid === p.uid;
+          const toggle = () => setOpen(isOpen ? null : { uid: p.uid, kinds: have });
+          const todo = [targets && 'Targets not set', review && 'Review waiting for you', ...due.map((k) => KINDS[k].text(items[k].length))].filter(Boolean) as string[];
+          return (
+            <div key={p.uid} className="border-t border-slate-100 first:border-t-0 py-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex-1 basis-[200px] min-w-0">
+                  <button type="button" className="text-sm font-bold underline decoration-slate-300 hover:decoration-slate-700" onClick={() => setPerson({ uid: p.uid, name: p.name })}>{p.name}</button>
+                  <div className="text-xs text-slate-500">{p.designation}</div>
+                </div>
+                <div className="flex-1 basis-[220px] text-sm">
+                  {todo.length ? <span className="text-slate-800">{todo[0]}{todo.length > 1 && <span className="text-xs text-slate-500"> · +{todo.length - 1} more</span>}</span> : <span className="text-emerald-700 font-bold">Nothing waiting for you</span>}
+                  <div className="flex flex-wrap items-center gap-x-3 text-xs text-slate-500">
+                    {p.plan && !targets && <span>Plan: <StatusChip status={p.plan.status} kind="plan" /></span>}
+                    {p.review && !review && <button type="button" className="underline text-left" onClick={() => go.review(p.review.id)}>{p.review.cycleName} review: {p.review.statusText}</button>}
+                    {p.plan?.status === 'ON_HOLD' && <span className="text-amber-700">{p.plan.holds.join(' ')}</span>}
+                  </div>
+                </div>
+                <div className="flex gap-2 justify-end sm:w-[230px]">
+                  {targets ? <button className={btnPrimary} onClick={() => go.targets(p.plan.id)}>Set targets</button>
+                    : review ? <button className={btnPrimary} onClick={() => go.review(p.review.id)}>Review</button>
+                      : due.length ? <button className={btnPrimary} aria-expanded={isOpen} onClick={toggle}>{isOpen ? 'Close' : KINDS[due[0]].button}</button> : null}
+                  {have.length > 0 && (targets || review || !due.length) && <button className={btnGhost} aria-expanded={isOpen} onClick={toggle}>{isOpen ? 'Close' : 'More'}</button>}
+                  {!targets && !review && !have.length && <button className={btnGhost} onClick={() => setPerson({ uid: p.uid, name: p.name })}>View year</button>}
+                </div>
+              </div>
+              {isOpen && open && <div className="mt-3 space-y-3 bg-slate-50 rounded-xl p-3">{boxes(open.kinds, items)}</div>}
+            </div>
+          );
+        })}
+      </div>
+      <Fold title="Import work from a file"><ImportBox reload={reload} /></Fold>
     </div>
   );
 };

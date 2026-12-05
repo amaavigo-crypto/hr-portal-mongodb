@@ -3,7 +3,7 @@ import { RefreshCw, Download, Lock, Sparkles } from 'lucide-react';
 import { pmService } from '../../services/pmService';
 import { Loading, useLoad, Pill } from '../common/loadUi';
 import { Card, ConfirmButton, Field, btnGhost, btnPrimary, input, useRunner } from '../leave/ui';
-import { Empty, Explain, GuardedButton, Intro, Note, ResultNote, StatusChip, Tabs, score, when } from './common';
+import { Empty, Explain, Fold, GuardedButton, Intro, Note, ResultNote, StatusChip, Tabs, score, when } from './common';
 import type { Go } from './Home';
 import { downloadGoalSheet } from './planPdf';
 
@@ -108,7 +108,7 @@ export const Reviews: React.FC<{ go: Go; hr: boolean; approver: boolean }> = ({ 
   const reloadAll = async () => { await cy.reload(); await rv.reload(); };
   return (
     <div className="space-y-4">
-      <Intro title="Reviews & compare" what="Compare people side by side before approving. Risky ones are on top. Open a review to change a rating, with a reason." />
+      <Intro title="Where everyone is" what="Flagged reviews are on top. Compare side by side before approving. Open a review to change a rating, with a reason." />
       <ResultNote note={note} />
       {hr && cy.data.canOpen.length > 0 && (
         <Card title="Open a review period" subtitle="Periods also open by themselves. Never twice.">
@@ -119,6 +119,14 @@ export const Reviews: React.FC<{ go: Go; hr: boolean; approver: boolean }> = ({ 
         {cy.data.items.length > 0 && <Field label="Review period"><select className={input} value={cycle} onChange={(e) => setCycle(e.target.value)}><option value="">All periods</option>{cy.data.items.map((c: any) => <option key={c.key} value={c.key}>{c.name} · {c.done}/{c.total} done{c.locked ? ' · locked' : ''}</option>)}</select></Field>}
         {approver && chosen && <button className={btnGhost} disabled={busy} onClick={() => run(async () => { await pmService.post('cycle-lock', { key: chosen.key, locked: !chosen.locked }); await reloadAll(); }, chosen.locked ? 'Unlocked.' : 'Locked.')}><Lock className="w-4 h-4" />{chosen.locked ? 'Unlock period' : 'Lock period'}</button>}
       </div>
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+        {([['Self-review', ['SELF']], ['With managers', ['MANAGER']], ['Waiting for HR', ['HR', 'DISPUTED']], ['Result shared', ['PUBLISHED', 'ACKNOWLEDGED', 'RESOLVED']]] as [string, string[]][]).map(([label, statuses]) => (
+          <div key={label} className={`bg-white rounded-2xl p-4 border-2 ${label === 'Waiting for HR' ? 'border-[#6050D0]' : 'border-slate-200'}`}>
+            <div className="text-2xl font-extrabold text-slate-900">{rv.data ? items.filter((r) => statuses.includes(r.status)).length : '-'}</div>
+            <div className="text-xs font-bold text-slate-600">{label}</div>
+          </div>
+        ))}
+      </div>
       <Tabs value={tab} onChange={setTab} items={[{ key: 'todo', label: 'Waiting for HR', count: groups.todo.length }, { key: 'progress', label: 'In progress', count: groups.progress.length }, { key: 'done', label: 'Done', count: groups.done.length }]} />
       {tab === 'todo' && groups.todo.length > 0 && (
         <div className="flex flex-wrap gap-2">
@@ -127,6 +135,24 @@ export const Reviews: React.FC<{ go: Go; hr: boolean; approver: boolean }> = ({ 
           <Pill tone="green">{clean.length} clean</Pill>
         </div>
       )}
+      {tab === 'todo' && groups.todo.some((r) => !r.bulkOk) && (
+        <div className="bg-white border border-slate-200 rounded-2xl px-5">
+          {groups.todo.filter((r) => !r.bulkOk).map((r) => (
+            <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 first:border-t-0 py-3">
+              <span className="text-sm"><b>{r.name}</b> · {score(r.score?.overall)} · <span className={`font-bold ${r.score?.criticalBreach || r.status === 'DISPUTED' ? 'text-rose-700' : 'text-amber-800'}`}>{check(r) || 'Open to check'}</span><span className="block text-xs text-slate-500">{r.cycleName}{r.managerName ? ` · manager ${r.managerName}` : ''}</span></span>
+              <button className={btnPrimary} onClick={() => go.review(r.id)}>Open</button>
+            </div>
+          ))}
+        </div>
+      )}
+      {tab === 'todo' && clean.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-white border border-slate-200 rounded-2xl px-5 py-3">
+          <span className="text-sm min-w-0 flex-1 basis-[240px]"><b>{clean.length} clean</b> · nothing flagged: {clean.map((r) => r.name).join(', ')}<span className="block text-xs text-slate-500">Flagged reviews must be opened one by one.</span></span>
+          <ConfirmButton className={btnPrimary} question={`Approve ${clean.length} without opening?`} yes="Approve" disabled={busy} onConfirm={() => run(async () => { await pmService.post('review-approve-clean', { ids: clean.map((r) => r.id) }); await reloadAll(); }, 'Approved.')}>Approve {clean.length} clean review{clean.length > 1 ? 's' : ''}</ConfirmButton>
+        </div>
+      )}
+      {tab === 'todo' && rows.length > 0 ? (
+        <Fold title="Compare side by side" hint={`${rows.length} waiting · scores, last time and checks`}>
       <Card>
         {rv.loading && !rv.data ? <Loading loading /> : rows.length === 0 ? <Empty text="Nothing here." /> : (
           <div className="overflow-x-auto">
@@ -146,11 +172,27 @@ export const Reviews: React.FC<{ go: Go; hr: boolean; approver: boolean }> = ({ 
           </div>
         )}
       </Card>
-      {tab === 'todo' && clean.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-xs text-slate-500">Flagged reviews must be opened one by one.</span>
-          <ConfirmButton className={btnPrimary} question={`Approve ${clean.length} without opening?`} yes="Approve" disabled={busy} onConfirm={() => run(async () => { await pmService.post('review-approve-clean', { ids: clean.map((r) => r.id) }); await reloadAll(); }, 'Approved.')}>Approve {clean.length} clean review{clean.length > 1 ? 's' : ''}</ConfirmButton>
-        </div>
+        </Fold>
+      ) : (
+      <Card>
+        {rv.loading && !rv.data ? <Loading loading /> : rows.length === 0 ? <Empty text="Nothing here." /> : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm min-w-[820px]">
+              <thead><tr className="text-left text-xs text-slate-500"><th className="py-1">Person</th><th>Manager</th><th>Results</th><th>Behaviour</th><th>SOP</th><th>Overall</th><th>Last time</th><th>Check</th><th /></tr></thead>
+              <tbody>{rows.map((r) => (
+                <tr key={r.id} className="border-t border-slate-100 align-top">
+                  <td className="py-2"><b>{r.name}</b><div className="text-[11px] text-slate-500">{r.cycleName}</div></td>
+                  <td>{r.managerName || '-'}</td>
+                  <td>{score(r.score?.results)}</td><td>{score(r.score?.behaviour)}</td><td>{score(r.score?.sop)}</td>
+                  <td className="font-bold">{score(r.score?.overall)}</td><td className="text-slate-500">{score(r.previousOverall)}</td>
+                  <td className={`text-xs max-w-[220px] ${r.score?.criticalBreach || r.status === 'DISPUTED' ? 'text-rose-700 font-bold' : r.flags?.length ? 'text-amber-800' : 'text-emerald-700'}`}>{check(r) || <StatusChip status={r.status} kind="review" />}</td>
+                  <td className="text-right"><button className={btnGhost} onClick={() => go.review(r.id)}>Open</button></td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+        )}
+      </Card>
       )}
     </div>
   );

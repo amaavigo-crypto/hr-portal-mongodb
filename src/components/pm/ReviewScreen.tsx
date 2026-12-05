@@ -35,10 +35,10 @@ export const ReviewScreen: React.FC<{ id: string; back: () => void }> = ({ id, b
         {data.locked && <span className="text-xs font-bold text-slate-700">Period locked</span>}
       </div>
       {!['ON_HOLD', 'DEFERRED'].includes(rv.status) && (
-        <ol className="grid grid-cols-2 md:grid-cols-4 gap-2" aria-label="Progress">{STEPS.map((s, i) => (
-          <li key={s.key} aria-current={i === cur ? 'step' : undefined} className={`flex items-center gap-2.5 px-3 py-2.5 rounded-xl border-2 ${i === cur ? 'border-[#6050D0] bg-brand-50' : 'border-slate-200 bg-white'}`}>
-            <span className={`w-7 h-7 rounded-full shrink-0 flex items-center justify-center text-xs font-bold ${i < cur ? 'bg-emerald-600 text-white' : i === cur ? 'bg-[#6050D0] text-white' : 'bg-slate-100 text-slate-500'}`}>{i < cur ? <Check className="w-4 h-4" /> : i + 1}</span>
-            <span className="min-w-0"><span className="block text-sm font-bold text-slate-900">{s.label}</span><span className="block text-[11px] text-slate-500">{s.who}</span></span>
+        <ol className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm" aria-label="Progress">{STEPS.map((s, i) => (
+          <li key={s.key} aria-current={i === cur ? 'step' : undefined} title={s.who} className={`flex items-center gap-2 ${i === cur ? 'font-extrabold text-[#4b3db8]' : i < cur ? 'font-bold text-emerald-700' : 'text-slate-500'}`}>
+            {i > 0 && <span aria-hidden="true" className="text-slate-300">→</span>}
+            <span>{s.label}{i < cur ? ' ✓' : ''}{i === cur && <span className="font-medium text-slate-500"> ({s.who})</span>}</span>
           </li>
         ))}</ol>
       )}
@@ -104,6 +104,28 @@ const PartTabs: React.FC<{ value: number; onChange: (n: number) => void; items: 
   </div>
 );
 
+/** Goals shown one at a time. The numbered buttons jump to any goal and show which are rated. */
+const OneGoal: React.FC<{ kpis: any[]; index: number; setIndex: (n: number) => void; done: (id: string) => boolean; row: (k: any) => React.ReactNode }> = ({ kpis, index, setIndex, done, row }) => {
+  const at = Math.min(index, kpis.length - 1);
+  const k = kpis[at];
+  if (!k) return null;
+  return (
+    <div>
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <span className="text-xs text-slate-500">Goal {at + 1} of {kpis.length}</span>
+        <div className="flex flex-wrap gap-1.5">
+          {kpis.map((x, i) => (
+            <button key={x.id} type="button" aria-label={`Goal ${i + 1}: ${x.kpi}${done(x.id) ? ', rated' : ', not rated'}`} aria-current={i === at ? 'step' : undefined} onClick={() => setIndex(i)}
+              className={`min-w-[36px] h-9 px-2 rounded-lg border-2 text-xs font-bold ${i === at ? 'border-[#6050D0] bg-brand-50' : 'border-slate-200 bg-white'}`}>{i + 1}{done(x.id) ? ' ✓' : ''}</button>
+          ))}
+        </div>
+      </div>
+      {row(k)}
+      {at > 0 && <button type="button" className={`${btnGhost} mt-3`} onClick={() => setIndex(at - 1)}>Previous goal</button>}
+    </div>
+  );
+};
+
 /** Behaviours shown one group at a time, so nobody faces a wall of twelve. */
 const BehaviourGroups: React.FC<{ comps: any[]; done: (id: string) => boolean; row: (x: any) => React.ReactNode }> = ({ comps, done, row }) => {
   const order = [...COMP_GROUPS] as string[];
@@ -121,6 +143,7 @@ const BehaviourGroups: React.FC<{ comps: any[]; done: (id: string) => boolean; r
 const SelfForm: React.FC<{ rv: any; evidence: any[]; reload: () => void }> = ({ rv, evidence, reload }) => {
   const [f, setF] = useState(() => ({ kpis: { ...(rv.self?.kpis || {}) }, comps: { ...(rv.self?.comps || {}) }, compNotes: { ...(rv.self?.compNotes || {}) } as Record<string, string>, context: rv.self?.context || [], achievements: rv.self?.achievements || '', improve: rv.self?.improve || '', training: rv.self?.training || '' }));
   const [part, setPart] = useState(0);
+  const [goal, setGoal] = useState(0);
   const { busy, note, run } = useRunner();
   const { saved, settle } = useDraft('review-self', { id: rv.id, ...f });
   const mk = rv.snap.kpis.filter((k: any) => !f.kpis[k.id]).map((k: any) => `a rating for "${k.kpi}"`);
@@ -132,13 +155,14 @@ const SelfForm: React.FC<{ rv: any; evidence: any[]; reload: () => void }> = ({ 
       <PartTabs value={part} onChange={setPart} items={[{ label: `Results · ${rv.snap.weights.results}%`, done: !mk.length }, { label: `Behaviour · ${rv.snap.weights.behaviour}%`, done: !mc.length }, { label: 'In my words', done: !mw.length }]} />
       {part === 0 && (
         <Card subtitle="1–5 for each, or 'Not observed' if there is nothing to show.">
-          {rv.snap.kpis.map((k: any) => (
-            <div key={k.id} className="border-t border-slate-100 py-3 first:border-t-0">
-              <div className="text-sm"><b>{k.kpi}</b> <span className="text-xs text-slate-500">· target: {k.target} · weight {k.weight}%</span></div>
+          <OneGoal kpis={rv.snap.kpis} index={goal} setIndex={setGoal} done={(id) => !!f.kpis[id]} row={(k) => (
+            <div key={k.id}>
+              <div className="text-lg font-extrabold text-slate-900">{k.kpi}</div>
+              <div className="text-sm text-slate-600 mb-1">Target: {k.target} · weight {k.weight}%</div>
               <WorkList items={workFor(evidence, k.id)} />
-              <div className="mt-2"><RatingPick label={k.kpi} value={f.kpis[k.id]} onChange={(v) => setF({ ...f, kpis: { ...f.kpis, [k.id]: v } })} /></div>
+              <div className="mt-3"><RatingPick label={k.kpi} value={f.kpis[k.id]} onChange={(v) => setF({ ...f, kpis: { ...f.kpis, [k.id]: v } })} /></div>
             </div>
-          ))}
+          )} />
         </Card>
       )}
       {part === 1 && (
@@ -163,7 +187,7 @@ const SelfForm: React.FC<{ rv: any; evidence: any[]; reload: () => void }> = ({ 
       <ResultNote note={note} />
       <div className="flex flex-wrap items-start justify-between gap-3">
         <p className="text-xs text-slate-500">"Not observed" is left out, never zero. {saved || 'Draft saves by itself.'}</p>
-        {part < 2 ? <button className={btnPrimary} onClick={() => setPart(part + 1)}>Next part</button> : <GuardedButton busy={busy} missing={[...mk, ...mc, ...mw]} onClick={send}>Send to my manager</GuardedButton>}
+        {part === 0 && goal < rv.snap.kpis.length - 1 ? <button className={btnPrimary} onClick={() => setGoal(goal + 1)}>Next goal</button> : part < 2 ? <button className={btnPrimary} onClick={() => setPart(part + 1)}>Next part</button> : <GuardedButton busy={busy} missing={[...mk, ...mc, ...mw]} onClick={send}>Send to my manager</GuardedButton>}
       </div>
     </div>
   );
@@ -188,6 +212,7 @@ const ManagerForm: React.FC<{ rv: any; evidence: any[]; checkins: any[]; canAi: 
   const [evidenceNotes, setEvidenceNotes] = useState<{ items: any[]; note: string } | null>(null);
   const [f, setF] = useState(() => ({ kpis: { ...(m.kpis || {}) }, comps: { ...(m.comps || {}) }, compNotes: { ...(m.compNotes || {}) } as Record<string, string>, sops: { ...(m.sops || {}) } as Record<string, SopResult>, sopDetail: { ...(m.sopDetail || {}) } as Record<string, SopDetail>, context: m.context || [], strengths: m.strengths || '', improve: m.improve || '', training: m.training || '', comment: m.comment || '', discussedOn: m.discussedOn || '' }));
   const [part, setPart] = useState(0);
+  const [goal, setGoal] = useState(0);
   const { busy, note, run } = useRunner();
   const { saved, settle } = useDraft('review-manager', { id: rv.id, ...f });
   const [aiNote, setAiNote] = useState('');
@@ -202,18 +227,19 @@ const ManagerForm: React.FC<{ rv: any; evidence: any[]; checkins: any[]; canAi: 
   return (
     <div className="space-y-4">
       {rv.selfSkipped && <Notice tone="info">{rv.name} did not do the self-review by {rv.selfDue}. You can continue without it.</Notice>}
-      <PartTabs value={part} onChange={setPart} items={[{ label: `Results · ${rv.snap.weights.results}%`, done: !mk.length }, { label: `Behaviour · ${rv.snap.weights.behaviour}%`, done: !mc.length }, { label: `SOP · ${rv.snap.weights.sop}%`, done: !ms.length }]} />
+      <PartTabs value={part} onChange={setPart} items={[{ label: `Results · ${rv.snap.weights.results}%`, done: !mk.length }, { label: `Behaviour · ${rv.snap.weights.behaviour}%`, done: !mc.length }, { label: `SOP · ${rv.snap.weights.sop}%`, done: !ms.length }, { label: 'Discuss and send', done: !!f.discussedOn && f.comment.trim().length >= 10 }]} />
 
       {part === 0 && (
         <Card subtitle="Rate against the agreed target. Their own rating is shown in grey.">
-          {rv.snap.kpis.map((k: any) => (
-            <div key={k.id} className="border-t border-slate-100 py-3 first:border-t-0">
-              <div className="text-sm"><b>{k.kpi}</b> <span className="text-xs text-slate-500">· target: {k.target} · weight {k.weight}%</span></div>
-              <div className="text-xs text-slate-500">They said: {ratingText(self.kpis?.[k.id], words)}</div>
+          <OneGoal kpis={rv.snap.kpis} index={goal} setIndex={setGoal} done={(id) => !!f.kpis[id]} row={(k) => (
+            <div key={k.id}>
+              <div className="text-lg font-extrabold text-slate-900">{k.kpi}</div>
+              <div className="text-sm text-slate-600">Target: {k.target} · weight {k.weight}%</div>
+              <div className="text-sm text-slate-600 mb-1">They said: <b>{ratingText(self.kpis?.[k.id], words)}</b></div>
               <WorkList items={workFor(evidence, k.id)} />
-              <div className="mt-2"><RatingPick label={k.kpi} value={f.kpis[k.id]} onChange={(v) => setF({ ...f, kpis: { ...f.kpis, [k.id]: v } })} /></div>
+              <div className="mt-3"><RatingPick label={k.kpi} value={f.kpis[k.id]} onChange={(v) => setF({ ...f, kpis: { ...f.kpis, [k.id]: v } })} /></div>
             </div>
-          ))}
+          )} />
           {(self.context || []).length > 0 && <p className="text-xs text-slate-600 mt-2">They noted: {self.context.map((x: any) => `${CONTEXT_TYPES[x.type]}${x.note ? ` (${x.note})` : ''}`).join('; ')}</p>}
           <div className="mt-3 border-t border-slate-100 pt-3"><ContextEditor value={f.context} onChange={(v) => setF({ ...f, context: v })} /></div>
         </Card>
@@ -250,7 +276,7 @@ const ManagerForm: React.FC<{ rv: any; evidence: any[]; checkins: any[]; canAi: 
         </Card>
       )}
 
-      {part === 2 && (
+      {part === 3 && (
         <>
           {checkins.length > 0 && (
             <Card title="Check-ins in this period">
@@ -279,7 +305,7 @@ const ManagerForm: React.FC<{ rv: any; evidence: any[]; checkins: any[]; canAi: 
       </div>
       <ResultNote note={note} />
       <div className="flex justify-end">
-        {part < 2 ? <button className={btnPrimary} onClick={() => setPart(part + 1)}>Next part</button> : <GuardedButton busy={busy} missing={missing} onClick={send}>Send to HR</GuardedButton>}
+        {part === 0 && goal < rv.snap.kpis.length - 1 ? <button className={btnPrimary} onClick={() => setGoal(goal + 1)}>Next goal</button> : part < 3 ? <button className={btnPrimary} onClick={() => setPart(part + 1)}>Next part</button> : <GuardedButton busy={busy} missing={missing} onClick={send}>Send to HR</GuardedButton>}
       </div>
     </div>
   );

@@ -23,18 +23,18 @@ export interface PmRequest { method: string; action: string; query: Record<strin
 type Todo = { text: string; go: string; id?: string; who: 'me' | 'team' | 'hr' };
 
 /** Probation reviews (kept by HR Business Partner) that this manager has to write, shown here so nothing is missed. */
-async function probationDue(c: C): Promise<{ id: string; name: string; key: string; label: string; dueOn: string; final: boolean; own?: boolean }[]> {
+async function probationDue(c: C): Promise<{ id: string; uid: string; name: string; key: string; label: string; dueOn: string; final: boolean; own?: boolean }[]> {
   if (!(await hasFeature(c.cid, 'hrbp'))) {
     const soon = addDays(istToday(), 7);
     return (await list(c.cid, 'probation', { status: 'DUE' })).filter((p) => p.uid !== c.ctx.uid && (managerOf(c, p.uid) || p.managerUid) === c.ctx.uid && p.dueOn <= soon)
-      .map((p) => ({ id: p.id, name: p.name, key: String(p.days), label: p.label, dueOn: p.dueOn, final: !!p.final, own: true }));
+      .map((p) => ({ id: p.id, uid: p.uid, name: p.name, key: String(p.days), label: p.label, dueOn: p.dueOn, final: !!p.final, own: true }));
   }
   const snap = await adminDb().collection('hrbpItems').where('companyId', '==', c.cid).where('kind', '==', 'prob').get();
   const soon = addDays(istToday(), 7);
   return snap.docs.map((d: any) => d.data() as any)
     .filter((p: any) => p.status === 'ACTIVE' && p.uid !== c.ctx.uid && p.managerUid === c.ctx.uid)
     .flatMap((p: any) => (p.milestones || []).filter((m: any) => m.status === 'PENDING' && m.dueOn <= soon).slice(0, 1)
-      .map((m: any) => ({ id: p.id, name: p.name, key: m.key, label: m.label, dueOn: m.dueOn, final: !!m.final })));
+      .map((m: any) => ({ id: p.id, uid: p.uid, name: p.name, key: m.key, label: m.label, dueOn: m.dueOn, final: !!m.final })));
 }
 
 /** One list per person: everything waiting for them, most important first. */

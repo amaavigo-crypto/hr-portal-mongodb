@@ -7,7 +7,7 @@ import { openSection } from './pmNav';
 import { Loading, useLoad } from '../common/loadUi';
 import { Pill } from '../common/loadUi';
 import { Card, Drawer, Field, btnGhost, btnPrimary, input, todayIst, useRunner } from '../leave/ui';
-import { Empty, GuardedButton, Note, ResultNote, StatusChip, score, when } from './common';
+import { Empty, Fold, GuardedButton, Note, ResultNote, StatusChip, score, when } from './common';
 import { GROWTH_WORDS, DEFAULT_WEIGHTS, groupOf, vagueKpi, type Weights } from '../../../shared/pmEngine';
 
 const PROBATION_WORDS: Record<string, string> = { ON_TRACK: 'On track', CONFIRM: 'Confirm in the role', EXTEND: 'Extend probation', CONCERN: 'Serious concern, HR to discuss' };
@@ -16,14 +16,16 @@ type Part = 'deliver' | 'work' | 'process';
 
 /**
  * My performance plan: one page for the review period.
- * Three parts (what I deliver, how I work, how I follow process), one acknowledgement for all of them,
- * and on the side what is waiting for me, this month's check-in and how I am scored.
+ * Three parts (what I deliver, how I work, how I follow process) and one acknowledgement for all of them.
+ * Work, check-ins, reviews and growth sit below as closed rows.
  */
 export const Mine: React.FC<{ openReview: (id: string) => void }> = ({ openReview }) => {
   const { data, error, loading, reload } = useLoad(() => Promise.all([pmService.get('my'), pmService.get('home').catch(() => ({ todo: [] }))]).then(([my, home]) => ({ ...my, todo: home.todo || [] })), []);
   const { busy, note, run } = useRunner();
   const [part, setPart] = useState<Part>('deliver');
   const [reading, setReading] = useState<{ title: string; text: string } | null>(null);
+  const [workOpen, setWorkOpen] = useState(false);
+  const [workKpi, setWorkKpi] = useState({ id: '', n: 0 });
   if (!data) return <Loading error={error} loading={loading} />;
   const plan = data.plan;
   const w: Weights = data.weights || DEFAULT_WEIGHTS;
@@ -49,8 +51,8 @@ export const Mine: React.FC<{ openReview: (id: string) => void }> = ({ openRevie
   const weightTotal = kpis.reduce((n, k) => n + (Number(k.weight) || 0), 0);
   const dueCheckin = (data.checkins || []).find((ci: any) => ci.status !== 'DONE');
   const pastCheckins = (data.checkins || []).filter((ci: any) => ci.status === 'DONE');
-  const myTodo = (data.todo || []).filter((t: any) => t.who === 'me');
-  const openTodo = (t: any) => { if (t.go === 'review' && t.id) openReview(t.id); else if (t.go !== 'mine') openSection(t.go); };
+  const waiting = data.reviews.filter((r: any) => r.status === 'SELF' || r.status === 'PUBLISHED');
+  const addWork = (id: string) => { setWorkKpi({ id, n: workKpi.n + 1 }); setWorkOpen(true); setTimeout(() => document.getElementById('pm-my-work')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 0); };
 
   const steps = [
     { label: 'Plan created from your role', done: !!plan && plan.status !== 'ON_HOLD' },
@@ -83,15 +85,26 @@ export const Mine: React.FC<{ openReview: (id: string) => void }> = ({ openRevie
         <Card><Empty text="You have no plan yet. It is created automatically from your role; HR will tell you if anything is missing." /></Card>
       ) : (
         <>
-          <ol aria-label="Plan progress" className="bg-white border border-slate-200 rounded-xl px-4 py-3 flex flex-wrap items-center gap-x-3 gap-y-2">
-            {steps.map((s, i) => (
-              <li key={s.label} className="flex items-center gap-2">
-                {i > 0 && <span aria-hidden="true" className={`hidden sm:block w-8 h-0.5 ${s.done ? 'bg-emerald-300' : 'bg-slate-200'}`} />}
-                <span className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold ${s.done ? 'bg-emerald-600 text-white' : i === firstOpen ? 'bg-[#6050D0] text-white' : 'bg-slate-100 text-slate-500'}`}>{s.done ? <Check className="w-3.5 h-3.5" /> : i + 1}</span>
-                <span className={`text-xs font-bold ${s.done ? 'text-emerald-700' : i === firstOpen ? 'text-slate-900' : 'text-slate-500'}`}>{s.label}</span>
-              </li>
-            ))}
-          </ol>
+          {waiting.map((r: any) => (
+            <div key={r.id} className="rounded-2xl bg-[#6050D0] text-white p-5 flex flex-wrap items-center justify-between gap-3">
+              <div className="text-base font-extrabold">{r.status === 'SELF' ? `Your ${r.cycleName} self-review is open` : `Your ${r.cycleName} result is ready. Read it and respond.`}</div>
+              <button type="button" className="min-h-[44px] px-5 rounded-xl bg-white text-[#3d2fa8] text-sm font-extrabold" onClick={() => openReview(r.id)}>Open</button>
+            </div>
+          ))}
+
+          {fullyAcked ? (
+            <p className="text-sm font-bold text-emerald-700">Created from role → targets set → HR approved → you acknowledged ✓</p>
+          ) : (
+            <ol aria-label="Plan progress" className="bg-white border border-slate-200 rounded-xl px-4 py-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+              {steps.map((s, i) => (
+                <li key={s.label} className="flex items-center gap-2">
+                  {i > 0 && <span aria-hidden="true" className={`hidden sm:block w-8 h-0.5 ${s.done ? 'bg-emerald-300' : 'bg-slate-200'}`} />}
+                  <span className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold ${s.done ? 'bg-emerald-600 text-white' : i === firstOpen ? 'bg-[#6050D0] text-white' : 'bg-slate-100 text-slate-500'}`}>{s.done ? <Check className="w-3.5 h-3.5" /> : i + 1}</span>
+                  <span className={`text-xs font-bold ${s.done ? 'text-emerald-700' : i === firstOpen ? 'text-slate-900' : 'text-slate-500'}`}>{s.label}</span>
+                </li>
+              ))}
+            </ol>
+          )}
 
           {!active && (
             <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 text-sm text-amber-900">
@@ -99,13 +112,12 @@ export const Mine: React.FC<{ openReview: (id: string) => void }> = ({ openRevie
             </div>
           )}
 
-          <div className="grid lg:grid-cols-3 gap-4 items-start">
-            <div className="lg:col-span-2 space-y-4 min-w-0">
+          <div className="space-y-4 min-w-0">
               <div role="tablist" aria-label="Parts of my plan" className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 {parts.map((p) => (
                   <button key={p.key} type="button" role="tab" aria-selected={part === p.key} onClick={() => setPart(p.key)}
                     className={`text-left rounded-xl bg-white px-3.5 py-3 border-2 transition-colors ${part === p.key ? 'border-[#6050D0] shadow-sm' : 'border-slate-200 hover:border-slate-300'}`}>
-                    <span className="flex items-center justify-between text-[11px] font-bold text-slate-500"><span className="flex items-center gap-1.5">{p.icon}{p.weight}% of score</span></span>
+                    <span className="flex items-center justify-between gap-2"><span className={`text-3xl font-extrabold ${part === p.key ? 'text-[#4b3db8]' : 'text-slate-900'}`}>{p.weight}%</span><span className="text-slate-400">{p.icon}</span></span>
                     <span className="block text-sm font-extrabold text-slate-900 mt-1">{p.label}</span>
                     <span className="block text-xs text-slate-500 mt-0.5">{p.meta}</span>
                   </button>
@@ -116,21 +128,21 @@ export const Mine: React.FC<{ openReview: (id: string) => void }> = ({ openRevie
                 <Card title="What I deliver" subtitle="Your KPIs and targets. Work you record (and your manager verifies) is shown as evidence; counts are never turned into a rating by themselves."
                   right={kpis.length > 0 && <span className={`text-[11px] font-bold px-2 py-1 rounded-full ${weightTotal === 100 ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>Weights {weightTotal}% of 100%</span>}>
                   {kpis.length === 0 ? <Empty text="No KPIs yet. They come from your role's template." /> : (
-                    <div className="overflow-x-auto -mx-1">
-                      <table className="w-full text-sm min-w-[560px]">
-                        <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-500"><th className="py-1.5 px-1">KPI</th><th className="px-1">Target this period</th><th className="text-right px-1">Weight</th><th className="text-right px-1">Evidence</th></tr></thead>
-                        <tbody>{kpis.map((k) => {
-                          const vague = k.target ? vagueKpi(k.target) : null;
-                          return (
-                            <tr key={k.id} className="border-t border-slate-100 align-top">
-                              <td className="py-2 px-1"><b>{k.kpi}</b><div className="text-xs text-slate-500">{k.kra}{k.measure ? ` · measured by ${k.measure}` : ''}</div></td>
-                              <td className="py-2 px-1">{k.target || <span className="text-slate-400">Manager to set</span>}{vague && <div className="text-[11px] text-amber-700 mt-0.5 flex items-start gap-1"><AlertTriangle className="w-3 h-3 mt-0.5 shrink-0" />Unclear target. Ask your manager how it is measured.</div>}</td>
-                              <td className="py-2 px-1 text-right font-bold">{k.weight}%</td>
-                              <td className="py-2 px-1 text-right text-xs"><b className="text-slate-800">{k.evidence || 0}</b> verified{k.pending ? <span className="text-slate-400"> (+{k.pending} waiting)</span> : ''}</td>
-                            </tr>
-                          );
-                        })}</tbody>
-                      </table>
+                    <div className="divide-y divide-slate-100">
+                      {kpis.map((k) => {
+                        const vague = k.target ? vagueKpi(k.target) : null;
+                        return (
+                          <div key={k.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                            <div className="min-w-0 flex-1 basis-[240px]">
+                              <div className="text-sm font-bold text-slate-900">{k.kpi}</div>
+                              <div className="text-sm text-slate-700">{k.target ? `Target: ${k.target}` : <span className="text-slate-400">Manager to set the target</span>} · weight {k.weight}%</div>
+                              <div className="text-xs text-slate-500">{k.kra}{k.measure ? ` · measured by ${k.measure}` : ''} · {k.evidence || 0} verified{k.pending ? ` (+${k.pending} waiting)` : ''}</div>
+                              {vague && <div className="text-[11px] text-amber-700 mt-0.5 flex items-start gap-1"><AlertTriangle className="w-3 h-3 mt-0.5 shrink-0" />Unclear target. Ask your manager how it is measured.</div>}
+                            </div>
+                            {active && <button type="button" className={btnGhost} onClick={() => addWork(k.id)}><Plus className="w-4 h-4" />Add work</button>}
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
                 </Card>
@@ -192,35 +204,32 @@ export const Mine: React.FC<{ openReview: (id: string) => void }> = ({ openRevie
               )}
             </div>
 
-            <div className="space-y-4 min-w-0">
-              <Card title="What needs you">
-                {myTodo.length === 0 ? <p className="text-sm text-emerald-700 font-bold flex items-center gap-1.5"><Check className="w-4 h-4" />Nothing right now.</p> : (
-                  <ul className="space-y-1.5">
-                    {myTodo.map((t: any, i: number) => (
-                      <li key={i}>
-                        {t.go === 'mine' ? <span className="flex items-start gap-2 text-sm text-slate-800"><span className="w-2 h-2 rounded-full bg-[#6050D0] mt-1.5 shrink-0" />{t.text}</span> : (
-                          <button type="button" onClick={() => openTodo(t)} className="w-full flex items-start justify-between gap-2 text-left text-sm text-slate-800 hover:text-slate-950"><span className="flex items-start gap-2"><span className="w-2 h-2 rounded-full bg-[#6050D0] mt-1.5 shrink-0" />{t.text}</span><ArrowRight className="w-4 h-4 mt-0.5 shrink-0 text-slate-400" /></button>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </Card>
-
-              <Card title={dueCheckin ? `Monthly check-in · ${dueCheckin.month}` : 'Monthly check-in'} subtitle="Three short questions: what went well, what is blocked, what is next. Your notes are optional and feed your performance review.">
-                {dueCheckin ? <CheckinForm ci={dueCheckin} reload={reload} /> : <p className="text-sm text-slate-500">{active ? 'Nothing due. The next one appears on the 1st of the month.' : 'Check-ins start once your targets are approved.'}</p>}
-              </Card>
-
-              <div className="rounded-xl bg-brand-50 border border-brand-100 px-4 py-3 text-xs text-brand-900 leading-relaxed">
-                <b>How you are scored:</b> What I deliver {w.results}% · How I work {w.behaviour}% · How I follow process {w.sop}%. Task counts and login hours are never turned into ratings, and missing evidence never lowers your score.
-              </div>
-            </div>
+          <div className="rounded-xl bg-brand-50 border border-brand-100 px-4 py-3 text-xs text-brand-900 leading-relaxed">
+            <b>How you are scored:</b> What I deliver {w.results}% · How I work {w.behaviour}% · How I follow process {w.sop}%. Task counts and login hours are never turned into ratings, and missing evidence never lowers your score.
           </div>
         </>
       )}
 
-      {active && <MyWork plan={plan} items={data.evidence} reload={reload} />}
+      {active && (
+        <div id="pm-my-work">
+          <Fold title="My work" hint={data.evidence.length ? `${data.evidence.length} recorded` : 'Record what you deliver'} open={workOpen} onToggle={setWorkOpen}>
+            <MyWork key={workKpi.n} kpiId={workKpi.id} plan={plan} items={data.evidence} reload={reload} />
+          </Fold>
+        </div>
+      )}
 
+      {plan && (
+        <Fold title="Monthly check-in" hint={dueCheckin ? `${dueCheckin.month} is open` : 'Nothing due'} defaultOpen={!!dueCheckin && !dueCheckin.wentWell}>
+          <p className="text-xs text-slate-500">Three short questions: what went well, what is blocked, what is next. Your notes are optional and feed your performance review.</p>
+          {dueCheckin ? <CheckinForm ci={dueCheckin} reload={reload} /> : <p className="text-sm text-slate-500">{active ? 'Nothing due. The next one appears on the 1st of the month.' : 'Check-ins start once your targets are approved.'}</p>}
+          {pastCheckins.length > 0 && <h4 className="text-sm font-bold pt-2">Earlier check-ins</h4>}
+          {pastCheckins.map((ci: any) => (
+            <div key={ci.id} className="border border-slate-200 rounded-lg px-3 py-2 text-sm"><div className="flex justify-between"><b>{ci.month}</b><StatusChip status="DONE" /></div><p className="text-slate-700 mt-1">{ci.managerComment}</p></div>
+          ))}
+        </Fold>
+      )}
+
+      <Fold title="Reviews and my year" hint={data.reviews.length ? `${data.reviews.length} review${data.reviews.length > 1 ? 's' : ''}` : 'No reviews yet'}>
       <Card title="My reviews">
         {data.reviews.length === 0 ? <Empty text="No reviews yet. A review opens at the end of each review period." /> : (
           <div className="space-y-2">
@@ -240,6 +249,10 @@ export const Mine: React.FC<{ openReview: (id: string) => void }> = ({ openRevie
         </Card>
       )}
       {(data.reviews.length > 0 || data.years?.length > 0) && <Card title="My year"><YearSummary /></Card>}
+      </Fold>
+
+      {(data.growth.length > 0 || data.learning?.length > 0) && (
+      <Fold title="Growth plan and learning" hint={data.growth.some((g: any) => g.status === 'ACTIVE') ? 'Active plan' : undefined} defaultOpen={data.growth.some((g: any) => g.status === 'ACTIVE')}>
       {data.learning?.length > 0 && (
         <Card title="Learning materials" subtitle="Approved by HR.">
           {data.learning.map((l: any) => <p key={l.id} className="text-sm py-0.5"><a className="underline" href={l.url} target="_blank" rel="noreferrer">{l.title}</a>{l.topics.length ? <span className="text-xs text-slate-500"> · {l.topics.join(', ')}</span> : ''}</p>)}
@@ -263,27 +276,24 @@ export const Mine: React.FC<{ openReview: (id: string) => void }> = ({ openRevie
         </Card>
       )}
 
-      {pastCheckins.length > 0 && (
-        <Card title="Earlier check-ins">
-          {pastCheckins.map((ci: any) => (
-            <div key={ci.id} className="border border-slate-200 rounded-lg px-3 py-2 mb-2 text-sm"><div className="flex justify-between"><b>{ci.month}</b><StatusChip status="DONE" /></div><p className="text-slate-700 mt-1">{ci.managerComment}</p></div>
-          ))}
-        </Card>
+      </Fold>
       )}
+
       {data.pastPlans.length > 0 && <p className="text-xs text-slate-500">Earlier plans kept for your history: {data.pastPlans.map((p: any) => `${p.designation} (${p.department}) until ${p.effectiveTo}`).join('; ')}.</p>}
     </div>
   );
 };
 
 /** Record work against a KPI. Your manager verifies it; it is information for the review, not a score by itself. */
-const MyWork: React.FC<{ plan: any; items: any[]; reload: () => void }> = ({ plan, items, reload }) => {
-  const [f, setF] = useState({ kpiId: '', date: todayIst(), title: '', link: '' });
+const MyWork: React.FC<{ kpiId: string; plan: any; items: any[]; reload: () => void }> = ({ kpiId, plan, items, reload }) => {
+  const [f, setF] = useState({ kpiId, date: todayIst(), title: '', link: '' });
   const { busy, note, run } = useRunner();
   const [disputing, setDisputing] = useState('');
   const [why, setWhy] = useState('');
   const missing = [!f.kpiId && 'you pick a KPI', f.title.trim().length < 4 && 'you describe the work', !f.date && 'you pick the date'].filter(Boolean) as string[];
   return (
-    <Card title="My work" subtitle="Record what you deliver. Your manager verifies it. Finished tasks are added here automatically where they are linked to a KPI.">
+    <div>
+      <p className="text-xs text-slate-500 mb-2">Your manager verifies it. Finished tasks are added here automatically where they are linked to a KPI.</p>
       <ResultNote note={note} />
       <div className="grid md:grid-cols-4 gap-2 items-end">
         <Field label="Which KPI?"><select className={input} value={f.kpiId} onChange={(e) => setF({ ...f, kpiId: e.target.value })}><option value="">Pick one…</option>{plan.kpis.map((k: any) => <option key={k.id} value={k.id}>{k.kpi}</option>)}</select></Field>
@@ -307,7 +317,7 @@ const MyWork: React.FC<{ plan: any; items: any[]; reload: () => void }> = ({ pla
           </div>
         ))}
       </div>
-    </Card>
+    </div>
   );
 };
 

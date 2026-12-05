@@ -16,10 +16,10 @@ export const openSection = (key: string) => {
 };
 
 export interface Who { hr: boolean; approver: boolean; manager: boolean; reports: boolean }
-/** Four words: To do, Me, Team, HR. Each person sees only what they need. */
+/** To do, My plan, Team, HR. Each person sees only what they need. */
 export const pmNavItems = (w: Who, badge = 0): NavItem[] => [
   { key: 'home', label: 'To do', ...(badge ? { badge } : {}) },
-  { key: 'mine', label: 'Me' },
+  { key: 'mine', label: 'My plan' },
   ...(w.manager ? [{ key: 'team', label: 'Team' }] : []),
   ...(w.hr || w.approver ? [{ key: 'hr', label: 'HR' }] : w.reports ? [{ key: 'reports', label: 'Reports' }] : []),
 ];
