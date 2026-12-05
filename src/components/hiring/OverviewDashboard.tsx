@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Briefcase, CheckCircle2, Handshake, UserCheck, Users } from 'lucide-react';
 import { Requisition } from '../../types';
-import { stageOf, usePipelineData } from './PipelineBoard';
+import { stageOf, STAGES, usePipelineData } from './PipelineBoard';
 import { Avatar } from '../home/parts';
 
 const TONES = {
@@ -93,6 +93,10 @@ export const OverviewDashboard: React.FC<{ refreshKey: number; days: number; onO
         {boardOk && <Tile label="Joined" value={rows.filter((r) => stageOf(r.status) === 4).length} tone="blue" Icon={UserCheck} trend={d.trend.joined} />}
       </section>
 
+      {boardOk && !d.loading && <div className="grid gap-4 xl:grid-cols-2">
+        <Card title="Recruitment pipeline"><p className="mb-4 text-xs text-slate-500">Current stage of candidates in the selected period</p>{STAGES.map((stage,i)=>{const n=rows.filter(r=>stageOf(r.status)===i).length;return <div key={stage} className="mb-3 grid grid-cols-[90px_1fr_36px] items-center gap-3 text-xs"><span>{stage}</span><span className="h-3 rounded bg-slate-100"><span className="block h-full rounded bg-[#C64B08]" style={{width:(n/Math.max(1,rows.length)*100)+'%'}}/></span><strong className="text-right tabular-nums">{n}</strong></div>})}</Card>
+        <Card title="Joined candidates by department"><p className="mb-4 text-xs text-slate-500">Based on matching requisitions in the selected period</p>{(()=>{const counts=new Map<string,number>();for(const row of rows.filter(r=>stageOf(r.status)===4)){const req=d.reqs.find(r=>r.id===row.requisitionId);const name=req?.departmentName||'Unassigned';counts.set(name,(counts.get(name)||0)+1);}const entries=[...counts].sort((a,b)=>b[1]-a[1]);const max=Math.max(1,...entries.map(x=>x[1]));return entries.length?entries.map(([name,n])=><div key={name} className="mb-3 grid grid-cols-[minmax(80px,1fr)_2fr_30px] items-center gap-3 text-xs"><span className="truncate">{name}</span><span className="h-3 rounded bg-slate-100"><span className="block h-full rounded bg-orange-400" style={{width:(n/max*100)+'%'}}/></span><strong className="text-right">{n}</strong></div>):<p className="py-6 text-center text-sm text-slate-500">No joined candidates in this period.</p>})()}</Card>
+      </div>}
       <OpenRequisitions reqs={d.reqs} rows={d.all} onViewAll={onOpenRequisitions} />
     </div>
   );

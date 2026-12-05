@@ -11,7 +11,7 @@ const Board: React.FC = () => {
   const rows: any[] = b.data?.rows || [];
   const kit: string[] = b.data?.kit?.items || [];
   return (
-    <div className="space-y-3">
+    <div className="grid gap-3 xl:grid-cols-2">
       {note && <Notice tone={note.tone}>{note.text}</Notice>}
       <Loading error={b.error} loading={b.loading} />
       {!b.loading && rows.length === 0 && <EmptyState title="Nobody joining yet" text="People appear here once they accept an offer." />}

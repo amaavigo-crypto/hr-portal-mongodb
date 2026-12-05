@@ -60,7 +60,7 @@ export const HiringPipelineModule: React.FC<Props> = ({ currentUser, users, show
   const iconButton = 'inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border border-[#dfe1e5] bg-white text-[#3d434d] hover:border-[#4C3EB0]';
   return (
     <div className="min-w-0 flex-1 overflow-y-auto">
-      <div className="flex flex-wrap items-center justify-between gap-3 px-4 pt-4 sm:px-8">
+      <div className="flex flex-wrap items-center justify-between gap-3 px-4 pt-4 sm:px-6">
         <Segmented label="Candidate views" value={tab} onChange={go} options={views} />
         <div className="flex flex-wrap items-center gap-2">
           {tab === 'candidates' && candView === 'board' && <select value={days} onChange={(e) => setDays(Number(e.target.value))} aria-label="Period" className="h-9 rounded-lg border border-[#dfe1e5] bg-white px-3 text-[13px] text-[#16181d] outline-none focus:border-[#4C3EB0]">{PERIODS.map((p) => <option key={p.days} value={p.days}>{p.label}</option>)}</select>}
@@ -69,7 +69,7 @@ export const HiringPipelineModule: React.FC<Props> = ({ currentUser, users, show
           {tab !== 'applications' && <button type="button" onClick={() => go('applications')} className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg bg-[#4C3EB0] px-4 text-[13px] font-semibold text-white hover:bg-[#3F3393]"><Plus className="h-4 w-4" />Add candidate</button>}
         </div>
       </div>
-      <div key={refreshKey} className={tab === 'applications' ? 'flex flex-col' : 'space-y-4 px-4 py-4 sm:px-8'}>
+      <div key={refreshKey} className={tab === 'applications' ? 'flex flex-col' : 'space-y-4 px-4 py-4 sm:px-6'}>
         {tab === 'candidates' && (
           <>
             <Segmented label="Candidates layout" value={candView} onChange={pickCandView} options={[{ value: 'board' as CandView, label: 'Board' }, { value: 'list' as CandView, label: 'List' }]} />

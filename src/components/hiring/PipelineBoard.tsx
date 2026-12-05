@@ -101,7 +101,7 @@ export const PipelineBoard: React.FC<{ d: PipelineData; onOpenCandidate: (id: st
         {STAGES.map((stage, i) => {
           const list = shown.filter((r) => stageOf(r.status) === i);
           return (
-            <section key={stage} className="flex min-w-[220px] flex-1 flex-col rounded-[10px] bg-[#f6f6f7] p-2">
+            <section key={stage} className="hx-board-column flex min-w-[200px] flex-1 flex-col rounded-xl p-2">
               <header className="flex items-center justify-between px-1.5 py-1.5">
                 <h3 className="text-[13px] font-semibold text-[#16181d]">{stage}</h3>
                 <span className="text-xs tabular-nums text-[#5c626d]">{list.length}</span>
@@ -110,7 +110,7 @@ export const PipelineBoard: React.FC<{ d: PipelineData; onOpenCandidate: (id: st
                 {list.length === 0 && <li className="px-2 py-6 text-center text-xs text-[#5c626d]">{d.loading ? 'Loading…' : 'No candidates'}</li>}
                 {list.map((r) => (
                   <li key={r.id}>
-                    <button type="button" onClick={() => onOpenCandidate(r.id)} className="w-full cursor-pointer rounded-lg border border-[#e8e9ec] bg-white p-3 text-left hover:border-[#c9ccd2]">
+                    <button type="button" onClick={() => onOpenCandidate(r.id)} className="w-full cursor-pointer rounded-lg border border-slate-200 bg-white p-3 text-left shadow-sm hover:border-orange-300">
                       <div className="flex items-center gap-2.5">
                         <Avatar name={r.name || '?'} />
                         <div className="min-w-0"><div className="truncate text-[13px] font-semibold text-[#16181d]">{r.name}</div><div className="truncate text-xs text-[#5c626d]">{r.designation || '—'}</div></div>

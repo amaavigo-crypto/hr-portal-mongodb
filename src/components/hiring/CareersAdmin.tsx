@@ -88,8 +88,8 @@ export const CareersAdmin: React.FC = () => {
   const hide = (id: string, hidden: boolean) => save({ hiddenJobs: hidden ? [...new Set([...page.hiddenJobs, id])] : page.hiddenJobs.filter((x) => x !== id) });
 
   return (
-    <div className="w-full max-w-5xl space-y-6 p-4 sm:p-8">
-      <section className="flex flex-wrap items-center gap-4">
+    <div className="w-full max-w-[1600px] space-y-4 p-4 sm:p-6">
+      <section className="hx-panel flex flex-wrap items-center gap-4">
         <Switch on={page.published} disabled={busy} label="Publish careers page" onChange={(published) => { if (!published || window.confirm('Publish the careers page? Anyone with the link will be able to see your open jobs and apply.')) void save({ published }); }} />
         <div className="min-w-0 flex-1 basis-64"><h2 className="text-lg font-semibold text-[#16181d]">Careers page is {page.published ? 'published' : 'not published'}</h2><p className="text-[13px] text-[#5c626d]">{state.total} application{state.total === 1 ? '' : 's'} received through it.</p></div>
         {page.published && <a href={careersPath(page.slug)} target="_blank" rel="noreferrer" className={ghost}><ExternalLink className="h-3.5 w-3.5" />Open page</a>}
@@ -97,7 +97,7 @@ export const CareersAdmin: React.FC = () => {
       {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
       {note && <p role="status" className="text-sm text-emerald-700">{note}</p>}
 
-      <section>
+      <section className="hx-panel">
         <h3 className="text-base font-semibold">Open jobs</h3>
         {jobs.length === 0 ? <p className="py-4 text-sm text-[#5c626d]">No job is open. A job appears here once its requisition is open.</p> : (
           <ul className="mt-2 divide-y divide-[#eef0f2] border-y border-[#eef0f2]">
@@ -112,7 +112,7 @@ export const CareersAdmin: React.FC = () => {
         )}
       </section>
 
-      <section><h3 className="mb-2 text-base font-semibold">Page settings</h3><Settings key={`${page.slug}-${page.retentionMonths}`} state={state} busy={busy} save={save} /></section>
+      <div className="grid gap-4 xl:grid-cols-2"><section className="hx-panel"><h3 className="mb-3 text-base font-semibold">Page settings</h3><Settings key={`${page.slug}-${page.retentionMonths}`} state={state} busy={busy} save={save} /></section><section className="hx-panel"><h3 className="mb-3 text-base font-semibold">Careers page preview</h3><div className="overflow-hidden rounded-xl border border-slate-200"><div className="border-b border-slate-200 bg-white px-5 py-3 text-sm font-semibold">{state.companyName} <span className="float-right text-xs text-slate-500">Careers</span></div><div className="bg-slate-900 p-6 text-white"><p className="mb-2 text-xs font-semibold text-orange-300">Join our team</p><h4 className="text-2xl font-bold">{page.headline||'Work at '+state.companyName}</h4><p className="mt-3 whitespace-pre-wrap text-sm text-slate-200">{page.intro}</p>{page.published&&<a className="mt-5 inline-block rounded-lg bg-[#C64B08] px-4 py-2 text-sm font-semibold text-white" href={careersPath(page.slug)} target="_blank" rel="noreferrer">Open careers page</a>}</div><div className="p-4"><h4 className="mb-2 text-sm font-semibold">Open positions</h4>{jobs.filter(j=>!j.hidden).slice(0,4).map(j=><div key={j.id} className="border-t border-slate-100 py-2 text-sm">{j.title}<span className="block text-xs text-slate-500">{j.department}</span></div>)}</div></div><p className="mt-2 text-xs text-slate-500">Preview of saved settings, not the public page itself.</p></section></div>
 
       {state.pastRetention.length > 0 && (
         <section>

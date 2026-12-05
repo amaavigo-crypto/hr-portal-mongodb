@@ -1,32 +1,83 @@
-/*
- * The Hiring look, applied only inside .hx. Older hiring screens use violet / indigo accents and tinted cards;
- * here those are re-pointed to white, soft grey and one orange, without touching other modules.
- */
+/* Hiring-only theme: shared across every hiring route and nested view. */
 .hx {
-  --color-violet-50: #f7f7f8;  --color-violet-100: #f0f1f3; --color-violet-200: #e6e8eb; --color-violet-300: #d5d8dd;
-  --color-violet-500: #4C3EB0; --color-violet-600: #3d434d; --color-violet-700: #2f343c; --color-violet-800: #23272e; --color-violet-900: #16181d;
-  --color-indigo-50: #f7f7f8;  --color-indigo-100: #f0f1f3; --color-indigo-200: #e6e8eb; --color-indigo-300: #d5d8dd;
-  --color-indigo-500: #4C3EB0; --color-indigo-600: #3d434d; --color-indigo-700: #2f343c; --color-indigo-800: #23272e; --color-indigo-900: #16181d;
+  --hx-accent: #C64B08;
+  --hx-accent-dark: #A63C06;
+  --hx-accent-soft: #FFF3E8;
+  --color-violet-50: #fff8f1; --color-violet-100: #ffeddc; --color-violet-200: #fed7aa; --color-violet-300: #fdba74;
+  --color-violet-500: #c64b08; --color-violet-600: #b54708; --color-violet-700: #9a3412; --color-violet-800: #7c2d12; --color-violet-900: #431407;
+  --color-indigo-50: #fff8f1; --color-indigo-100: #ffeddc; --color-indigo-200: #fed7aa; --color-indigo-500: #c64b08; --color-indigo-600: #b54708; --color-indigo-700: #9a3412;
+  background: #f7f8fa;
 }
-
-/* One purple for main actions, current selections and links. */
-.hx [class~="bg-[#4f46e5]"], .hx [class~="bg-[#6d4cf0]"], .hx [class~="bg-[#6050D0]"], .hx [class~="bg-[#6050D0]"] { background-color: #4C3EB0; }
-.hx [class~="hover:bg-[#4338ca]"]:hover, .hx [class~="hover:bg-[#5b3ad6]"]:hover, .hx [class~="hover:bg-[#5243BE]"]:hover { background-color: #3F3393; }
-.hx [class~="text-[#4f46e5]"], .hx [class~="text-[#6d4cf0]"], .hx [class~="text-[#6050D0]"], .hx [class~="text-[#6050D0]"] { color: #3F3393; }
-.hx [class~="border-[#4f46e5]"], .hx [class~="border-[#6d4cf0]"], .hx [class~="border-[#6050D0]"], .hx [class~="border-[#6050D0]"] { border-color: #4C3EB0; }
-.hx [class~="focus:border-[#4f46e5]"]:focus, .hx [class~="focus:border-[#6050D0]"]:focus, .hx [class~="focus:border-[#6d4cf0]"]:focus { border-color: #4C3EB0; }
-
-/* White pages, no decorative washes, flat cards with thin borders. */
-.hx [class~="bg-[#F6F7F9]"], .hx [class~="bg-[#F7F8FA]"] { background-color: #fff; }
-.hx [class*="bg-gradient-to-br"] { background-image: none; background-color: #fff; border-color: #e8e9ec; }
-.hx section.shadow-sm, .hx div.shadow-sm.rounded-2xl { box-shadow: none; }
+.hx [class~="bg-[#4f46e5]"] { background-color: var(--hx-accent); }
+.hx [class~="text-[#4f46e5]"] { color: #B54708; }
+.hx [class~="border-[#4f46e5]"] { border-color: var(--hx-accent); }
+.hx [class~="hover:bg-[#4f46e5]"]:hover { background-color: var(--hx-accent-dark); }
+.hx [class~="hover:text-[#4f46e5]"]:hover { color: var(--hx-accent-dark); }
+.hx [class~="hover:border-[#4f46e5]"]:hover, .hx [class~="focus:border-[#4f46e5]"]:focus { border-color: var(--hx-accent); }
+.hx [class~="bg-[#6d4cf0]"] { background-color: var(--hx-accent); }
+.hx [class~="text-[#6d4cf0]"] { color: #B54708; }
+.hx [class~="border-[#6d4cf0]"] { border-color: var(--hx-accent); }
+.hx [class~="hover:bg-[#6d4cf0]"]:hover { background-color: var(--hx-accent-dark); }
+.hx [class~="hover:text-[#6d4cf0]"]:hover { color: var(--hx-accent-dark); }
+.hx [class~="hover:border-[#6d4cf0]"]:hover, .hx [class~="focus:border-[#6d4cf0]"]:focus { border-color: var(--hx-accent); }
+.hx [class~="bg-[#6050D0]"] { background-color: var(--hx-accent); }
+.hx [class~="text-[#6050D0]"] { color: #B54708; }
+.hx [class~="border-[#6050D0]"] { border-color: var(--hx-accent); }
+.hx [class~="hover:bg-[#6050D0]"]:hover { background-color: var(--hx-accent-dark); }
+.hx [class~="hover:text-[#6050D0]"]:hover { color: var(--hx-accent-dark); }
+.hx [class~="hover:border-[#6050D0]"]:hover, .hx [class~="focus:border-[#6050D0]"]:focus { border-color: var(--hx-accent); }
+.hx [class~="bg-[#4C3EB0]"] { background-color: var(--hx-accent); }
+.hx [class~="text-[#4C3EB0]"] { color: #B54708; }
+.hx [class~="border-[#4C3EB0]"] { border-color: var(--hx-accent); }
+.hx [class~="hover:bg-[#4C3EB0]"]:hover { background-color: var(--hx-accent-dark); }
+.hx [class~="hover:text-[#4C3EB0]"]:hover { color: var(--hx-accent-dark); }
+.hx [class~="hover:border-[#4C3EB0]"]:hover, .hx [class~="focus:border-[#4C3EB0]"]:focus { border-color: var(--hx-accent); }
+.hx [class~="bg-[#3F3393]"] { background-color: var(--hx-accent); }
+.hx [class~="text-[#3F3393]"] { color: #B54708; }
+.hx [class~="border-[#3F3393]"] { border-color: var(--hx-accent); }
+.hx [class~="hover:bg-[#3F3393]"]:hover { background-color: var(--hx-accent-dark); }
+.hx [class~="hover:text-[#3F3393]"]:hover { color: var(--hx-accent-dark); }
+.hx [class~="hover:border-[#3F3393]"]:hover, .hx [class~="focus:border-[#3F3393]"]:focus { border-color: var(--hx-accent); }
+.hx [class~="bg-[#5243BE]"] { background-color: var(--hx-accent); }
+.hx [class~="text-[#5243BE]"] { color: #B54708; }
+.hx [class~="border-[#5243BE]"] { border-color: var(--hx-accent); }
+.hx [class~="hover:bg-[#5243BE]"]:hover { background-color: var(--hx-accent-dark); }
+.hx [class~="hover:text-[#5243BE]"]:hover { color: var(--hx-accent-dark); }
+.hx [class~="hover:border-[#5243BE]"]:hover, .hx [class~="focus:border-[#5243BE]"]:focus { border-color: var(--hx-accent); }
+.hx [class~="bg-[#4338ca]"] { background-color: var(--hx-accent); }
+.hx [class~="text-[#4338ca]"] { color: #B54708; }
+.hx [class~="border-[#4338ca]"] { border-color: var(--hx-accent); }
+.hx [class~="hover:bg-[#4338ca]"]:hover { background-color: var(--hx-accent-dark); }
+.hx [class~="hover:text-[#4338ca]"]:hover { color: var(--hx-accent-dark); }
+.hx [class~="hover:border-[#4338ca]"]:hover, .hx [class~="focus:border-[#4338ca]"]:focus { border-color: var(--hx-accent); }
+.hx [class~="bg-[#5b3ad6]"] { background-color: var(--hx-accent); }
+.hx [class~="text-[#5b3ad6]"] { color: #B54708; }
+.hx [class~="border-[#5b3ad6]"] { border-color: var(--hx-accent); }
+.hx [class~="hover:bg-[#5b3ad6]"]:hover { background-color: var(--hx-accent-dark); }
+.hx [class~="hover:text-[#5b3ad6]"]:hover { color: var(--hx-accent-dark); }
+.hx [class~="hover:border-[#5b3ad6]"]:hover, .hx [class~="focus:border-[#5b3ad6]"]:focus { border-color: var(--hx-accent); }
+.hx [class~="bg-[#382F75]"] { background-color: var(--hx-accent); }
+.hx [class~="text-[#382F75]"] { color: #B54708; }
+.hx [class~="border-[#382F75]"] { border-color: var(--hx-accent); }
+.hx [class~="hover:bg-[#382F75]"]:hover { background-color: var(--hx-accent-dark); }
+.hx [class~="hover:text-[#382F75]"]:hover { color: var(--hx-accent-dark); }
+.hx [class~="hover:border-[#382F75]"]:hover, .hx [class~="focus:border-[#382F75]"]:focus { border-color: var(--hx-accent); }
+.hx [class~="bg-[#f4f3fb]"], .hx [class~="bg-[#F1EFFC]"] { background: var(--hx-accent-soft); }
+.hx [class~="bg-[#F6F7F9]"], .hx [class~="bg-[#F7F8FA]"] { background: #f7f8fa; }
+.hx [class*="bg-gradient-to-br"] { background-image: none; background-color: white; border-color: #e2e8f0; box-shadow: 0 1px 3px #0f172a0d; }
 .hx .rounded-2xl { border-radius: 12px; }
-.hx thead { background-color: transparent; }
-
-/* The shared header names the section, so each screen's own title is dropped. Its buttons stay. */
+.hx thead { background: #f1f5f9; }
 .hx .hx-title { display: none; }
 .hx .hx-bar { justify-content: flex-end; }
-
+.hx :is(button, a, input, select, textarea):focus-visible { outline: 2px solid #c64b08; outline-offset: 2px; }
+.hx .hx-panel { min-width: 0; background: white; border: 1px solid #e2e8f0; border-radius: 12px; padding: 16px; box-shadow: 0 1px 3px #0f172a0d; }
+.hx .hx-table { overflow-x: auto; border: 1px solid #e2e8f0; border-radius: 12px; background: white; box-shadow: 0 1px 3px #0f172a0d; }
+.hx .hx-board-column { border: 1px solid #e2e8f0; }
+.hx .hx-board-column:nth-child(1) { background: #f8f3ff; }
+.hx .hx-board-column:nth-child(2) { background: #eff6ff; }
+.hx .hx-board-column:nth-child(3) { background: #fff7ed; }
+.hx .hx-board-column:nth-child(4) { background: #f5f3ff; }
+.hx .hx-board-column:nth-child(5) { background: #ecfdf5; }
 @media (prefers-reduced-motion: no-preference) {
-  .hx button, .hx a { transition: background-color .15s ease, border-color .15s ease, color .15s ease; }
+  .hx button, .hx a { transition: background-color .15s ease, border-color .15s ease, color .15s ease, box-shadow .15s ease; }
 }

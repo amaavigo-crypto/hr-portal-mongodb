@@ -54,10 +54,11 @@ export const AutomationHome: React.FC<Props> = ({ onOpenFlow, onCreate, onShowSt
       )}
       {runs.error && <p className="text-sm text-rose-700" role="alert">Could not load applicant progress: {runs.error}</p>}
 
-      <section>
+      <div className="grid gap-3 sm:grid-cols-3">{[{label:'Live flows',value:families.filter(f=>!!f.active).length},{label:'Applicants in progress',value:families.reduce((n,f)=>n+f.inFlight,0)},{label:'Stuck applicants',value:runs.error||runs.loading?'—':stuck}].map(k=><section key={k.label} className="hx-panel"><p className="text-xs font-medium text-slate-600">{k.label}</p><p className="mt-2 text-2xl font-bold tabular-nums text-slate-950">{k.value}</p></section>)}</div>
+      <section className="hx-panel">
         {families.length > 5 && <div className="relative mb-3 max-w-xs"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search flows" aria-label="Search flows" className="h-9 w-full rounded-lg border border-[#dfe1e5] bg-white pl-9 pr-3 text-[13px] outline-none focus:border-[#4C3EB0]" /></div>}
         {rows.length === 0 ? <p className="py-8 text-center text-sm text-[#5c626d]">{families.length ? 'No flows match.' : 'No flow yet. Start one below.'}</p> : (
-          <div className="overflow-x-auto"><table className="w-full min-w-[720px] text-left text-sm">
+          <div className="hx-table"><table className="w-full min-w-[720px] text-left text-sm">
             <thead><tr className="border-b border-[#e8e9ec] text-xs text-[#5c626d]">{['Flow', 'Used for', 'Steps', 'In flow now', 'Status', 'Last activity', ''].map((h, i) => <th key={i} className="px-2 py-2.5 font-medium">{h}</th>)}</tr></thead>
             <tbody>
               {rows.map((f) => (
@@ -75,7 +76,7 @@ export const AutomationHome: React.FC<Props> = ({ onOpenFlow, onCreate, onShowSt
         )}
       </section>
 
-      <section>
+      <section className="hx-panel">
         <h2 className="text-base font-semibold text-[#16181d]">Start a new flow</h2>
         <p className="mt-0.5 text-[13px] text-[#5c626d]">For roles that are hired differently from everyone else.</p>
         <div className="mt-3 grid max-w-3xl gap-3 sm:grid-cols-2">

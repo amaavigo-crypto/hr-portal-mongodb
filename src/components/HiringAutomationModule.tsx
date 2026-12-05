@@ -34,7 +34,7 @@ export const HiringAutomationModule: React.FC<{ currentUser: User; users: User[]
 
   return (
     <ToastProvider>
-      <div className="min-w-0 flex-1 space-y-5 overflow-y-auto px-4 pb-10 pt-4 sm:px-8">
+      <div className="min-w-0 flex-1 space-y-4 overflow-y-auto px-4 pb-10 pt-4 sm:px-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Segmented<FlowSection> label="Automation views" value={view === 'flow' ? 'workflows' : view} onChange={(v) => flowNav.setSection(v)} options={[
             { value: 'workflows', label: 'Flows' }, { value: 'rules', label: 'Quick rules' }, { value: 'followups', label: 'Follow-ups' }, { value: 'slots', label: 'Interview slots' }, { value: 'runs', label: 'Applicant progress', badge: flow?.counts?.STUCK }, { value: 'activity', label: 'Activity' },

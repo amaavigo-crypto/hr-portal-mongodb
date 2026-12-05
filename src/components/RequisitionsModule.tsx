@@ -159,7 +159,7 @@ export const RequisitionsModule: React.FC<Props> = ({ currentUser, users, embedd
         ))}
       </section>}
 
-      <div className="space-y-4">
+      <div className="hx-panel space-y-4">
         <nav className="flex flex-wrap gap-x-6 gap-y-1 border-b border-slate-200" role="tablist" aria-label="Requisition groups">
           {tabs.map((t) => { const on = filter === t.key; return (
             <button key={t.key} type="button" role="tab" aria-selected={on} onClick={() => change(() => setFilter(t.key))} className={`-mb-px inline-flex cursor-pointer items-center gap-2 border-b-2 px-2 py-3 text-sm font-semibold ${on ? 'border-[#4f46e5] text-[#4f46e5]' : 'border-transparent text-slate-800 hover:text-slate-950'}`}>
@@ -168,7 +168,7 @@ export const RequisitionsModule: React.FC<Props> = ({ currentUser, users, embedd
         </nav>
 
         <div className="flex flex-wrap items-center gap-3">
-          <div className="relative min-w-[240px] flex-1 sm:max-w-md"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden />
+          <div className="relative min-w-[180px] flex-1 sm:max-w-md"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden />
             <input aria-label="Search requisitions" className="h-10 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-sm text-slate-800 outline-none placeholder:text-slate-400 focus:border-[#4f46e5]" placeholder="Search requisitions (title, ID, department)..." value={search} onChange={(e) => change(() => setSearch(e.target.value))} /></div>
           <select className={SELECT} aria-label="Department" value={dept} onChange={(e) => change(() => setDept(e.target.value))}><option value="">Department</option>{depts.map((x) => <option key={x}>{x}</option>)}</select>
           <select className={SELECT} aria-label="Location" value={loc} onChange={(e) => change(() => setLoc(e.target.value))}><option value="">Location</option>{locs.map((x) => <option key={x}>{x}</option>)}</select>
@@ -191,7 +191,7 @@ export const RequisitionsModule: React.FC<Props> = ({ currentUser, users, embedd
                 </tr></thead>
                 <tbody className="divide-y divide-slate-100">{shown.map((r) => (
                   <tr key={r.id} className="transition-colors hover:bg-violet-50/30">
-                    <td className="px-4 py-4"><button type="button" onClick={() => setOpenId(r.id)} className="cursor-pointer font-semibold text-[#4f46e5] underline-offset-2 hover:underline">{r.reqNo}</button></td>
+                    <td className="px-4 py-3"><button type="button" onClick={() => setOpenId(r.id)} className="cursor-pointer font-semibold text-[#4f46e5] underline-offset-2 hover:underline">{r.reqNo}</button></td>
                     <td className="px-4 py-4 font-semibold text-slate-900">{r.positionTitle}</td>
                     <td className="px-4 py-4 text-slate-700">{r.departmentName || '—'}</td>
                     <td className="px-4 py-4 text-slate-700">{r.location || '—'}</td>
