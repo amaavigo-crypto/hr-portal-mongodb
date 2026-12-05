@@ -484,6 +484,8 @@ service cloud.firestore {
     match /pmReviews/{id} { allow read, write: if false; }
     match /pmDevPlans/{id} { allow read, write: if false; }
     match /pmLog/{id} { allow read, write: if false; }
+    match /pmProbation/{id} { allow read, write: if false; }
+    match /pmAnnual/{id} { allow read, write: if false; }
     // Task Management (boards, tasks, comments and activity): server only (api/_lib/taskApi.ts)
     match /taskProjects/{id} { allow read, write: if false; }
     match /taskItems/{id} { allow read, write: if false; }

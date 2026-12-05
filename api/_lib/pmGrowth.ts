@@ -4,15 +4,22 @@
  * AI only drafts text from documented work. It never rates, never decides, and anything about personality, motive or health is thrown away.
  */
 import { aiEnabled, aiJson } from './openaiHelper.js';
-import { GROWTH_WORDS, addDays, daysBetween, growthFor, inconsistentRaters, isDate, sopItems, unsupportedInference, type GrowthType } from '../../shared/pmEngine.js';
+import { GROWTH_WORDS, addDays, daysBetween, growthFor, inconsistentRaters, isDate, bandOf, DEFAULT_SCALE, sopItems, unsupportedInference, type GrowthType } from '../../shared/pmEngine.js';
 import {
-  EXCEPTIONS, active, approverUids, audit, bad, canSee, clear, db, denied, get, hrUids, isManagerOf, list, lc, newId, notFound, nowIso, ok, put, raise,
+  EXCEPTIONS, active, approverUids, audit, bad, canSee, clear, db, denied, frameworkOf, get, hrUids, isManagerOf, list, lc, newId, notFound, nowIso, ok, put, raise,
   remindNow, settingsOf, str, tell, today,
-  type C, type Doc, type Result, type Route,
+  type C, type Doc, type Result, type Route, type Settings,
 } from './pmCore.js';
 
 const lines = (t: string) => (t || '').split(/\r?\n|;|•/).map((x) => str(x, 200)).filter((x) => x.length > 2).slice(0, 8);
 const SHARED = ['PUBLISHED', 'ACKNOWLEDGED', 'DISPUTED', 'RESOLVED'];
+
+/** Items from the approved learning list whose topics appear in what this plan says needs work. */
+export function withLearning(s: Settings, g: Doc): Doc {
+  if (g.type === 'RECOGNITION') return { ...g, resources: [] };
+  const text = [g.objective, g.gap, g.expected, g.evidenceNote, ...(g.actions || []).map((a: any) => a.text)].join(' ').toLowerCase();
+  return { ...g, resources: (s.learning || []).filter((x) => x.topics.some((t) => t.trim().length > 2 && text.includes(t.trim().toLowerCase()))).slice(0, 5).map((x) => ({ title: x.title, url: x.url })) };
+}
 
 /** The SOP lines a review recorded as not followed, with the fix asked for. */
 function sopProblems(rv: Doc): { title: string; text: string; severity: string; action: string }[] {
@@ -151,14 +158,14 @@ async function aiDraft(c: C, b: any): Promise<Result> {
   const withWork = perKpi.filter((k: any) => k.work.length); const without = perKpi.filter((k: any) => !k.work.length);
   const plain = {
     strengths: withWork.length ? withWork.map((k: any) => `${k.kpi}: ${k.work.length} verified item(s), e.g. ${k.work.slice(0, 2).join(', ')}.`).join('\n') : '',
-    improve: [without.length ? `No verified work recorded this quarter for: ${without.map((k: any) => k.kpi).join('; ')}. Discuss whether this reflects the work or missing records.` : '', ...problems.map((p) => `${p.sop}: "${p.step}" was not followed.${p.fix ? ` Fix: ${p.fix}` : ''}`)].filter(Boolean).join('\n'),
+    improve: [without.length ? `No verified work recorded in this period for: ${without.map((k: any) => k.kpi).join('; ')}. Discuss whether this reflects the work or missing records.` : '', ...problems.map((p) => `${p.sop}: "${p.step}" was not followed.${p.fix ? ` Fix: ${p.fix}` : ''}`)].filter(Boolean).join('\n'),
     training: '',
   };
   const s = await settingsOf(c.cid);
   if (!aiEnabled() || !s.aiOn) return ok({ draft: plain, ai: false, note: 'AI is off, so this draft is built from the recorded work only.' });
   const r = await aiJson({
     cid: c.cid, feature: 'pm_review_draft', maxTokens: 900, cacheKey: JSON.stringify({ perKpi, problems, n: checkins.length }),
-    system: 'You help a manager draft a factual quarterly performance review. Use ONLY the facts given (KPIs, targets, verified work, check-in notes). Do not rate, do not give a score, do not mention personality, motivation, attitude, loyalty, health, family or any personal trait. Refer to the person as "the employee". Reply as JSON {"strengths":"...","improve":"...","training":"..."}; each a few short lines.',
+    system: 'You help a manager draft a factual performance review. Use ONLY the facts given (KPIs, targets, verified work, check-in notes). Do not rate, do not give a score, do not mention personality, motivation, attitude, loyalty, health, family or any personal trait. Refer to the person as "the employee". Reply as JSON {"strengths":"...","improve":"...","training":"..."}; each a few short lines.',
     user: JSON.stringify({ kpis: perKpi, sopProblems: problems, checkins: checkins.map((x) => ({ month: x.month, wentWell: x.wentWell, blockers: x.blockers, managerComment: x.managerComment })) }),
   });
   if (!r.data) return ok({ draft: plain, ai: false, note: r.error ? `AI could not answer (${r.error}). Draft built from the recorded work instead.` : 'Draft built from the recorded work.' });
@@ -169,6 +176,42 @@ async function aiDraft(c: C, b: any): Promise<Result> {
     return ok({ draft: plain, ai: false, note: 'The AI draft went beyond the facts, so it was thrown away. This draft is built from the recorded work.' });
   }
   return ok({ draft, ai: true, note: 'AI draft from the recorded work. Check every line and change anything that is not right before using it.' });
+}
+
+// ------------------------------------------------------------------ AI behaviour evidence summary (manager only)
+
+/** Puts what was actually written down under each behaviour, so the manager can check it before rating. No ratings. */
+async function aiBehaviour(c: C, b: any): Promise<Result> {
+  const rv = await get(c.cid, 'reviews', str(b.id, 200));
+  if (!rv || rv.uid === c.ctx.uid || !isManagerOf(c, rv.uid) || rv.status !== 'MANAGER') return denied('Only the manager can do this.');
+  const ev = (await list(c.cid, 'evidence', { uid: rv.uid })).filter((e) => e.status === 'VERIFIED' && e.date >= rv.from && e.date <= rv.to);
+  const checkins = (await list(c.cid, 'checkins', { uid: rv.uid })).filter((x) => x.status === 'DONE' && x.month >= rv.from.slice(0, 7) && x.month <= rv.to.slice(0, 7));
+  const plain = rv.snap.comps.map((x: any) => ({
+    id: x.id, name: x.name,
+    summary: [rv.self?.compNotes?.[x.id] ? `Employee's example: ${rv.self.compNotes[x.id]}` : '', rv.manager?.compNotes?.[x.id] ? `Your note: ${rv.manager.compNotes[x.id]}` : ''].filter(Boolean).join(' '),
+  }));
+  const s = await settingsOf(c.cid);
+  if (!aiEnabled() || !s.aiOn) return ok({ items: plain, ai: false, note: 'AI is off, so only the written examples are listed.' });
+  const names = String(rv.name || '').split(/\s+/).filter((x) => x.length > 2);
+  const anon = (t: string) => names.reduce((out, n) => out.split(n).join('the employee'), String(t || ''));
+  const facts = {
+    behaviours: rv.snap.comps.map((x: any, i: number) => ({ id: x.id, name: x.name, standard: x.standard, written: anon(plain[i].summary) })),
+    work: ev.slice(0, 40).map((e) => anon(e.title)),
+    checkins: checkins.map((x) => ({ month: x.month, wentWell: anon(x.wentWell), blockers: anon(x.blockers), managerComment: anon(x.managerComment) })),
+  };
+  const r = await aiJson({
+    cid: c.cid, feature: 'pm_behaviour_summary', maxTokens: 1200, cacheKey: JSON.stringify(facts),
+    system: 'You organise written workplace observations under behaviour headings. Use ONLY the facts given and quote nothing that is not there. Never rate or score. Never mention personality, motivation, attitude, loyalty, health, family or any personal trait. If nothing given relates to a behaviour, use an empty string. Reply as JSON {"items":[{"id":"...","summary":"one or two short sentences"}]}.',
+    user: JSON.stringify(facts),
+  });
+  const got = new Map<string, string>((Array.isArray(r.data?.items) ? r.data.items : []).map((x: any) => [str(x?.id, 40), str(x?.summary, 500)]));
+  if (!got.size) return ok({ items: plain, ai: false, note: 'AI could not answer, so only the written examples are listed.' });
+  const badWord = unsupportedInference([...got.values()].join(' '));
+  if (badWord) {
+    await raise(c, 'AI_DISCARDED', `${rv.id}_${Date.now().toString(36)}`, { subjectUid: rv.uid, text: `An AI behaviour summary was discarded because it went beyond the documented work ("${badWord}").` });
+    return ok({ items: plain, ai: false, note: 'The AI answer went beyond the facts, so it was thrown away.' });
+  }
+  return ok({ items: plain.map((x: any) => ({ ...x, summary: got.get(x.id) || x.summary })), ai: true, note: 'AI summary of what was written down. Check it against the record before using it.' });
 }
 
 // ------------------------------------------------------------------ exceptions and reports
@@ -205,13 +248,15 @@ async function report(c: C, _b: any, q: Record<string, any>): Promise<Result> {
     checkins = checkins.filter((x) => ids.has(x.uid));
     growth = growth.filter((g) => ids.has(g.uid));
   }
-  const cycles = Array.from(new Set(reviews.map((r) => r.cycleKey))).sort().reverse();
+  const started = new Map<string, string>(reviews.map((r) => [r.cycleKey, String(r.from || '')]));
+  const cycles = [...started.keys()].sort((a, b) => started.get(b)!.localeCompare(started.get(a)!) || b.localeCompare(a));
   const cycle = str(q.cycle, 10) || cycles[0] || '';
   const rs = reviews.filter((r) => r.cycleKey === cycle);
   const done = rs.filter((r) => ['PUBLISHED', 'ACKNOWLEDGED', 'DISPUTED', 'RESOLVED'].includes(r.status));
   const scoredRows = done.filter((r) => typeof r.score?.overall === 'number');
-  const dist: Record<string, number> = { 'Below Standard': 0, Developing: 0, 'Meets Standard': 0, 'Exceeds Standard': 0, Exemplary: 0 };
-  for (const r of scoredRows) dist[r.score.band] = (dist[r.score.band] || 0) + 1;
+  const words = (frameworkOf(await settingsOf(c.cid)).scale || DEFAULT_SCALE).words;
+  const dist: Record<string, number> = Object.fromEntries(words.map((w) => [w, 0]));
+  for (const r of scoredRows) dist[bandOf(r.score.overall, words)]++;
   const byDept = new Map<string, number[]>();
   for (const r of scoredRows) { const d = r.snap?.department || 'No department'; byDept.set(d, [...(byDept.get(d) || []), r.score.overall]); }
   const status: Record<string, number> = {};
@@ -226,6 +271,16 @@ async function report(c: C, _b: any, q: Record<string, any>): Promise<Result> {
   const trend = cycles.slice(0, 6).reverse().map((key) => {
     const l = reviews.filter((r) => r.cycleKey === key && SHARED.includes(r.status) && typeof r.score?.overall === 'number').map((r) => r.score.overall);
     return { key, reviewed: l.length, average: l.length >= 3 ? mean(l) : null };
+  });
+  // Rework and lateness per period, from finished tasks of the people in view. Process quality, never a score.
+  const tasks = (await db().collection('taskItems').where('companyId', '==', c.cid).get()).docs.map((d: any) => d.data() as any);
+  const quality = cycles.slice(0, 6).reverse().map((key) => {
+    const inCycle = reviews.filter((r) => r.cycleKey === key);
+    const ids = new Set(inCycle.map((r) => r.uid)); const from = inCycle[0]?.from || ''; const to = inCycle[0]?.to || '';
+    const done = tasks.filter((t: any) => t.status === 'DONE' && ids.has(t.assigneeUid) && String(t.completedAt || '').slice(0, 10) >= from && String(t.completedAt || '').slice(0, 10) <= to);
+    const show = done.length > 0 && (c.isHr || c.isApprover || new Set(done.map((t: any) => t.assigneeUid)).size >= 3);
+    const pct = (n: number) => Math.round((n / done.length) * 100);
+    return { key, done: show ? done.length : 0, reworked: show ? pct(done.filter((t: any) => (t.reworkCount || 0) > 0).length) : null, late: show ? pct(done.filter((t: any) => t.dueDate && String(t.completedAt || '').slice(0, 10) > t.dueDate).length) : null };
   });
   const sopMap = new Map<string, { title: string; problems: number; high: number }>();
   const behaviour = new Map<string, { name: string; designation: string; ratings: number[]; expected: number[] }>();
@@ -251,7 +306,7 @@ async function report(c: C, _b: any, q: Record<string, any>): Promise<Result> {
     raters: inconsistentRaters(rs.filter((r) => ['HR', 'APPROVED', ...SHARED].includes(r.status) && typeof r.score?.overall === 'number' && r.uid !== c.ctx.uid).map((r) => ({ managerUid: r.managerByUid || r.managerUid, managerName: r.managerName, overall: r.score.overall }))),
   } : null;
   return ok({
-    trend, sopGaps: [...sopMap.values()].sort((a, b) => b.high - a.high || b.problems - a.problems).slice(0, 10), gaps: hideSmall ? [] : gaps, fairness,
+    quality, trend, sopGaps: [...sopMap.values()].sort((a, b) => b.high - a.high || b.problems - a.problems).slice(0, 10), gaps: hideSmall ? [] : gaps, fairness,
     scope: only ? only.join(', ') : 'Whole company', departmentNames,
     cycle, cycles, total: rs.length, status, done: done.length, disputed: rs.filter((r) => r.status === 'DISPUTED').length,
     distribution: hideSmall ? Object.fromEntries(Object.keys(dist).map((k) => [k, 0])) : dist, departments: Array.from(byDept.entries()).map(([d, l]) => ({ department: d, people: l.length, average: l.length >= 3 ? Math.round((l.reduce((a, x) => a + x, 0) / l.length) * 100) / 100 : null })).sort((a, b) => a.department.localeCompare(b.department)),
@@ -337,6 +392,7 @@ export const GROWTH_ROUTES: Record<string, Route> = {
   'conduct-list': { method: 'GET', who: 'approver', run: (c) => conductList(c) },
   'conduct-close': { method: 'POST', who: 'approver', run: (c, b) => conductClose(c, b) },
   'growth-close': { method: 'POST', who: 'any', run: (c, b) => growthClose(c, b) },
+  'ai-behaviour': { method: 'POST', who: 'any', run: (c, b) => aiBehaviour(c, b) },
   'ai-draft': { method: 'POST', who: 'any', run: (c, b) => aiDraft(c, b) },
   exceptions: { method: 'GET', who: 'hr', run: (c, b, q) => exceptionList(c, b, q) },
   'exception-resolve': { method: 'POST', who: 'hr', run: (c, b) => exceptionResolve(c, b) },

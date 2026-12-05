@@ -5,13 +5,14 @@
  */
 import { authErrorResponse, requireActiveTenant, featureGate } from './authContext.js';
 import { adminDb } from './firebaseAdmin.js';
-import { REVIEW_WORDS, addDays, istToday, previousQuarter } from '../../shared/pmEngine.js';
+import { REVIEW_WORDS, addDays, istToday, periodOf, previousPeriod } from '../../shared/pmEngine.js';
 import { hasFeature } from './access.js';
 import { SETUP_ROUTES, draftChanged, releaseScheduled } from './pmSetup.js';
 import { OPEN_PLAN, PLAN_ROUTES, openPlanOf, planReminders, planView, syncPlans } from './pmPlans.js';
 import { WORK_ROUTES, checkinReminders, generateCheckins, runFeed } from './pmWork.js';
 import { REVIEW_ROUTES, autoOpen, releaseHeld, reviewDaily, sopChecksFor, visible } from './pmReviews.js';
-import { GROWTH_ROUTES, growthReminders } from './pmGrowth.js';
+import { GROWTH_ROUTES, growthReminders, withLearning } from './pmGrowth.js';
+import { EXTRA_PM_ROUTES, autoAnnual, probationGenerate } from './pmExtra.js';
 import {
   active, fail, frameworkOf, get, hasReports, list, load, loadSystem, managerOf, ok, reportsOf, settingsOf,
   type C, type Result, type Route,
@@ -22,8 +23,12 @@ export interface PmRequest { method: string; action: string; query: Record<strin
 type Todo = { text: string; go: string; id?: string; who: 'me' | 'team' | 'hr' };
 
 /** Probation reviews (kept by HR Business Partner) that this manager has to write, shown here so nothing is missed. */
-async function probationDue(c: C): Promise<{ id: string; name: string; key: string; label: string; dueOn: string; final: boolean }[]> {
-  if (!(await hasFeature(c.cid, 'hrbp'))) return [];
+async function probationDue(c: C): Promise<{ id: string; name: string; key: string; label: string; dueOn: string; final: boolean; own?: boolean }[]> {
+  if (!(await hasFeature(c.cid, 'hrbp'))) {
+    const soon = addDays(istToday(), 7);
+    return (await list(c.cid, 'probation', { status: 'DUE' })).filter((p) => p.uid !== c.ctx.uid && (managerOf(c, p.uid) || p.managerUid) === c.ctx.uid && p.dueOn <= soon)
+      .map((p) => ({ id: p.id, name: p.name, key: String(p.days), label: p.label, dueOn: p.dueOn, final: !!p.final, own: true }));
+  }
   const snap = await adminDb().collection('hrbpItems').where('companyId', '==', c.cid).where('kind', '==', 'prob').get();
   const soon = addDays(istToday(), 7);
   return snap.docs.map((d: any) => d.data() as any)
@@ -36,7 +41,7 @@ async function probationDue(c: C): Promise<{ id: string; name: string; key: stri
 async function home(c: C): Promise<Result> {
   const uid = c.ctx.uid; const t = istToday();
   const [s, plans, reviews, evidence, checkins, growth, logs] = await Promise.all([
-    settingsOf(c.cid), list(c.cid, 'plans'), list(c.cid, 'reviews'), list(c.cid, 'evidence', { status: 'PENDING' }), list(c.cid, 'checkins', { status: 'DUE' }), list(c.cid, 'growth'),
+    settingsOf(c.cid), list(c.cid, 'plans'), list(c.cid, 'reviews'), list(c.cid, 'evidence'), list(c.cid, 'checkins', { status: 'DUE' }), list(c.cid, 'growth'),
     c.isHr ? list(c.cid, 'log', { status: 'OPEN' }) : Promise.resolve([]),
   ]);
   const todo: Todo[] = [];
@@ -61,7 +66,7 @@ async function home(c: C): Promise<Result> {
     if (r.status === 'MANAGER') todo.push({ who: 'team', go: 'review', id: r.id, text: `Review ${r.name} for ${r.cycleName} (due ${r.managerDue})${r.hrReturnNote ? ' (HR asked for a change)' : ''}` });
     if (r.status === 'SELF' && t > r.selfDue) todo.push({ who: 'team', go: 'review', id: r.id, text: `${r.name}'s self-review is overdue: you can continue without it` });
   }
-  const pend = evidence.filter((e) => team.has(e.uid));
+  const pend = evidence.filter((e) => team.has(e.uid) && (e.status === 'PENDING' || e.status === 'DISPUTED'));
   if (pend.length) todo.push({ who: 'team', go: 'team', text: `Verify ${pend.length} work item${pend.length > 1 ? 's' : ''} from your team` });
   for (const ci of checkins.filter((x) => team.has(x.uid))) todo.push({ who: 'team', go: 'team', text: `Monthly check-in with ${ci.name} (${ci.month})` });
   for (const g of growth.filter((x) => team.has(x.uid))) {
@@ -82,7 +87,7 @@ async function home(c: C): Promise<Result> {
     if (hrCheck.length) todo.push({ who: 'hr', go: 'plans', text: `Approve targets for ${hrCheck.length} ${hrCheck.length > 1 ? 'people' : 'person'}` });
     const held = plans.filter((p) => p.status === 'ON_HOLD');
     if (s.setupDone && held.length) todo.push({ who: 'hr', go: 'plans', text: `${held.length} plan${held.length > 1 ? 's are' : ' is'} on hold: something is missing (see why)` });
-    const prev = previousQuarter(t);
+    const prev = previousPeriod(t, s.reviewEvery);
     if (s.setupDone && s.setupDoneAt.slice(0, 10) <= prev.to && !(await get(c.cid, 'cycles', `${c.cid}_${prev.key}`))) { canOpen = prev.key; todo.push({ who: 'hr', go: 'reviews', text: `Open the ${prev.name} reviews` }); }
   }
   if (c.isApprover) {
@@ -103,13 +108,13 @@ async function home(c: C): Promise<Result> {
   const open = reviews.some((r) => r.uid === uid && ['SELF', 'MANAGER', 'HR', 'APPROVED', 'PUBLISHED', 'DISPUTED'].includes(r.status));
   const growing = growth.some((g) => g.uid === uid && g.status === 'ACTIVE');
   const step = mine?.status !== 'ACTIVE' ? 1 : open ? 3 : growing ? 4 : 2;
-  return ok({ todo, step, isHr: c.isHr, isApprover: c.isApprover, isManager, canReports: c.canReports, setupDone: s.setupDone, canOpen, openExceptions: logs.filter((x) => x.kind === 'EXCEPTION').length, name: c.me?.name || '' });
+  return ok({ todo, step, isHr: c.isHr, isApprover: c.isApprover, isManager, canReports: c.canReports, setupDone: s.setupDone, canOpen, openExceptions: logs.filter((x) => x.kind === 'EXCEPTION').length, name: c.me?.name || '', periodName: periodOf(t, s.reviewEvery).name });
 }
 
 /** Everything about me on one screen. */
 async function my(c: C): Promise<Result> {
   const uid = c.ctx.uid;
-  const [s, plans, evidence, checkins, reviews, growth] = await Promise.all([settingsOf(c.cid), list(c.cid, 'plans', { uid }), list(c.cid, 'evidence', { uid }), list(c.cid, 'checkins', { uid }), list(c.cid, 'reviews', { uid }), list(c.cid, 'growth', { uid })]);
+  const [s, plans, evidence, checkins, reviews, growth, years, probation] = await Promise.all([settingsOf(c.cid), list(c.cid, 'plans', { uid }), list(c.cid, 'evidence', { uid }), list(c.cid, 'checkins', { uid }), list(c.cid, 'reviews', { uid }), list(c.cid, 'growth', { uid }), list(c.cid, 'annual', { uid }), list(c.cid, 'probation', { uid })]);
   const plan = openPlanOf(plans, uid);
   return ok({
     weights: plan?.weights || frameworkOf(s).weights,
@@ -117,9 +122,14 @@ async function my(c: C): Promise<Result> {
     pastPlans: plans.filter((p) => p.status === 'CLOSED').map((p) => ({ id: p.id, designation: p.designation, department: p.department, effectiveFrom: p.effectiveFrom, effectiveTo: p.effectiveTo })),
     evidence: evidence.filter((e) => !plan || e.planId === plan.id).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 100),
     checkins: checkins.sort((a, b) => b.month.localeCompare(a.month)).slice(0, 6),
-    reviews: reviews.sort((a, b) => b.cycleKey.localeCompare(a.cycleKey)).map((r) => ({ ...visible(c, r), statusText: REVIEW_WORDS[r.status] || r.status })),
+    reviews: reviews.sort((a, b) => String(b.from).localeCompare(String(a.from))).map((r) => ({ ...visible(c, r), statusText: REVIEW_WORDS[r.status] || r.status })),
     myName: c.me?.name || '',
-    growth: growth.filter((g) => g.status !== 'PROPOSED').sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))),
+    growth: growth.filter((g) => g.status !== 'PROPOSED').sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))).map((g) => withLearning(s, g)),
+    years: years.sort((a, b) => String(b.year).localeCompare(String(a.year))),
+    probation: probation.filter((p) => p.status === 'DONE').sort((a, b) => a.days - b.days),
+    learning: s.learning,
+    scale: frameworkOf(s).scale || null,
+    periodName: periodOf(istToday(), s.reviewEvery).name,
   });
 }
 
@@ -130,10 +140,11 @@ async function team(c: C): Promise<Result> {
   const ids = new Set(people.map((p) => p.uid));
   const probation = await probationDue(c);
   if (!ids.size && !c.isHr) return ok({ people: [], evidence: [], checkins: [], growth: [], probation });
-  const [plans, evidence, checkins, reviews, growth] = await Promise.all([list(c.cid, 'plans'), list(c.cid, 'evidence', { status: 'PENDING' }), list(c.cid, 'checkins', { status: 'DUE' }), list(c.cid, 'reviews'), list(c.cid, 'growth')]);
+  const [plans, evidence, checkins, reviews, growth] = await Promise.all([list(c.cid, 'plans'), list(c.cid, 'evidence').then((l) => l.filter((e) => e.status === 'PENDING' || e.status === 'DISPUTED')), list(c.cid, 'checkins', { status: 'DUE' }), list(c.cid, 'reviews'), list(c.cid, 'growth')]);
+  const s = await settingsOf(c.cid);
   const rows = people.map((p) => {
     const plan = openPlanOf(plans, p.uid);
-    const rv = reviews.filter((r) => r.uid === p.uid).sort((a, b) => b.cycleKey.localeCompare(a.cycleKey))[0];
+    const rv = reviews.filter((r) => r.uid === p.uid).sort((a, b) => String(b.from).localeCompare(String(a.from)))[0];
     return {
       uid: p.uid, name: p.name, designation: p.title, department: p.department,
       plan: plan ? { id: plan.id, status: plan.status, holds: plan.holds || [], hrNote: plan.hrNote || '', ackAt: plan.ackAt, kpis: plan.kpis.map((k: any) => ({ id: k.id, kpi: k.kpi })) } : null,
@@ -146,7 +157,7 @@ async function team(c: C): Promise<Result> {
     people: rows,
     evidence: evidence.filter((e) => ids.has(e.uid)).sort((a, b) => a.date.localeCompare(b.date)),
     checkins: checkins.filter((x) => ids.has(x.uid)).sort((a, b) => a.month.localeCompare(b.month)),
-    growth: growth.filter((g) => ids.has(g.uid) && ['PROPOSED', 'ACTIVE'].includes(g.status)),
+    growth: growth.filter((g) => ids.has(g.uid) && ['PROPOSED', 'ACTIVE'].includes(g.status)).map((g) => withLearning(s, g)),
   });
 }
 
@@ -165,6 +176,8 @@ export async function runDaily(cid: string, c0?: C): Promise<Record<string, any>
     ['releaseHeld', () => releaseHeld(c)],
     ['reviews', () => reviewDaily(c)],
     ['growth', () => growthReminders(c)],
+    ['probation', () => probationGenerate(c)],
+    ['annual', () => autoAnnual(c)],
   ];
   for (const [name, fn] of steps) { try { out[name] = await fn(); } catch (e: any) { out[name] = { error: e?.message || 'failed' }; } }
   return out;
@@ -181,7 +194,7 @@ export const ROUTES: Record<string, Route> = {
   my: { method: 'GET', who: 'any', run: (c) => my(c) },
   team: { method: 'GET', who: 'any', run: (c) => team(c) },
   'run-daily': { method: 'POST', who: 'hr', run: (c) => runNow(c) },
-  ...SETUP_ROUTES, ...PLAN_ROUTES, ...WORK_ROUTES, ...REVIEW_ROUTES, ...GROWTH_ROUTES,
+  ...SETUP_ROUTES, ...PLAN_ROUTES, ...WORK_ROUTES, ...REVIEW_ROUTES, ...GROWTH_ROUTES, ...EXTRA_PM_ROUTES,
 };
 
 export async function routePm(r: PmRequest): Promise<Result> {

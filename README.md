@@ -199,9 +199,9 @@ Built from the "HR Performance Management Automation" specification, simplified 
 
 **Automation:** event hooks run straight away (setup changes, template saved, targets approved, review approved/shared). The daily job (`/api/pm/daily`, cron with `CRON_SECRET`; HR can also press "Run the daily checks now" in Reports) syncs plans with People (joiners, leavers, role/department/manager changes, new SOP versions), reads the evidence feed, creates check-ins, opens the quarter, starts held reviews, closes late self-reviews, sends reminders and escalations, and shares approved reviews.
 
-**Data:** nine server-only collections, each record carrying `companyId`: `pmSettings`, `pmTemplates`, `pmPlans`, `pmEvidence`, `pmCheckins`, `pmCycles`, `pmReviews` (with a frozen copy of the plan, weights and SOP versions), `pmDevPlans`, `pmLog` (audit trail + exceptions). Records from the earlier module (`pmItems`) are left untouched.
+**Data:** eleven server-only collections, each record carrying `companyId`: `pmSettings`, `pmTemplates`, `pmPlans`, `pmEvidence`, `pmCheckins`, `pmCycles`, `pmReviews` (with a frozen copy of the plan, weights and SOP versions), `pmDevPlans`, `pmLog` (audit trail + exceptions), `pmProbation` (only without HR Business Partner), `pmAnnual` (saved year records). Records from the earlier module (`pmItems`) are left untouched.
 
-**Defaults used for open decisions:** HR approval is final (pm.manage or pm.approve, never the review's subject or manager); cycles are calendar quarters; after a mid-quarter role change the review scores the new plan only (the old plan and its evidence are kept).
+**Defaults used for open decisions:** HR approval is final (pm.manage or pm.approve, never the review's subject or manager); reviews follow calendar quarters unless HR picks half-yearly or yearly; after a mid-quarter role change the review scores the new plan only (the old plan and its evidence are kept).
 
 Tests: `npx tsx tests/pm.test.ts` walks a whole year and checks all 12 acceptance tests from section 14 of the spec.
 

@@ -19,7 +19,8 @@ export const Team: React.FC<{ go: Go }> = ({ go }) => {
     <div className="space-y-4">
       <Intro title="Team" what="Targets, work to verify, check-ins, reviews and growth plans." />
       <PersonDrawer person={person} close={() => setPerson(null)} />
-      {data.probation?.length > 0 && <ProbationBox items={data.probation} reload={reload} />}
+      {data.probation?.some((p: any) => !p.own) && <ProbationBox items={data.probation.filter((p: any) => !p.own)} reload={reload} />}
+      {data.probation?.some((p: any) => p.own) && <OwnProbationBox items={data.probation.filter((p: any) => p.own)} reload={reload} />}
       {data.sopChecks.some((x: any) => x.pending) && (
         <Card title="SOP checks" subtitle="You own these processes. Answer only your SOP lines.">
           {data.sopChecks.filter((x: any) => x.pending).map((x: any) => (
@@ -112,6 +113,40 @@ const ProbationBox: React.FC<{ items: any[]; reload: () => void }> = ({ items, r
   );
 };
 
+/** For companies without HR Business Partner: role fit, learning and performance at each milestone. */
+const OwnProbationBox: React.FC<{ items: any[]; reload: () => void }> = ({ items, reload }) => {
+  const blank = { roleFit: '', learning: '', performance: '', outcome: '' };
+  const [open, setOpen] = useState('');
+  const [f, setF] = useState(blank);
+  const { busy, note, run } = useRunner();
+  const missing = [f.roleFit.trim().length < 5 && 'role fit', f.learning.trim().length < 5 && 'learning', f.performance.trim().length < 5 && 'performance', !f.outcome && 'an outcome'].filter(Boolean) as string[];
+  return (
+    <Card title="Probation reviews">
+      <ResultNote note={note} />
+      {items.map((p) => (
+        <div key={p.id} className="border-t border-slate-100 first:border-t-0 py-2">
+          <div className="flex items-center justify-between gap-2 text-sm">
+            <span><b>{p.name}</b> · {p.label}{p.final ? ' (final)' : ''} · due {p.dueOn}</span>
+            {open !== p.id && <button className={btnPrimary} onClick={() => { setOpen(p.id); setF(blank); }}>Write review</button>}
+          </div>
+          {open === p.id && (
+            <div className="mt-2 space-y-2">
+              <Note label="Role fit" rows={2} value={f.roleFit} onChange={(v) => setF({ ...f, roleFit: v })} />
+              <Note label="Learning" rows={2} value={f.learning} onChange={(v) => setF({ ...f, learning: v })} />
+              <Note label="Performance" rows={2} value={f.performance} onChange={(v) => setF({ ...f, performance: v })} />
+              <Field label="Outcome"><select className={`${input} max-w-xs`} value={f.outcome} onChange={(e) => setF({ ...f, outcome: e.target.value })}><option value="">Pick…</option><option value="ON_TRACK">On track</option><option value="CONFIRM">Confirm in the role</option><option value="EXTEND">Extend probation</option><option value="CONCERN">Serious concern, HR to discuss</option></select></Field>
+              <div className="flex gap-2 items-start">
+                <GuardedButton busy={busy} missing={missing} onClick={() => run(async () => { await pmService.post('probation-save', { id: p.id, ...f }); setOpen(''); await reload(); }, 'Probation review saved.')}>Submit</GuardedButton>
+                <button className={btnGhost} onClick={() => setOpen('')}>Cancel</button>
+              </div>
+            </div>
+          )}
+        </div>
+      ))}
+    </Card>
+  );
+};
+
 const VerifyBox: React.FC<{ items: any[]; reload: () => void }> = ({ items, reload }) => {
   const { busy, note, run } = useRunner();
   const [why, setWhy] = useState<Record<string, string>>({});
@@ -121,7 +156,7 @@ const VerifyBox: React.FC<{ items: any[]; reload: () => void }> = ({ items, relo
       <ResultNote note={note} />
       {items.length === 0 ? <Empty text="Nothing to verify." /> : items.map((e) => (
         <div key={e.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 py-2 text-sm">
-          <span><b>{e.name}</b> · {e.date} · {e.link ? <a className="underline" href={e.link} target="_blank" rel="noreferrer">{e.title}</a> : e.title} <span className="text-xs text-slate-500">→ {e.kpiName}</span></span>
+          <span><b>{e.name}</b> · {e.date} · {e.link ? <a className="underline" href={e.link} target="_blank" rel="noreferrer">{e.title}</a> : e.title} <span className="text-xs text-slate-500">→ {e.kpiName}</span>{e.status === 'DISPUTED' && <span className="block text-xs text-amber-800">Disputed by {e.disputedBy}: {e.disputeNote}</span>}</span>
           {rejecting === e.id ? (
             <span className="flex gap-2 items-center">
               <input className={input} placeholder="Why does it not count?" value={why[e.id] || ''} onChange={(ev) => setWhy({ ...why, [e.id]: ev.target.value })} />

@@ -3,10 +3,10 @@ import { ArrowLeft, AlertTriangle, Sparkles, Check, Plus, Trash2 } from 'lucide-
 import { pmService } from '../../services/pmService';
 import { Loading, useLoad } from '../common/loadUi';
 import { Card, ConfirmButton, Field, Notice, btnDanger, btnGhost, btnPrimary, input, todayIst, useRunner } from '../leave/ui';
-import { Chips, GuardedButton, Intro, Note, RatingPick, ResultNote, StatusChip, ratingText, score, when } from './common';
+import { Chips, GuardedButton, Intro, Note, RatingPick, ResultNote, ScaleContext, StatusChip, ratingText, score, when } from './common';
 import { SopSection, sopMissing, type SopDetail } from './SopSection';
 import { useDraft } from './useDraft';
-import { COMP_GROUPS, CONTEXT_TYPES, EXAMPLE_RATINGS, MIN_EXAMPLE, RATING_WORDS, SEVERITY_WORDS, SOP_WORDS, groupOf, needsExample, scoreReview, sopItems, type SopResult } from '../../../shared/pmEngine';
+import { COMP_GROUPS, CONTEXT_TYPES, EXAMPLE_RATINGS, MIN_EXAMPLE, DEFAULT_SCALE, SEVERITY_WORDS, SOP_WORDS, groupOf, needsExample, scoreReview, sopItems, type SopResult } from '../../../shared/pmEngine';
 
 /** Four steps people recognise. HR only opens a review in step 3 when something is flagged or it needs approval. */
 const STEPS = [
@@ -24,6 +24,7 @@ export const ReviewScreen: React.FC<{ id: string; back: () => void }> = ({ id, b
   const rv = data.review; const can = data.can;
   const cur = stepIndex(rv.status);
   return (
+    <ScaleContext.Provider value={rv.snap?.scale || DEFAULT_SCALE}>
     <div className="space-y-4">
       <button className={btnGhost} onClick={back}><ArrowLeft className="w-4 h-4" />Back</button>
       <Intro title={`${rv.name} · ${rv.cycleName}`} what={`${rv.snap?.designation || ''}${rv.snap?.department ? ` · ${rv.snap.department}` : ''}${rv.managerName ? ` · Manager: ${rv.managerName}` : ''}`} />
@@ -31,7 +32,7 @@ export const ReviewScreen: React.FC<{ id: string; back: () => void }> = ({ id, b
         <StatusChip status={rv.status} kind="review" />
         {['SELF', 'MANAGER', 'HR'].includes(rv.status) && <span className="text-xs text-slate-500">Self-review due {rv.selfDue} · manager due {rv.managerDue} · HR due {rv.hrDue}</span>}
         {rv.amended && <span className="text-xs font-bold text-amber-700">Amended ({rv.amendments.length})</span>}
-        {data.locked && <span className="text-xs font-bold text-slate-700">Quarter locked</span>}
+        {data.locked && <span className="text-xs font-bold text-slate-700">Period locked</span>}
       </div>
       {!['ON_HOLD', 'DEFERRED'].includes(rv.status) && (
         <ol className="grid grid-cols-2 md:grid-cols-4 gap-2" aria-label="Progress">{STEPS.map((s, i) => (
@@ -57,21 +58,25 @@ export const ReviewScreen: React.FC<{ id: string; back: () => void }> = ({ id, b
         </Card>
       )}
     </div>
+    </ScaleContext.Provider>
   );
 };
 
-/** Facts that explain a quarter. They are never part of the score. */
+/** Facts that explain a review period. They are never part of the score. */
 const ContextLine: React.FC<{ rv: any; context: any }> = ({ rv, context }) => {
   const bits = [
     rv.leaveDays > 0 && `${rv.leaveDays} day(s) of approved leave`,
     context?.assigned > 0 && `${context.assigned} task(s): ${context.done} done, ${context.late} late, ${context.reworked} sent back, ${context.dueDateChanges} due-date change(s)`,
+    context?.projects?.length > 0 && `projects: ${context.projects.map((p: any) => `${p.name} (${p.tasks})`).join(', ')}`,
+    context?.openNow > 0 && `${context.openNow} task(s) open now`,
+    context?.disputed > 0 && `${context.disputed} disputed task(s) left out`,
   ].filter(Boolean);
   return bits.length ? <p className="text-xs text-slate-500">Context only, never a rating: {bits.join(' · ')}.</p> : null;
 };
 
 const workFor = (evidence: any[], kpiId: string) => evidence.filter((e) => e.kpiId === kpiId);
 const WorkList: React.FC<{ items: any[] }> = ({ items }) => items.length === 0 ? <p className="text-[11px] text-slate-400">No recorded work for this goal.</p> : (
-  <ul className="text-[11px] text-slate-600 mt-1 space-y-0.5">{items.slice(0, 6).map((e) => <li key={e.id}>{e.date} · {e.link ? <a className="underline" href={e.link} target="_blank" rel="noreferrer">{e.title}</a> : e.title}{e.status === 'PENDING' ? ' (not verified yet)' : ''}{e.late ? ' · late' : ''}{e.rework ? ` · reworked ${e.rework}×` : ''}</li>)}{items.length > 6 && <li>…and {items.length - 6} more</li>}</ul>
+  <ul className="text-[11px] text-slate-600 mt-1 space-y-0.5">{items.slice(0, 6).map((e) => <li key={e.id}>{e.date} · {e.link ? <a className="underline" href={e.link} target="_blank" rel="noreferrer">{e.title}</a> : e.title}{e.status === 'PENDING' ? ' (not verified yet)' : e.status === 'DISPUTED' ? ' (ownership disputed, not counted)' : ''}{e.late ? ' · late' : ''}{e.rework ? ` · reworked ${e.rework}×` : ''}</li>)}{items.length > 6 && <li>…and {items.length - 6} more</li>}</ul>
 );
 
 const ContextEditor: React.FC<{ value: { type: string; note: string }[]; onChange: (v: { type: string; note: string }[]) => void }> = ({ value, onChange }) => (
@@ -148,7 +153,7 @@ const SelfForm: React.FC<{ rv: any; evidence: any[]; reload: () => void }> = ({ 
       {part === 2 && (
         <Card>
           <div className="space-y-3">
-            <Note label="What I achieved this quarter" value={f.achievements} onChange={(v) => setF({ ...f, achievements: v })} />
+            <Note label="What I achieved in this period" value={f.achievements} onChange={(v) => setF({ ...f, achievements: v })} />
             <Note label="What I want to improve" rows={2} value={f.improve} onChange={(v) => setF({ ...f, improve: v })} />
             <Note label="Training or support I need (one per line)" rows={2} value={f.training} onChange={(v) => setF({ ...f, training: v })} />
             <ContextEditor value={f.context} onChange={(v) => setF({ ...f, context: v })} />
@@ -173,11 +178,14 @@ const liveScore = (rv: any, f: { kpis: any; comps: any; sops: any }) => {
     comps: rv.snap.comps.map((x: any) => ({ id: x.id, rating: f.comps[x.id], weight: x.weight })),
     sops: sopItems(rv.snap.sops).map((i) => ({ id: i.key, sop: i.sopId, critical: i.critical, result: results[i.key] })),
     minRatedShare: rv.snap.minRatedShare || 0,
+    words: rv.snap.scale?.words,
   }, rv.snap.weights);
 };
 
 const ManagerForm: React.FC<{ rv: any; evidence: any[]; checkins: any[]; canAi: boolean; reload: () => void }> = ({ rv, evidence, checkins, canAi, reload }) => {
   const m = rv.manager || {};
+  const words: string[] = (rv.snap.scale || DEFAULT_SCALE).words;
+  const [evidenceNotes, setEvidenceNotes] = useState<{ items: any[]; note: string } | null>(null);
   const [f, setF] = useState(() => ({ kpis: { ...(m.kpis || {}) }, comps: { ...(m.comps || {}) }, compNotes: { ...(m.compNotes || {}) } as Record<string, string>, sops: { ...(m.sops || {}) } as Record<string, SopResult>, sopDetail: { ...(m.sopDetail || {}) } as Record<string, SopDetail>, context: m.context || [], strengths: m.strengths || '', improve: m.improve || '', training: m.training || '', comment: m.comment || '', discussedOn: m.discussedOn || '' }));
   const [part, setPart] = useState(0);
   const { busy, note, run } = useRunner();
@@ -201,7 +209,7 @@ const ManagerForm: React.FC<{ rv: any; evidence: any[]; checkins: any[]; canAi: 
           {rv.snap.kpis.map((k: any) => (
             <div key={k.id} className="border-t border-slate-100 py-3 first:border-t-0">
               <div className="text-sm"><b>{k.kpi}</b> <span className="text-xs text-slate-500">· target: {k.target} · weight {k.weight}%</span></div>
-              <div className="text-xs text-slate-500">They said: {ratingText(self.kpis?.[k.id])}</div>
+              <div className="text-xs text-slate-500">They said: {ratingText(self.kpis?.[k.id], words)}</div>
               <WorkList items={workFor(evidence, k.id)} />
               <div className="mt-2"><RatingPick label={k.kpi} value={f.kpis[k.id]} onChange={(v) => setF({ ...f, kpis: { ...f.kpis, [k.id]: v } })} /></div>
             </div>
@@ -214,12 +222,15 @@ const ManagerForm: React.FC<{ rv: any; evidence: any[]; checkins: any[]; canAi: 
       {part === 1 && (
         <>
           <p className="text-xs text-slate-500">Rate what you saw at work, never personality, motives or private life. A 1, 2 or 5 needs an example.</p>
+          {canAi && <button type="button" className={btnGhost} disabled={busy} onClick={() => run(async () => { await settle(); setEvidenceNotes(await pmService.post('ai-behaviour', { id: rv.id })); })}><Sparkles className="w-4 h-4" />Show what was written down, by behaviour</button>}
+          {evidenceNotes && <Notice tone="info">{evidenceNotes.note}</Notice>}
           <BehaviourGroups comps={rv.snap.comps} done={(id) => !!f.comps[id]} row={(x) => {
             const v = f.comps[x.id];
             const needs = EXAMPLE_RATINGS.includes(v as number);
             return (
               <>
-                <div className="text-sm"><b>{x.name}</b>{x.standard && <span className="text-xs text-slate-500"> · {x.standard}</span>} <span className="text-xs text-slate-400">· expected {x.expected || 3} · they said: {ratingText(self.comps?.[x.id])}{self.compNotes?.[x.id] ? ` ("${self.compNotes[x.id]}")` : ''}</span></div>
+                <div className="text-sm"><b>{x.name}</b>{x.standard && <span className="text-xs text-slate-500"> · {x.standard}</span>} <span className="text-xs text-slate-400">· expected {x.expected || 3} · they said: {ratingText(self.comps?.[x.id], words)}{self.compNotes?.[x.id] ? ` ("${self.compNotes[x.id]}")` : ''}</span></div>
+                {evidenceNotes && <p className="text-xs text-slate-600 mt-1 bg-slate-50 rounded-lg px-2 py-1">{evidenceNotes.items.find((i: any) => i.id === x.id)?.summary || 'Nothing written down for this behaviour.'}</p>}
                 <div className="mt-1.5"><RatingPick label={x.name} value={v} onChange={(nv) => setF({ ...f, comps: { ...f.comps, [x.id]: nv } })} /></div>
                 {needs && (
                   <div className="mt-2">
@@ -242,7 +253,7 @@ const ManagerForm: React.FC<{ rv: any; evidence: any[]; checkins: any[]; canAi: 
       {part === 2 && (
         <>
           {checkins.length > 0 && (
-            <Card title="Check-ins this quarter">
+            <Card title="Check-ins in this period">
               <ul className="text-xs text-slate-600 space-y-1">{checkins.map((c: any) => <li key={c.id}><b>{c.month}</b> · {c.status === 'DONE' ? c.managerComment : 'not done'}</li>)}</ul>
             </Card>
           )}
@@ -275,6 +286,7 @@ const ManagerForm: React.FC<{ rv: any; evidence: any[]; checkins: any[]; canAi: 
 };
 
 const ReadOnly: React.FC<{ rv: any; evidence: any[] }> = ({ rv, evidence }) => {
+  const words: string[] = (rv.snap.scale || DEFAULT_SCALE).words;
   const self = rv.self || {}; const m = rv.manager || {}; const hasM = Object.keys(m).length > 0;
   return (
     <>
@@ -300,8 +312,8 @@ const ReadOnly: React.FC<{ rv: any; evidence: any[] }> = ({ rv, evidence }) => {
           <table className="w-full text-sm min-w-[460px]">
             <thead><tr className="text-left text-xs text-slate-500"><th className="py-1">Item</th><th>Self</th>{hasM && <th>Manager</th>}</tr></thead>
             <tbody>
-              {rv.snap.kpis.map((k: any) => <tr key={k.id} className="border-t border-slate-100"><td className="py-1.5"><b>{k.kpi}</b><div className="text-[11px] text-slate-500">target {k.target} · {k.weight}% · {workFor(evidence, k.id).length} work item(s)</div></td><td>{ratingText(self.kpis?.[k.id])}</td>{hasM && <td>{ratingText(m.kpis?.[k.id])}</td>}</tr>)}
-              {rv.snap.comps.map((x: any) => <tr key={x.id} className="border-t border-slate-100"><td className="py-1">{x.name}{hasM && m.compNotes?.[x.id] ? <div className="text-[11px] text-slate-500">Example: {m.compNotes[x.id]}</div> : null}</td><td>{ratingText(self.comps?.[x.id])}</td>{hasM && <td>{ratingText(m.comps?.[x.id])}</td>}</tr>)}
+              {rv.snap.kpis.map((k: any) => <tr key={k.id} className="border-t border-slate-100"><td className="py-1.5"><b>{k.kpi}</b><div className="text-[11px] text-slate-500">target {k.target} · {k.weight}% · {workFor(evidence, k.id).length} work item(s)</div></td><td>{ratingText(self.kpis?.[k.id], words)}</td>{hasM && <td>{ratingText(m.kpis?.[k.id], words)}</td>}</tr>)}
+              {rv.snap.comps.map((x: any) => <tr key={x.id} className="border-t border-slate-100"><td className="py-1">{x.name}{hasM && m.compNotes?.[x.id] ? <div className="text-[11px] text-slate-500">Example: {m.compNotes[x.id]}</div> : null}</td><td>{ratingText(self.comps?.[x.id], words)}</td>{hasM && <td>{ratingText(m.comps?.[x.id], words)}</td>}</tr>)}
               {hasM && sopItems(rv.snap.sops).map((i) => {
                 const d = m.sopDetail?.[i.key];
                 return <tr key={i.key} className="border-t border-slate-100"><td className="py-1">SOP: {i.sopTitle} · {i.text}{i.critical ? ' (critical)' : ''}{d?.action && <div className="text-[11px] text-slate-500">{d.severity ? `${SEVERITY_WORDS[d.severity as keyof typeof SEVERITY_WORDS]} · ` : ''}fix: {d.action}{d.note ? ` · ${d.note}` : ''}</div>}</td><td>-</td><td>{SOP_WORDS[m.sops?.[i.key] as SopResult] || '-'}</td></tr>;
@@ -319,7 +331,7 @@ const ReadOnly: React.FC<{ rv: any; evidence: any[] }> = ({ rv, evidence }) => {
         {rv.hr?.note && <p className="text-sm mt-2"><b>HR note:</b> {rv.hr.note}</p>}
         {rv.response && <p className="text-sm mt-2"><b>Employee response:</b> {rv.response.agree ? 'Acknowledged.' : `Disagrees: "${rv.response.comment}"`}</p>}
         {rv.resolution && <p className="text-sm mt-2"><b>HR decision:</b> {rv.resolution.note}</p>}
-        {rv.calibration?.length > 0 && <div className="text-xs text-slate-600 mt-2"><b>Calibration:</b>{rv.calibration.map((x: any, i: number) => <div key={i}>{x.name}: {ratingText(x.from)} → {ratingText(x.to)} · {x.by} · {x.reason}</div>)}</div>}
+        {rv.calibration?.length > 0 && <div className="text-xs text-slate-600 mt-2"><b>Calibration:</b>{rv.calibration.map((x: any, i: number) => <div key={i}>{x.name}: {ratingText(x.from, words)} → {ratingText(x.to, words)} · {x.by} · {x.reason}</div>)}</div>}
       </Card>
     </>
   );
@@ -327,6 +339,7 @@ const ReadOnly: React.FC<{ rv: any; evidence: any[] }> = ({ rv, evidence }) => {
 
 /** HR or an approver corrects a rating before approving. The original stays on the record. */
 const Calibrate: React.FC<{ rv: any; reload: () => void; close: () => void }> = ({ rv, reload, close }) => {
+  const words: string[] = (rv.snap.scale || DEFAULT_SCALE).words;
   const [changes, setChanges] = useState<Record<string, number | 'NO'>>({});
   const [reason, setReason] = useState('');
   const { busy, note, run } = useRunner();
@@ -337,9 +350,9 @@ const Calibrate: React.FC<{ rv: any; reload: () => void; close: () => void }> = 
       <ResultNote note={note} />
       {rows.map((r) => (
         <div key={r.key} className="flex flex-wrap items-center justify-between gap-2 text-sm">
-          <span>{r.name} <span className="text-xs text-slate-500">now {ratingText(r.now)}</span></span>
+          <span>{r.name} <span className="text-xs text-slate-500">now {ratingText(r.now, words)}</span></span>
           <select aria-label={`New rating for ${r.name}`} className={`${input} max-w-[220px]`} value={changes[r.key] ?? ''} onChange={(e) => { const next = { ...changes }; if (!e.target.value) delete next[r.key]; else next[r.key] = e.target.value === 'NO' ? 'NO' : Number(e.target.value); setChanges(next); }}>
-            <option value="">Keep</option>{[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n} · {RATING_WORDS[n]}</option>)}<option value="NO">Not observed</option>
+            <option value="">Keep</option>{[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n} · {words[n - 1]}</option>)}<option value="NO">Not observed</option>
           </select>
         </div>
       ))}

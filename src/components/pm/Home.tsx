@@ -5,13 +5,12 @@ import { openSection } from './pmNav';
 import { Loading, useLoad } from '../common/loadUi';
 import { Card, btnBig, btnGhost } from '../leave/ui';
 import { Empty, Explain } from './common';
-import { istToday, quarterOf } from '../../../shared/pmEngine';
 
 export interface Go { review: (id: string) => void; targets: (planId: string) => void; sopcheck: (id: string) => void }
 
 const STEPS = ['Set goals', 'Track work', 'Review', 'Grow'];
 
-/** The first screen for everyone: what is waiting for you, where you are this quarter, and your goals. */
+/** The first screen for everyone: what is waiting for you, where you are this period, and your goals. */
 export const Home: React.FC<{ go: Go }> = ({ go }) => {
   const { data: d, error, loading } = useLoad(() => Promise.all([pmService.get('home'), pmService.get('my').catch(() => null)]).then(([home, my]) => ({ ...home, my })), []);
   if (!d) return <Loading error={error} loading={loading} />;
@@ -28,7 +27,7 @@ export const Home: React.FC<{ go: Go }> = ({ go }) => {
     <div className="space-y-4">
       <div>
         <h2 className="text-2xl font-extrabold text-slate-900 tracking-tight">{d.name ? `Hi ${d.name.split(' ')[0]}, ` : ''}{count === 0 ? 'nothing to do' : `${count} thing${count > 1 ? 's' : ''} to do`}</h2>
-        <p className="text-sm text-slate-500">{quarterOf(istToday()).name}</p>
+        <p className="text-sm text-slate-500">{d.periodName}</p>
       </div>
 
       <ol aria-label="Where you are" className="grid grid-cols-2 md:grid-cols-4 gap-2">
@@ -69,8 +68,8 @@ export const Home: React.FC<{ go: Go }> = ({ go }) => {
 
       <Explain title="How does Performance work? (1 minute)">
         <p>You are reviewed on <b>results</b> (goals with targets), <b>behaviour</b> and whether you follow your <b>SOPs</b>. Usually 60 / 25 / 15.</p>
-        <p>Your manager sets targets, HR approves, you acknowledge. During the quarter you record work and have a short monthly check-in.</p>
-        <p>At quarter end: you rate yourself, your manager rates you and talks it through, HR approves, you agree or record that you disagree. "Not observed" is left out, never counted as zero.</p>
+        <p>Your manager sets targets, HR approves, you acknowledge. During the review period you record work and have a short monthly check-in.</p>
+        <p>At the end of it: you rate yourself, your manager rates you and talks it through, HR approves, you agree or record that you disagree. "Not observed" is left out, never counted as zero.</p>
       </Explain>
     </div>
   );

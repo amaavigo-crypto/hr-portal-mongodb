@@ -5,14 +5,17 @@ import { GrowthNotes, YearSummary } from './YearSummary';
 import { pmService } from '../../services/pmService';
 import { openSection } from './pmNav';
 import { Loading, useLoad } from '../common/loadUi';
+import { Pill } from '../common/loadUi';
 import { Card, Drawer, Field, btnGhost, btnPrimary, input, todayIst, useRunner } from '../leave/ui';
 import { Empty, GuardedButton, Note, ResultNote, StatusChip, score, when } from './common';
-import { GROWTH_WORDS, DEFAULT_WEIGHTS, groupOf, istToday, quarterOf, vagueKpi, type Weights } from '../../../shared/pmEngine';
+import { GROWTH_WORDS, DEFAULT_WEIGHTS, groupOf, vagueKpi, type Weights } from '../../../shared/pmEngine';
+
+const PROBATION_WORDS: Record<string, string> = { ON_TRACK: 'On track', CONFIRM: 'Confirm in the role', EXTEND: 'Extend probation', CONCERN: 'Serious concern, HR to discuss' };
 
 type Part = 'deliver' | 'work' | 'process';
 
 /**
- * My performance plan: one page for the quarter.
+ * My performance plan: one page for the review period.
  * Three parts (what I deliver, how I work, how I follow process), one acknowledgement for all of them,
  * and on the side what is waiting for me, this month's check-in and how I am scored.
  */
@@ -66,7 +69,7 @@ export const Mine: React.FC<{ openReview: (id: string) => void }> = ({ openRevie
   return (
     <div className="space-y-4">
       <div>
-        <div className="text-xs font-bold text-slate-500">Performance · {quarterOf(istToday()).name}</div>
+        <div className="text-xs font-bold text-slate-500">Performance · {data.periodName}</div>
         <h2 className="text-2xl font-extrabold text-slate-900 tracking-tight">My performance plan</h2>
         {plan && <p className="text-sm text-slate-600 mt-0.5">{plan.designation}{plan.department ? ` · ${plan.department}` : ''}{plan.managerName ? ` · Manager: ${plan.managerName}` : ''}</p>}
         {active && <button type="button" className={`${btnGhost} mt-2`} onClick={() => downloadGoalSheet(plan, data.myName)}><Download className="w-4 h-4" />Goal sheet (PDF)</button>}
@@ -115,7 +118,7 @@ export const Mine: React.FC<{ openReview: (id: string) => void }> = ({ openRevie
                   {kpis.length === 0 ? <Empty text="No KPIs yet. They come from your role's template." /> : (
                     <div className="overflow-x-auto -mx-1">
                       <table className="w-full text-sm min-w-[560px]">
-                        <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-500"><th className="py-1.5 px-1">KPI</th><th className="px-1">Target this quarter</th><th className="text-right px-1">Weight</th><th className="text-right px-1">Evidence</th></tr></thead>
+                        <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-500"><th className="py-1.5 px-1">KPI</th><th className="px-1">Target this period</th><th className="text-right px-1">Weight</th><th className="text-right px-1">Evidence</th></tr></thead>
                         <tbody>{kpis.map((k) => {
                           const vague = k.target ? vagueKpi(k.target) : null;
                           return (
@@ -165,6 +168,7 @@ export const Mine: React.FC<{ openReview: (id: string) => void }> = ({ openRevie
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${x.openedAt || x.ackAt ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>{x.openedAt || x.ackAt ? 'Read' : 'Not opened yet'}</span>
                             <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${x.ackAt ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}>{x.ackAt ? `Acknowledged ${when(x.ackAt)}` : 'Not acknowledged'}</span>
+                            {x.videoUrl && <a className={btnGhost} href={x.videoUrl} target="_blank" rel="noreferrer">Induction video</a>}
                             <button className={btnGhost} disabled={busy} onClick={() => openSop(x)}><ExternalLink className="w-3.5 h-3.5" />Open</button>
                           </div>
                         </div>
@@ -203,7 +207,7 @@ export const Mine: React.FC<{ openReview: (id: string) => void }> = ({ openRevie
                 )}
               </Card>
 
-              <Card title={dueCheckin ? `Monthly check-in · ${dueCheckin.month}` : 'Monthly check-in'} subtitle="Three short questions: what went well, what is blocked, what is next. Your notes are optional and feed your quarterly review.">
+              <Card title={dueCheckin ? `Monthly check-in · ${dueCheckin.month}` : 'Monthly check-in'} subtitle="Three short questions: what went well, what is blocked, what is next. Your notes are optional and feed your performance review.">
                 {dueCheckin ? <CheckinForm ci={dueCheckin} reload={reload} /> : <p className="text-sm text-slate-500">{active ? 'Nothing due. The next one appears on the 1st of the month.' : 'Check-ins start once your targets are approved.'}</p>}
               </Card>
 
@@ -218,7 +222,7 @@ export const Mine: React.FC<{ openReview: (id: string) => void }> = ({ openRevie
       {active && <MyWork plan={plan} items={data.evidence} reload={reload} />}
 
       <Card title="My reviews">
-        {data.reviews.length === 0 ? <Empty text="No reviews yet. A review opens at the end of each quarter." /> : (
+        {data.reviews.length === 0 ? <Empty text="No reviews yet. A review opens at the end of each review period." /> : (
           <div className="space-y-2">
             {data.reviews.map((r: any) => (
               <button key={r.id} onClick={() => openReview(r.id)} className="w-full flex items-center justify-between gap-2 border border-slate-200 rounded-lg px-3 py-2 hover:bg-slate-50 text-left">
@@ -230,7 +234,17 @@ export const Mine: React.FC<{ openReview: (id: string) => void }> = ({ openRevie
         )}
       </Card>
 
-      {data.reviews.length > 0 && <Card title="My year"><YearSummary /></Card>}
+      {data.probation?.length > 0 && (
+        <Card title="My probation reviews">
+          {data.probation.map((p: any) => <div key={p.id} className="border-t border-slate-100 first:border-t-0 py-2 text-sm"><b>{p.label}</b> · {PROBATION_WORDS[p.outcome]} <span className="text-xs text-slate-500">· {p.doneBy}, {p.doneOn}</span><p className="text-xs text-slate-600">Role fit: {p.roleFit} · Learning: {p.learning} · Performance: {p.performance}</p></div>)}
+        </Card>
+      )}
+      {(data.reviews.length > 0 || data.years?.length > 0) && <Card title="My year"><YearSummary /></Card>}
+      {data.learning?.length > 0 && (
+        <Card title="Learning materials" subtitle="Approved by HR.">
+          {data.learning.map((l: any) => <p key={l.id} className="text-sm py-0.5"><a className="underline" href={l.url} target="_blank" rel="noreferrer">{l.title}</a>{l.topics.length ? <span className="text-xs text-slate-500"> · {l.topics.join(', ')}</span> : ''}</p>)}
+        </Card>
+      )}
 
       {data.growth.length > 0 && (
         <Card title="My growth plans">
@@ -265,6 +279,8 @@ export const Mine: React.FC<{ openReview: (id: string) => void }> = ({ openRevie
 const MyWork: React.FC<{ plan: any; items: any[]; reload: () => void }> = ({ plan, items, reload }) => {
   const [f, setF] = useState({ kpiId: '', date: todayIst(), title: '', link: '' });
   const { busy, note, run } = useRunner();
+  const [disputing, setDisputing] = useState('');
+  const [why, setWhy] = useState('');
   const missing = [!f.kpiId && 'you pick a KPI', f.title.trim().length < 4 && 'you describe the work', !f.date && 'you pick the date'].filter(Boolean) as string[];
   return (
     <Card title="My work" subtitle="Record what you deliver. Your manager verifies it. Finished tasks are added here automatically where they are linked to a KPI.">
@@ -278,9 +294,16 @@ const MyWork: React.FC<{ plan: any; items: any[]; reload: () => void }> = ({ pla
       <div className="mt-2"><GuardedButton busy={busy} missing={missing} onClick={() => run(async () => { await pmService.post('ev-add', f); setF({ ...f, title: '', link: '' }); reload(); }, 'Added. Your manager will verify it.')}><Plus className="w-4 h-4" />Add work</GuardedButton></div>
       <div className="mt-3 divide-y divide-slate-100">
         {items.length === 0 ? <Empty text="Nothing recorded yet." /> : items.slice(0, 30).map((e) => (
-          <div key={e.id} className="flex items-center justify-between gap-2 py-1.5 text-sm">
+          <div key={e.id} className="flex flex-wrap items-center justify-between gap-2 py-1.5 text-sm">
             <span><span className="text-slate-400 mr-2">{e.date}</span>{e.link ? <a className="underline" href={e.link} target="_blank" rel="noreferrer">{e.title}</a> : e.title} <span className="text-xs text-slate-500">→ {e.kpiName}</span>{e.note ? <span className="text-xs text-rose-600"> ({e.note})</span> : ''}</span>
-            <span className="flex items-center gap-2"><StatusChip status={e.status} />{e.status === 'PENDING' && e.source === 'MANUAL' && <button aria-label="Delete" className="text-slate-400 hover:text-rose-600" onClick={() => run(async () => { await pmService.post('ev-delete', { id: e.id }); reload(); })}><Trash2 className="w-4 h-4" /></button>}</span>
+            <span className="flex items-center gap-2">{e.status === 'DISPUTED' ? <Pill tone="amber">Disputed</Pill> : <StatusChip status={e.status} />}{['PENDING', 'VERIFIED'].includes(e.status) && disputing !== e.id && <button type="button" className="text-xs underline text-slate-500" onClick={() => { setDisputing(e.id); setWhy(''); }}>Not my work?</button>}{e.status === 'PENDING' && e.source === 'MANUAL' && <button aria-label="Delete" className="text-slate-400 hover:text-rose-600" onClick={() => run(async () => { await pmService.post('ev-delete', { id: e.id }); reload(); })}><Trash2 className="w-4 h-4" /></button>}</span>
+            {disputing === e.id && (
+              <div className="basis-full flex flex-wrap gap-2 items-start">
+                <input aria-label="Why is it not your work?" className={`${input} flex-1 min-w-[220px]`} placeholder="Who else did it, or why is it not yours?" value={why} onChange={(ev) => setWhy(ev.target.value)} />
+                <GuardedButton busy={busy} missing={why.trim().length < 5 ? ['you say why'] : []} onClick={() => run(async () => { await pmService.post('ev-dispute', { id: e.id, note: why }); setDisputing(''); reload(); }, 'Marked as disputed.')}>Send</GuardedButton>
+                <button type="button" className={btnGhost} onClick={() => setDisputing('')}>Cancel</button>
+              </div>
+            )}
           </div>
         ))}
       </div>

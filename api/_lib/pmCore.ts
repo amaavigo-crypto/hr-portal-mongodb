@@ -11,18 +11,20 @@
  *   pmReviews    one per employee per quarter, with a frozen copy of the plan it was scored against
  *   pmDevPlans   development / improvement / recognition plan that follows a review
  *   pmLog        audit trail, exceptions and conduct hand-offs (told apart by `kind`)
+ *   pmProbation  probation reviews, only for companies without HR Business Partner
+ *   pmAnnual     the saved year record of one person
  */
 import { adminDb } from './firebaseAdmin.js';
 import type { AuthContext } from './authContext.js';
 import { loadPeople, loadProfiles, notify, type Person } from './leaveCore.js';
 import {
   DEFAULT_COMPETENCIES, DEFAULT_MIN_RATED, DEFAULT_WEIGHTS, istToday,
-  type Checkpoint, type Competency, type Framework, type FrameworkVersion, type RoleGroup, type Weights,
+  type Checkpoint, type Competency, type Framework, type FrameworkVersion, type ReviewEvery, type RoleGroup, type Weights,
 } from '../../shared/pmEngine.js';
 
 export const COLL = {
   settings: 'pmSettings', templates: 'pmTemplates', plans: 'pmPlans', evidence: 'pmEvidence', checkins: 'pmCheckins',
-  cycles: 'pmCycles', reviews: 'pmReviews', growth: 'pmDevPlans', log: 'pmLog',
+  cycles: 'pmCycles', reviews: 'pmReviews', growth: 'pmDevPlans', log: 'pmLog', probation: 'pmProbation', annual: 'pmAnnual',
 } as const;
 export type Coll = keyof typeof COLL;
 
@@ -127,16 +129,23 @@ export const approverUids = (c: C) => holdersOf(c, 'pm.approve');
 export interface SopDef {
   documentId: string; title: string; departments: string[]; designations: string[]; critical: boolean;
   checkpoints?: Checkpoint[]; processOwnerUid?: string; trainingRequired?: boolean; effectiveFrom?: string; reviewDate?: string;
+  /** Induction video for this process (https link). */
+  videoUrl?: string;
 }
+/** One entry of the approved learning list. `topics` are matched against what a review says needs work. */
+export interface LearningItem { id: string; title: string; url: string; topics: string[] }
 export interface Timing { selfDays: number; managerDays: number; hrDays: number; publishDelayDays: number; remindEvery: number; escalateAfter: number }
 /** The top-level weights / behaviours / role groups are HR's working copy. Only `active` (approved) is used by plans and reviews. */
 export interface Settings extends Doc {
   weights: Weights; competencies: Competency[]; managerExtras: boolean; roleGroups: RoleGroup[]; minRatedShare: number; sops: SopDef[]; timing: Timing;
   feedUrl: string; feedLast: string; setupDone: boolean; setupDoneAt: string; aiOn: boolean;
+  reviewEvery: ReviewEvery; learning: LearningItem[];
+  /** Days after joining on which a probation review is due. Empty = off. */
+  probationDays: number[];
   active: FrameworkVersion | null; scheduled: FrameworkVersion | null; history: FrameworkVersion[];
   submittedBy: string; submittedAt: string;
 }
-export const draftFramework = (s: Settings): Framework => clean({ weights: s.weights, roleGroups: s.roleGroups, competencies: s.competencies, managerExtras: s.managerExtras, minRatedShare: s.minRatedShare });
+export const draftFramework = (s: Settings): Framework => clean({ weights: s.weights, roleGroups: s.roleGroups, competencies: s.competencies, managerExtras: s.managerExtras, minRatedShare: s.minRatedShare, scale: s.scale });
 /** The framework in force: the approved one, or the working copy before the first approval. */
 export const frameworkOf = (s: Settings): FrameworkVersion => s.active || { ...draftFramework(s), version: 0, effectiveFrom: '', approvedBy: '', approvedAt: '' };
 export const DEFAULT_TIMING: Timing = { selfDays: 7, managerDays: 7, hrDays: 5, publishDelayDays: 2, remindEvery: 3, escalateAfter: 7 };
@@ -145,7 +154,7 @@ export async function settingsOf(cid: string): Promise<Settings> {
   const base: Settings = {
     id: cid, companyId: cid, weights: { ...DEFAULT_WEIGHTS }, competencies: DEFAULT_COMPETENCIES.map((x) => ({ ...x })), managerExtras: true, roleGroups: [], minRatedShare: DEFAULT_MIN_RATED, sops: [],
     timing: { ...DEFAULT_TIMING }, feedUrl: '', feedLast: '', setupDone: false, setupDoneAt: '', aiOn: false,
-    active: null, scheduled: null, history: [], submittedBy: '', submittedAt: '',
+    active: null, scheduled: null, history: [], submittedBy: '', submittedAt: '', reviewEvery: 'QUARTER', learning: [], probationDays: [],
   };
   const s: Settings = d ? { ...base, ...d, timing: { ...DEFAULT_TIMING, ...(d.timing || {}) } } : base;
   // Companies set up before framework approval existed: what they run today counts as version 1.
@@ -185,6 +194,7 @@ export const EXCEPTIONS: Record<string, { label: string; behaviour: Behaviour }>
   NO_SOP: { label: 'No SOP applies to a department', behaviour: 'LOG' },
   IMPORT_UNMATCHED: { label: 'Imported work could not be matched', behaviour: 'LOG' },
   FEED_FAILED: { label: 'Evidence feed could not be read', behaviour: 'LOG' },
+  OWNERSHIP_DISPUTED: { label: 'Someone says a work item is not theirs', behaviour: 'REMIND' },
   AI_DISCARDED: { label: 'AI answer discarded', behaviour: 'LOG' },
 };
 const exId = (code: string, ref: string) => `${code}__${ref}`.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 140);

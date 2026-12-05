@@ -66,7 +66,7 @@ export const SopSection: React.FC<Props> = ({ sops, results, detail, locked = {}
         return (
           <div key={s.id} className="border-t border-slate-100 pt-3 first:border-t-0 first:pt-0 space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div><b className="text-sm">{s.title}</b> <span className="text-xs text-slate-500">v{s.versionNumber}{normal.length ? ` · ${normal.length} normal check${normal.length > 1 ? 's' : ''}` : ''}</span></div>
+              <div><b className="text-sm">{s.title}</b> <span className="text-xs text-slate-500">v{s.versionNumber}{normal.length ? ` · ${normal.length} normal check${normal.length > 1 ? 's' : ''}` : ''}</span>{(s as any).videoUrl && <a className="text-xs underline ml-2" href={(s as any).videoUrl} target="_blank" rel="noreferrer">Induction video</a>}</div>
               {quick.length > 0 && (
                 <div className="flex gap-2">
                   <button type="button" aria-pressed={allOk} className={`min-h-[36px] px-3.5 rounded-lg border text-xs font-bold ${allOk ? 'bg-emerald-600 border-emerald-600 text-white' : 'border-emerald-600 text-emerald-700 bg-white'}`}

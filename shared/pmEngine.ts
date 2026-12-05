@@ -18,6 +18,15 @@ export const RATING_HELP: Record<number, string> = {
   4: 'Frequently exceeds expectations, with evidence',
   5: 'Sustained exceptional contribution, with clear evidence',
 };
+/** HR may rename the five levels. The numbers 1-5 and how scores are worked out never change. */
+export interface RatingScale { words: string[]; help: string[] }
+export const DEFAULT_SCALE: RatingScale = { words: [1, 2, 3, 4, 5].map((n) => RATING_WORDS[n]), help: [1, 2, 3, 4, 5].map((n) => RATING_HELP[n]) };
+export function scaleProblem(s: RatingScale): string | null {
+  if (s.words.length !== 5 || s.words.some((x) => x.trim().length < 2)) return 'Give each of the five rating levels a name.';
+  if (s.help.length !== 5 || s.help.some((x) => x.trim().length < 5)) return 'Say in a few words what each rating level means.';
+  if (new Set(s.words.map((x) => x.trim().toLowerCase())).size !== 5) return 'Two rating levels have the same name.';
+  return null;
+}
 export const isRating = (v: unknown): v is Rating => v === 'NO' || v === 1 || v === 2 || v === 3 || v === 4 || v === 5;
 export const scored = (v: unknown): v is 1 | 2 | 3 | 4 | 5 => isRating(v) && v !== 'NO';
 
@@ -138,6 +147,8 @@ export interface Framework {
   weights: Weights; roleGroups: RoleGroup[]; competencies: Competency[]; managerExtras: boolean;
   /** Share of KPI weight (0-100) that must be rated before a review can be scored. 0 switches the rule off. */
   minRatedShare: number;
+  /** Missing = the default names. */
+  scale?: RatingScale;
 }
 export interface FrameworkVersion extends Framework { version: number; effectiveFrom: string; approvedBy: string; approvedAt: string }
 export const DEFAULT_MIN_RATED = 50;
@@ -217,6 +228,26 @@ export function previousQuarter(date: string): Quarter {
   return q === 1 ? quarter(y - 1, 4) : quarter(y, q - 1);
 }
 
+// ------------------------------------------------------------------ how often formal reviews happen
+
+export type ReviewEvery = 'QUARTER' | 'HALF' | 'YEAR';
+export const EVERY_WORDS: Record<ReviewEvery, string> = { QUARTER: 'Every quarter', HALF: 'Every half year', YEAR: 'Once a year' };
+export const isEvery = (v: unknown): v is ReviewEvery => v === 'QUARTER' || v === 'HALF' || v === 'YEAR';
+function half(y: number, h: number): Quarter {
+  return h === 1 ? { key: `${y}-H1`, name: `H1 ${y} (Jan–Jun)`, from: `${y}-01-01`, to: `${y}-06-30` } : { key: `${y}-H2`, name: `H2 ${y} (Jul–Dec)`, from: `${y}-07-01`, to: `${y}-12-31` };
+}
+const wholeYear = (y: number): Quarter => ({ key: `${y}-Y`, name: `Year ${y}`, from: `${y}-01-01`, to: `${y}-12-31` });
+export function periodOf(date: string, every: ReviewEvery = 'QUARTER'): Quarter {
+  const y = Number(date.slice(0, 4));
+  return every === 'YEAR' ? wholeYear(y) : every === 'HALF' ? half(y, Number(date.slice(5, 7)) <= 6 ? 1 : 2) : quarterOf(date);
+}
+export const previousPeriod = (date: string, every: ReviewEvery = 'QUARTER') => periodOf(addDays(periodOf(date, every).from, -1), every);
+export function periodByKey(key: string): Quarter | null {
+  const h = /^(\d{4})-H([12])$/.exec(key || ''); if (h) return half(Number(h[1]), Number(h[2]));
+  const y = /^(\d{4})-Y$/.exec(key || ''); if (y) return wholeYear(Number(y[1]));
+  return quarterByKey(key);
+}
+
 // ------------------------------------------------------------------ scoring
 
 export interface ScoreInput {
@@ -226,6 +257,8 @@ export interface ScoreInput {
   sops: { id: string; sop?: string; critical: boolean; result: unknown }[];
   /** Share of KPI weight that must be rated (0 = no rule). */
   minRatedShare?: number;
+  /** Names of the five levels, for the band. */
+  words?: string[];
 }
 export type Pillar = 'results' | 'behaviour' | 'sop';
 export interface Score {
@@ -240,7 +273,7 @@ export interface Score {
   blocking: string[];
 }
 const r2 = (n: number) => Math.round(n * 100) / 100;
-export const bandOf = (n: number | null) => (n === null ? 'Not scored' : RATING_WORDS[Math.min(5, Math.max(1, Math.round(n)))]);
+export const bandOf = (n: number | null, words: string[] = DEFAULT_SCALE.words) => (n === null ? 'Not scored' : words[Math.min(5, Math.max(1, Math.round(n))) - 1]);
 
 export function scoreReview(input: ScoreInput, w: Weights): Score {
   const k = input.kpis.filter((x) => scored(x.rating) && x.weight > 0);
@@ -278,7 +311,7 @@ export function scoreReview(input: ScoreInput, w: Weights): Score {
     used = { results: r2((w.results * 100) / rest), behaviour: r2((w.behaviour * 100) / rest), sop: 0 };
   }
   const overall = blocking.length ? null : r2(((results || 0) * used.results + (behaviour || 0) * used.behaviour + (sop || 0) * used.sop) / 100);
-  return { results, behaviour, sop, overall, band: bandOf(overall), missing, used, criticalBreach, blocking };
+  return { results, behaviour, sop, overall, band: bandOf(overall, input.words), missing, used, criticalBreach, blocking };
 }
 
 /** Ratings at the ends of the scale (1, 2 and 5) must be backed by an example the manager saw at work. */

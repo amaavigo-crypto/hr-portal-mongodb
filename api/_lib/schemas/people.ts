@@ -20,10 +20,12 @@ export const people = {
   pmPlans: collection('A person\'s performance plan (KPIs, weights, SOPs).', defineSchema({ ...tenant, uid: String, status: String })),
   pmEvidence: collection('Work recorded against a KPI (manual, CSV, sheet feed, or an approved task).', defineSchema({ ...tenant, uid: String, source: String })),
   pmCheckins: collection('Monthly check-ins.', defineSchema({ ...tenant, uid: String })),
-  pmCycles: collection('Review cycles (calendar quarters).', defineSchema({ ...tenant, key: String })),
+  pmCycles: collection('Review cycles (quarter, half year or year).', defineSchema({ ...tenant, key: String })),
   pmReviews: collection('Quarter reviews with a frozen copy of the plan and weights.', defineSchema({ ...tenant, uid: String, status: String })),
   pmDevPlans: collection('Development / improvement / recognition plans drafted from a review.', defineSchema({ ...tenant, uid: String })),
   pmLog: collection('Audit trail and exceptions of the performance module.', defineSchema({ ...tenant, at: String })),
+  pmProbation: collection('Probation reviews, only for companies without HR Business Partner.', defineSchema({ ...tenant, uid: String, status: String })),
+  pmAnnual: collection('Saved year record of one person.', defineSchema({ ...tenant, uid: String, year: String })),
   pmItems: collection('Older single-collection performance records, kept for existing data.', defineSchema({ ...tenant })),
 
   taskProjects: collection('Company-wide task projects.', defineSchema({ id: String, ...tenant, name: String })),

@@ -105,11 +105,11 @@ if (clType.minNoticeDays > 0) {
   assert.match(pr.json.error, /probation/);
   assert.equal((await call(EMP, 'POST', 'apply', { typeId: 'cl', from: workday(28), to: workday(28) })).status, 200, 'a long-serving employee is not affected');
   fdb.seed('lifecycleExits', `${CID}__u_emp`, { companyId: CID, uid: 'u_emp', status: 'APPROVED' });
-  const nr = await call(EMP, 'POST', 'apply', { typeId: 'cl', from: workday(30), to: workday(30) });
+  const nr = await call(EMP, 'POST', 'apply', { typeId: 'cl', from: workday(35), to: workday(35) });
   assert.equal(nr.status, 400);
   assert.match(nr.json.error, /notice period/);
   fdb.seed('lifecycleExits', `${CID}__u_emp`, { companyId: CID, uid: 'u_emp', status: 'WITHDRAWN' });
-  assert.equal((await call(EMP, 'POST', 'apply', { typeId: 'cl', from: workday(30), to: workday(30) })).status, 200, 'a withdrawn resignation lifts the restriction');
+  assert.equal((await call(EMP, 'POST', 'apply', { typeId: 'cl', from: workday(35), to: workday(35) })).status, 200, 'a withdrawn resignation lifts the restriction');
 }
 
 // ================================================================ payroll: leave changed after its month was locked

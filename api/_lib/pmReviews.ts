@@ -11,7 +11,7 @@
  * A person always sees their own review as an employee, even when they are HR or an approver.
  */
 import {
-  CONTEXT_TYPES, REVIEW_WORDS, addDays, daysBetween, isDate, isRating, isSeverity, isSopResult, previousQuarter, quarterByKey, quarterOf, scoreReview, needsExample, sopItems, weightsFor,
+  CONTEXT_TYPES, REVIEW_WORDS, addDays, daysBetween, isDate, isRating, isSeverity, isSopResult, periodByKey, periodOf, previousPeriod, scoreReview, needsExample, sopItems, weightsFor,
   type Quarter, type SopItem,
 } from '../../shared/pmEngine.js';
 import { openPlanOf } from './pmPlans.js';
@@ -26,17 +26,20 @@ const reviewId = (cid: string, key: string, uid: string) => `${cid}_${key}_${uid
 const cycleId = (cid: string, key: string) => `${cid}_${key}`;
 
 export const isLocked = async (c: C, key: string): Promise<boolean> => !!(await get(c.cid, 'cycles', `${c.cid}_${key}`))?.locked;
-export const LOCKED_WORDS = 'This quarter is locked. An approver has to unlock it first.';
+export const LOCKED_WORDS = 'This review period is locked. An approver has to unlock it first.';
+/** True when an already opened period covers any of the same days (possible after the review frequency changes). */
+const overlapsOpened = (cycles: Doc[], q: Quarter) => cycles.find((x) => x.key !== q.key && x.from <= q.to && x.to >= q.from);
 
 function snapshot(plan: Doc, s: Settings) {
   const fw = frameworkOf(s);
   return {
     planId: plan.id, designation: plan.designation, department: plan.department,
     weights: { ...(plan.weights || weightsFor(fw, plan.designation)) },
+    scale: fw.scale || null,
     frameworkVersion: plan.frameworkVersion ?? fw.version, templateVersion: plan.templateVersion || 0, minRatedShare: plan.minRatedShare ?? fw.minRatedShare,
     kpis: plan.kpis.map((k: any) => ({ id: k.id, kra: k.kra, kpi: k.kpi, measure: k.measure, weight: k.weight, target: k.target, sopId: k.sopId || '' })),
     comps: plan.competencies.map((x: any) => ({ id: x.id, name: x.name, standard: x.standard, group: x.group || '', weight: x.weight || 1, expected: x.expected || 3 })),
-    sops: (plan.sops || []).map((x: any) => ({ id: x.documentId, title: x.title, versionNumber: x.versionNumber, critical: !!x.critical, checkpoints: x.checkpoints || [], processOwnerUid: x.processOwnerUid || '' })),
+    sops: (plan.sops || []).map((x: any) => ({ videoUrl: x.videoUrl || '', id: x.documentId, title: x.title, versionNumber: x.versionNumber, critical: !!x.critical, checkpoints: x.checkpoints || [], processOwnerUid: x.processOwnerUid || '' })),
   };
 }
 
@@ -70,7 +73,7 @@ export async function openCycle(c: C, q: Quarter): Promise<{ created: number; on
       self: {}, manager: {}, score: null, flags: [], leaveDays: ld, amendments: [], statusOn: t, history: [],
     };
     if (ld >= 30) {
-      await put('reviews', { ...base, status: 'DEFERRED', snap: plan?.status === 'ACTIVE' ? snapshot(plan, s) : null, deferReason: `On approved leave for ${ld} days of this quarter.` });
+      await put('reviews', { ...base, status: 'DEFERRED', snap: plan?.status === 'ACTIVE' ? snapshot(plan, s) : null, deferReason: `On approved leave for ${ld} days of this period.` });
       await raise(c, 'EXTENDED_LEAVE', rid, { subjectUid: p.uid, text: `${p.name} was on approved leave for ${ld} days in ${q.name}. The review is paused; HR can resume it.` });
       deferred++; continue;
     }
@@ -91,7 +94,8 @@ export async function openCycle(c: C, q: Quarter): Promise<{ created: number; on
 export async function autoOpen(c: C): Promise<string> {
   const s = await settingsOf(c.cid);
   if (!s.setupDone) return 'setup not finished';
-  const q = previousQuarter(today());
+  const q = previousPeriod(today(), s.reviewEvery);
+  if (overlapsOpened(await list(c.cid, 'cycles'), q)) return 'covered by an earlier cycle';
   if (s.setupDoneAt.slice(0, 10) > q.to) return 'setup finished after this quarter';
   if (daysBetween(q.to, today()) > 30) return 'too late to open automatically';
   if (await get(c.cid, 'cycles', cycleId(c.cid, q.key))) return 'already open';
@@ -125,11 +129,18 @@ async function evidenceFor(c: C, rv: Doc) {
   return { evidence: ev.sort((a, b) => a.date.localeCompare(b.date)), checkins: checkins.sort((a, b) => a.month.localeCompare(b.month)) };
 }
 
-/** Delivery facts from Tasks for the quarter. Context for the conversation; never part of a score. */
+/** Delivery facts, projects and current workload from Tasks. Context for the conversation; never part of a score. */
 async function taskContext(c: C, rv: Doc) {
   const snap = await db().collection('taskItems').where('companyId', '==', c.cid).where('assigneeUid', '==', rv.uid).get();
   const day = (v: unknown) => String(v || '').slice(0, 10);
-  const tasks = snap.docs.map((d: any) => d.data() as any).filter((t: any) => day(t.dueDate || t.createdAt) >= rv.from && day(t.dueDate || t.createdAt) <= rv.to);
+  const all = snap.docs.map((d: any) => d.data() as any);
+  // Work whose ownership is disputed is left out until the manager settles it.
+  const disputed = new Set((await list(c.cid, 'evidence', { uid: rv.uid, status: 'DISPUTED' })).map((e) => e.taskId).filter(Boolean));
+  const tasks = all.filter((t: any) => !disputed.has(t.id) && day(t.dueDate || t.createdAt) >= rv.from && day(t.dueDate || t.createdAt) <= rv.to);
+  const boards = await db().collection('taskProjects').where('companyId', '==', c.cid).get();
+  const names = new Map<string, string>(boards.docs.map((d: any) => [String((d.data() as any).id || d.id), String((d.data() as any).name || '')]));
+  const byProject = new Map<string, number>();
+  for (const t of tasks) { const n = names.get(t.projectId); if (n) byProject.set(n, (byProject.get(n) || 0) + 1); }
   const done = tasks.filter((t: any) => t.status === 'DONE');
   let dueDateChanges = 0;
   for (const t of tasks) {
@@ -141,6 +152,9 @@ async function taskContext(c: C, rv: Doc) {
     late: done.filter((t: any) => t.dueDate && day(t.completedAt) > t.dueDate).length,
     reworked: tasks.filter((t: any) => (t.reworkCount || 0) > 0 || t.status === 'REWORK').length,
     dueDateChanges,
+    projects: [...byProject.entries()].map(([name, count]) => ({ name, tasks: count })).sort((a, b) => b.tasks - a.tasks).slice(0, 8),
+    openNow: all.filter((t: any) => t.status !== 'DONE' && t.status !== 'CANCELLED').length,
+    disputed: disputed.size,
   };
 }
 
@@ -162,6 +176,7 @@ export function computeScore(rv: Doc) {
     comps: snap.comps.map((x: any) => ({ id: x.id, rating: m.comps?.[x.id], weight: x.weight })),
     sops: itemsOf(rv).map((i) => ({ id: i.key, sop: i.sopId, critical: i.critical, result: results[i.key] })),
     minRatedShare: snap.minRatedShare || 0,
+    words: snap.scale?.words,
   }, snap.weights);
 }
 
@@ -226,7 +241,7 @@ async function reviewList(c: C, _b: any, q: Record<string, any>): Promise<Result
   const risk = (r: Doc) => (r.score?.criticalBreach ? 5 : 0) + (r.status === 'DISPUTED' ? 4 : 0) + (r.flags?.length || 0) + (r.status === 'ON_HOLD' ? 1 : 0);
   const all = await list(c.cid, 'reviews');
   const previous = (r: Doc) => {
-    const p = all.filter((x) => x.uid === r.uid && x.cycleKey < r.cycleKey && ['APPROVED', ...SHARED].includes(x.status)).sort((a, b) => b.cycleKey.localeCompare(a.cycleKey))[0];
+    const p = all.filter((x) => x.uid === r.uid && x.from < r.from && ['APPROVED', ...SHARED].includes(x.status)).sort((a, b) => String(b.from).localeCompare(String(a.from)))[0];
     return p ? visible(c, p).score?.overall ?? null : null;
   };
   const items = rows.map((r) => {
@@ -234,26 +249,29 @@ async function reviewList(c: C, _b: any, q: Record<string, any>): Promise<Result
     const bulkOk = scope !== 'mine' && scope !== 'team' && (c.isHr || c.isApprover) && !wroteOrOwns(c, r) && r.status === 'HR' && !(r.flags || []).length && !r.score?.criticalBreach;
     return { ...v, risk: risk(v), bulkOk, previousOverall: previous(r), statusText: REVIEW_WORDS[r.status] || r.status };
   }) as Doc[];
-  items.sort((a, b) => b.risk - a.risk || String(b.cycleKey).localeCompare(String(a.cycleKey)) || String(a.name).localeCompare(String(b.name)));
+  items.sort((a, b) => b.risk - a.risk || String(b.from).localeCompare(String(a.from)) || String(a.name).localeCompare(String(b.name)));
   return ok({ items });
 }
 
 async function cycleList(c: C): Promise<Result> {
   const [cycles, reviews] = await Promise.all([list(c.cid, 'cycles'), list(c.cid, 'reviews')]);
-  const items = cycles.sort((a, b) => b.key.localeCompare(a.key)).map((cy) => {
+  const items = cycles.sort((a, b) => String(b.from).localeCompare(String(a.from)) || b.key.localeCompare(a.key)).map((cy) => {
     const rs = reviews.filter((r) => r.cycleKey === cy.key);
     const count: Record<string, number> = {};
     for (const r of rs) count[r.status] = (count[r.status] || 0) + 1;
     return { ...cy, total: rs.length, count, done: rs.filter((r) => ['ACKNOWLEDGED', 'RESOLVED'].includes(r.status)).length };
   });
-  const cur = quarterOf(today()); const prev = previousQuarter(today());
-  return ok({ items, canOpen: [prev, cur].filter((q) => !cycles.some((x) => x.key === q.key)) });
+  const every = (await settingsOf(c.cid)).reviewEvery;
+  const cur = periodOf(today(), every); const prev = previousPeriod(today(), every);
+  return ok({ items, canOpen: [prev, cur].filter((q) => !cycles.some((x) => x.key === q.key) && !overlapsOpened(cycles, q)) });
 }
 
 async function cycleOpenRoute(c: C, b: any): Promise<Result> {
-  const q = quarterByKey(str(b.key, 10));
-  if (!q) return bad('Pick a quarter.');
-  if (q.from > today()) return bad('That quarter has not started yet.');
+  const q = periodByKey(str(b.key, 10));
+  if (!q) return bad('Pick a review period.');
+  if (q.from > today()) return bad('That period has not started yet.');
+  const clash = overlapsOpened(await list(c.cid, 'cycles'), q);
+  if (clash) return bad(`${clash.name} is already open and covers some of the same months.`);
   const s = await settingsOf(c.cid);
   if (!s.setupDone) return bad('Turn Performance on first (HR → Setup → Approve and turn on).');
   if (await get(c.cid, 'cycles', cycleId(c.cid, q.key))) return bad(`${q.name} is already open. Opening it again would not change anything.`);
@@ -279,7 +297,7 @@ async function reviewSelf(c: C, b: any): Promise<Result> {
   if (submit) {
     const missing = [...rv.snap.kpis.filter((k: any) => !self.kpis[k.id]).map((k: any) => k.kpi), ...rv.snap.comps.filter((x: any) => !self.comps[x.id]).map((x: any) => x.name)];
     if (missing.length) return bad(`Pick a rating (or "Not observed") for: ${missing.slice(0, 6).join('; ')}${missing.length > 6 ? ` and ${missing.length - 6} more` : ''}.`);
-    if (self.achievements.length < 10) return bad('Write a few words about what you achieved this quarter.');
+    if (self.achievements.length < 10) return bad('Write a few words about what you achieved in this period.');
   }
   const next = { ...rv, self: { ...self, submittedAt: submit ? new Date().toISOString() : '' }, ...(submit ? { status: 'MANAGER', statusOn: today() } : {}) };
   await put('reviews', next);
@@ -340,7 +358,7 @@ async function reviewManager(c: C, b: any): Promise<Result> {
     const noExample = needsExample(rv.snap.comps, m.comps, m.compNotes);
     if (noExample.length) return bad(`A behaviour rated 1, 2 or 5 needs an example you saw at work. Add one for: ${noExample.join('; ')}.`);
     if (!isDate(m.discussedOn)) return bad('Enter the date you discussed this review with the employee. The review cannot go to HR before that conversation.');
-    if (m.discussedOn > today() || m.discussedOn < rv.from) return bad('The discussion date must be between the start of the quarter and today.');
+    if (m.discussedOn > today() || m.discussedOn < rv.from) return bad('The discussion date must be between the start of the review period and today.');
     if (m.comment.length < 10) return bad('Write an overall comment (a sentence or two).');
   }
   // Flags HR should look at. They never change the score.
@@ -596,9 +614,9 @@ async function approveClean(c: C, b: any): Promise<Result> {
 
 /** A locked quarter is the final record: no edits and no amendments until an approver unlocks it. */
 async function cycleLock(c: C, b: any): Promise<Result> {
-  if (!c.isApprover) return denied('Only an authorized approver can lock or unlock a quarter.');
+  if (!c.isApprover) return denied('Only an authorized approver can lock or unlock a review period.');
   const cy = await get(c.cid, 'cycles', `${c.cid}_${str(b.key, 10)}`);
-  if (!cy) return notFound('That quarter');
+  if (!cy) return notFound('That review period');
   const locked = b.locked === true;
   if (locked) {
     const open = (await list(c.cid, 'reviews', { cycleKey: cy.key })).filter((r) => ['SELF', 'MANAGER', 'HR', 'APPROVED'].includes(r.status));
@@ -616,10 +634,10 @@ async function annual(c: C, _b: any, q: Record<string, any>): Promise<Result> {
   const year = /^\d{4}$/.test(str(q.year, 4)) ? str(q.year, 4) : today().slice(0, 4);
   const mine = uid === c.ctx.uid;
   const rows = (await list(c.cid, 'reviews', { uid })).filter((r) => r.cycleKey.startsWith(year) && (mine ? SHARED : ['APPROVED', ...SHARED]).includes(r.status))
-    .sort((a, b) => a.cycleKey.localeCompare(b.cycleKey));
+    .sort((a, b) => String(a.from).localeCompare(String(b.from)));
   const quarters = rows.map((r) => ({ id: r.id, key: r.cycleKey, name: r.cycleName, results: r.score?.results ?? null, behaviour: r.score?.behaviour ?? null, sop: r.score?.sop ?? null, overall: r.score?.overall ?? null, band: r.score?.band || '', strengths: r.manager?.strengths || '', improve: r.manager?.improve || '' }));
   const scores = quarters.map((x) => x.overall).filter((x): x is number => typeof x === 'number');
-  return ok({ year, uid, name: nameOf(c, uid), quarters, average: scores.length ? Math.round((scores.reduce((a, x) => a + x, 0) / scores.length) * 100) / 100 : null });
+  return ok({ year, uid, name: nameOf(c, uid), quarters, saved: await get(c.cid, 'annual', `${c.cid}_${uid}_${year}`), canSave: (c.isHr || c.isApprover) && !mine && rows.some((r) => SHARED.includes(r.status)), average: scores.length ? Math.round((scores.reduce((a, x) => a + x, 0) / scores.length) * 100) / 100 : null });
 }
 
 const EXTRA_ROUTES: Record<string, Route> = {

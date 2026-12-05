@@ -6,12 +6,12 @@
 import { aiEnabled, aiJson } from './openaiHelper.js';
 import { syncPlans } from './pmPlans.js';
 import {
-  DEFAULT_COMPETENCIES, KPI_SUGGESTIONS, ROLE_PRESETS, competencyProblem, isDate, kpiProblem, roleGroupProblem, unsupportedInference, vagueKpi, weightsProblem,
+  DEFAULT_COMPETENCIES, KPI_SUGGESTIONS, ROLE_PRESETS, competencyProblem, isDate, kpiProblem, DEFAULT_SCALE, isEvery, scaleProblem, roleGroupProblem, unsupportedInference, vagueKpi, weightsProblem,
   type Competency, type FrameworkVersion, type KpiDef, type RoleGroup,
 } from '../../shared/pmEngine.js';
 import {
   active, approverUids, audit, bad, clean, db, del, denied, draftFramework, get, list, lc, managerOf, notFound, num, ok, put, raise, settingsOf, slug, str, tell, today,
-  type C, type Doc, type Result, type Route, type Settings, type SopDef,
+  type C, type Doc, type Result, type Route, type Settings, type LearningItem, type SopDef,
 } from './pmCore.js';
 
 const intIn = (v: unknown, lo: number, hi: number, dflt: number) => { const n = num(v); return n === null ? dflt : Math.max(lo, Math.min(hi, Math.round(n))); };
@@ -134,6 +134,11 @@ async function setupSave(c: C, b: any): Promise<Result> {
       s.roleGroups = groups;
     }
     if (b.minRatedShare !== undefined) s.minRatedShare = intIn(b.minRatedShare, 0, 100, 50);
+    if (b.scale !== undefined) {
+      const scale = { words: strList(b.scale?.words, 40), help: strList(b.scale?.help, 200) };
+      const sp = scaleProblem(scale); if (sp) return bad(sp);
+      s.scale = JSON.stringify(scale) === JSON.stringify(DEFAULT_SCALE) ? undefined : scale;
+    }
   } else if (step === 'behaviours') {
     const comps = cleanComps(b.competencies);
     const p = competencyProblem(comps); if (p) return bad(p);
@@ -153,8 +158,10 @@ async function setupSave(c: C, b: any): Promise<Result> {
       if (new Set(checkpoints.map((p: any) => p.id)).size !== checkpoints.length) return bad(`"${d.title}": two checkpoints have the same id. Remove one and add it again.`);
       const from = str(x.effectiveFrom, 10); const review = str(x.reviewDate, 10);
       if ((from && !isDate(from)) || (review && !isDate(review))) return bad(`"${d.title}": enter dates as YYYY-MM-DD.`);
+      const videoUrl = str(x.videoUrl, 600);
+      if (videoUrl && !/^https:\/\//i.test(videoUrl)) return bad(`"${d.title}": the video link must start with https://`);
       sops.push({
-        documentId: d.documentId, title: d.title, departments: strList(x.departments), designations: strList(x.designations), critical: x.critical === true,
+        videoUrl, documentId: d.documentId, title: d.title, departments: strList(x.departments), designations: strList(x.designations), critical: x.critical === true,
         checkpoints, processOwnerUid: owner, trainingRequired: x.trainingRequired === true, effectiveFrom: from, reviewDate: review,
       });
     }
@@ -168,6 +175,24 @@ async function setupSave(c: C, b: any): Promise<Result> {
     const feed = str(b.feedUrl, 600);
     if (feed && !/^https:\/\//i.test(feed)) return bad('The evidence feed link must start with https://');
     s.feedUrl = feed; s.aiOn = b.aiOn === true;
+    if (b.reviewEvery !== undefined) {
+      if (!isEvery(b.reviewEvery)) return bad('Pick how often reviews happen.');
+      s.reviewEvery = b.reviewEvery;
+    }
+    if (b.probationDays !== undefined) {
+      const days = (Array.isArray(b.probationDays) ? b.probationDays : []).map((x: any) => Number(x));
+      if (days.length > 6 || days.some((x: number) => !Number.isInteger(x) || x < 7 || x > 730)) return bad('Probation review days: up to 6 whole numbers from 7 to 730 (for example 30, 90, 180).');
+      s.probationDays = Array.from(new Set<number>(days)).sort((x, y) => x - y);
+    }
+  } else if (step === 'learning') {
+    const items: LearningItem[] = [];
+    for (const [i, x] of (Array.isArray(b.learning) ? b.learning : []).slice(0, 100).entries() as any) {
+      const title = str(x?.title, 160); const url = str(x?.url, 600);
+      if (!title && !url) continue;
+      if (title.length < 3 || !/^https:\/\//i.test(url)) return bad(`Learning item ${i + 1}: give a title and a link that starts with https://`);
+      items.push({ id: str(x?.id, 40) || `l${i}_${Date.now().toString(36)}`, title, url, topics: strList(x?.topics).slice(0, 10) });
+    }
+    s.learning = items;
   } else if (step === 'finish') {
     if (!c.isApprover) return denied('An authorized approver turns Performance on. Press "Send for approval".');
     const r = readiness(c, s, await list(c.cid, 'templates'));
@@ -195,7 +220,7 @@ async function setupSave(c: C, b: any): Promise<Result> {
   if (s.setupDone) plans = (await syncPlans(c)).stats;
   const message = step === 'finish' ? `Turned on. ${plans ? `${plans.created} plan(s) started.` : ''}`
     : step === 'submit' ? 'Sent for approval.'
-    : s.setupDone && draftChanged(s) && step !== 'sops' && step !== 'timing' ? 'Saved. It takes effect once an approver turns it on.' : 'Saved.';
+    : s.setupDone && draftChanged(s) && step !== 'sops' && step !== 'timing' && step !== 'learning' ? 'Saved. It takes effect once an approver turns it on.' : 'Saved.';
   return ok({ settings: s, plans, changed: draftChanged(s), message });
 }
 

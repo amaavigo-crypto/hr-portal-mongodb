@@ -111,13 +111,13 @@ export const Reviews: React.FC<{ go: Go; hr: boolean; approver: boolean }> = ({ 
       <Intro title="Reviews & compare" what="Compare people side by side before approving. Risky ones are on top. Open a review to change a rating, with a reason." />
       <ResultNote note={note} />
       {hr && cy.data.canOpen.length > 0 && (
-        <Card title="Open a quarter" subtitle="Quarters also open by themselves. Never twice.">
+        <Card title="Open a review period" subtitle="Periods also open by themselves. Never twice.">
           <div className="flex flex-wrap gap-2">{cy.data.canOpen.map((q: any) => <button key={q.key} className={btnPrimary} disabled={busy} onClick={() => run(async () => { await pmService.post('cycle-open', { key: q.key }); await reloadAll(); }, `${q.name} opened.`)}>Open {q.name}</button>)}</div>
         </Card>
       )}
       <div className="flex flex-wrap gap-2 items-end">
-        {cy.data.items.length > 0 && <Field label="Quarter"><select className={input} value={cycle} onChange={(e) => setCycle(e.target.value)}><option value="">All quarters</option>{cy.data.items.map((c: any) => <option key={c.key} value={c.key}>{c.name} · {c.done}/{c.total} done{c.locked ? ' · locked' : ''}</option>)}</select></Field>}
-        {approver && chosen && <button className={btnGhost} disabled={busy} onClick={() => run(async () => { await pmService.post('cycle-lock', { key: chosen.key, locked: !chosen.locked }); await reloadAll(); }, chosen.locked ? 'Unlocked.' : 'Locked.')}><Lock className="w-4 h-4" />{chosen.locked ? 'Unlock quarter' : 'Lock quarter'}</button>}
+        {cy.data.items.length > 0 && <Field label="Review period"><select className={input} value={cycle} onChange={(e) => setCycle(e.target.value)}><option value="">All periods</option>{cy.data.items.map((c: any) => <option key={c.key} value={c.key}>{c.name} · {c.done}/{c.total} done{c.locked ? ' · locked' : ''}</option>)}</select></Field>}
+        {approver && chosen && <button className={btnGhost} disabled={busy} onClick={() => run(async () => { await pmService.post('cycle-lock', { key: chosen.key, locked: !chosen.locked }); await reloadAll(); }, chosen.locked ? 'Unlocked.' : 'Locked.')}><Lock className="w-4 h-4" />{chosen.locked ? 'Unlock period' : 'Lock period'}</button>}
       </div>
       <Tabs value={tab} onChange={setTab} items={[{ key: 'todo', label: 'Waiting for HR', count: groups.todo.length }, { key: 'progress', label: 'In progress', count: groups.progress.length }, { key: 'done', label: 'Done', count: groups.done.length }]} />
       {tab === 'todo' && groups.todo.length > 0 && (
@@ -131,7 +131,7 @@ export const Reviews: React.FC<{ go: Go; hr: boolean; approver: boolean }> = ({ 
         {rv.loading && !rv.data ? <Loading loading /> : rows.length === 0 ? <Empty text="Nothing here." /> : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm min-w-[820px]">
-              <thead><tr className="text-left text-xs text-slate-500"><th className="py-1">Person</th><th>Manager</th><th>Results</th><th>Behaviour</th><th>SOP</th><th>Overall</th><th>Last quarter</th><th>Check</th><th /></tr></thead>
+              <thead><tr className="text-left text-xs text-slate-500"><th className="py-1">Person</th><th>Manager</th><th>Results</th><th>Behaviour</th><th>SOP</th><th>Overall</th><th>Last time</th><th>Check</th><th /></tr></thead>
               <tbody>{rows.map((r) => (
                 <tr key={r.id} className="border-t border-slate-100 align-top">
                   <td className="py-2"><b>{r.name}</b><div className="text-[11px] text-slate-500">{r.cycleName}</div></td>
@@ -236,7 +236,7 @@ export const Reports: React.FC<{ hr: boolean }> = ({ hr }) => {
       <Intro title="Reports" what={`${data.scope}. Figures in groups. Averages appear only for groups of 3 or more.`} />
       <ResultNote note={note} />
       <div className="flex flex-wrap gap-2 items-end">
-        {data.cycles.length > 0 && <Field label="Quarter"><select className={input} value={cycle || data.cycle} onChange={(e) => setCycle(e.target.value)}>{data.cycles.map((c: string) => <option key={c} value={c}>{c}</option>)}</select></Field>}
+        {data.cycles.length > 0 && <Field label="Review period"><select className={input} value={cycle || data.cycle} onChange={(e) => setCycle(e.target.value)}>{data.cycles.map((c: string) => <option key={c} value={c}>{c}</option>)}</select></Field>}
         {data.departmentNames.length > 1 && <Field label="Department"><select className={input} value={dept} onChange={(e) => { setDept(e.target.value); setInsights(null); }}><option value="">All</option>{data.departmentNames.map((d: string) => <option key={d} value={d}>{d}</option>)}</select></Field>}
         <button className={btnGhost} disabled={busy} onClick={() => run(async () => { setInsights(await pmService.post('report-insights', { cycle: cycle || data.cycle, dept })); })}><Sparkles className="w-4 h-4" />Summarise</button>
         {hr && <button className={btnGhost} disabled={busy} onClick={() => run(async () => { await pmService.post('run-daily'); }, 'Daily checks done.')}><RefreshCw className="w-4 h-4" />Run the daily checks now</button>}
@@ -266,8 +266,14 @@ export const Reports: React.FC<{ hr: boolean }> = ({ hr }) => {
       </Card>
       {data.trend.length > 1 && (
         <Card title="Trend">
-          <table className="w-full text-sm"><thead><tr className="text-left text-xs text-slate-500"><th className="py-1">Quarter</th><th>Reviewed</th><th className="text-right">Average</th></tr></thead>
+          <table className="w-full text-sm"><thead><tr className="text-left text-xs text-slate-500"><th className="py-1">Period</th><th>Reviewed</th><th className="text-right">Average</th></tr></thead>
             <tbody>{data.trend.map((t: any) => <tr key={t.key} className="border-t border-slate-100"><td className="py-1.5">{t.key}</td><td>{t.reviewed}</td><td className="text-right">{score(t.average)}</td></tr>)}</tbody></table>
+        </Card>
+      )}
+      {data.quality.some((q: any) => q.done > 0) && (
+        <Card title="Rework and lateness" subtitle="From finished tasks. About the process, never part of a score.">
+          <table className="w-full text-sm"><thead><tr className="text-left text-xs text-slate-500"><th className="py-1">Period</th><th>Tasks done</th><th className="text-right">Sent back</th><th className="text-right">Late</th></tr></thead>
+            <tbody>{data.quality.filter((q: any) => q.done > 0).map((q: any) => <tr key={q.key} className="border-t border-slate-100"><td className="py-1.5">{q.key}</td><td>{q.done}</td><td className="text-right">{q.reworked}%</td><td className="text-right">{q.late}%</td></tr>)}</tbody></table>
         </Card>
       )}
       <div className="grid md:grid-cols-2 gap-4">

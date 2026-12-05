@@ -7,7 +7,8 @@ import assert from 'node:assert/strict';
 import { __useFakeAdmin } from '../api/_lib/firebaseAdmin.ts';
 import { FakeFirestore } from './fakeFirestore.ts';
 import { routePm } from '../api/_lib/pmApi.ts';
-import { addDays, istToday, previousQuarter, quarterOf, scoreReview, weightsProblem, kpiProblem, quarterByKey, needsExample, nineBoxLevel } from '../shared/pmEngine.ts';
+import { clearAccessCache } from '../api/_lib/access.ts';
+import { addDays, istToday, previousQuarter, quarterOf, scoreReview, weightsProblem, kpiProblem, quarterByKey, periodByKey, periodOf, previousPeriod, needsExample, nineBoxLevel } from '../shared/pmEngine.ts';
 
 // ---------------------------------------------------------------- pure rules
 {
@@ -356,5 +357,92 @@ async function depth() {
 
   const ins = okc(await post(AP, 'report-insights', { cycle: Q.key }));
   assert.ok(ins.insights.length > 0 && ins.ai === false);
+  await extras();
+}
+
+/** The remaining parts of the specification: scale and frequency, videos and learning, disputes, governance, sharing, year record, probation. */
+async function extras() {
+  // This section follows Bilal, whose manager is now Neha (HR).
+  const noSubscription = () => clearAccessCache();
+  noSubscription();
+  // frequency and rating names
+  const st = okc(await get(HR, 'setup')).settings;
+  no(await post(HR, 'setup-save', { step: 'timing', timing: st.timing, reviewEvery: 'WEEKLY' }), 400);
+  okc(await post(HR, 'setup-save', { step: 'timing', timing: st.timing, reviewEvery: 'HALF', probationDays: [90, 30] }));
+  assert.deepEqual(okc(await get(HR, 'setup')).settings.probationDays, [30, 90]);
+  assert.match(okc(await get(A, 'home')).periodName, /^H[12] /);
+  no(await post(HR, 'cycle-open', { key: periodOf(T, 'HALF').key }), 400, 'a half year that overlaps an opened quarter is refused');
+  assert.equal(periodByKey('2026-H2')!.from, '2026-07-01'); assert.equal(previousPeriod('2026-02-01', 'YEAR').key, '2025-Y');
+  const words = ['Not yet', 'Growing', 'On standard', 'Above', 'Outstanding'];
+  no(await post(HR, 'setup-save', { step: 'weights', weights: st.weights, scale: { words: ['a'], help: [] } }), 400);
+  okc(await post(HR, 'setup-save', { step: 'weights', weights: st.weights, scale: { words, help: words.map((w) => `${w} means this`) } }));
+  assert.equal(scoreReview({ kpis: [{ id: 'k', weight: 100, rating: 3 }], comps: [{ id: 'c', rating: 3 }], sops: [], words }, st.weights).band, 'On standard');
+
+  // induction video and learning list
+  no(await post(HR, 'setup-save', { step: 'learning', learning: [{ title: 'Writing briefs', url: 'http://x.y', topics: ['brief'] }] }), 400);
+  okc(await post(HR, 'setup-save', { step: 'learning', learning: [{ title: 'Writing briefs', url: 'https://learn.example/briefs', topics: ['brief'] }] }));
+  no(await post(HR, 'setup-save', { step: 'sops', sops: [{ documentId: 'SOP-BRIEF', departments: [], designations: [], videoUrl: 'ftp://v' }] }), 400);
+  okc(await post(HR, 'setup-save', { step: 'sops', sops: [{ documentId: 'SOP-BRIEF', departments: ['Design'], designations: [], videoUrl: 'https://video.example/induction' }] }));
+  assert.equal(okc(await get(B, 'my')).plan?.sops.find((x: any) => x.documentId === 'SOP-BRIEF')?.videoUrl, 'https://video.example/induction');
+  fdb.seed('pmDevPlans', 'g_learn', { id: 'g_learn', companyId: CID, uid: 'u_a', type: 'DEVELOPMENT', status: 'ACTIVE', objective: 'Clearer design briefs', actions: [], createdAt: T });
+  assert.equal(okc(await get(A, 'my')).growth.find((g: any) => g.id === 'g_learn').resources[0].title, 'Writing briefs');
+
+  // disputed ownership: logged, left out, settled by the manager
+  const planA = okc(await get(B, 'my')).plan;
+  const item = okc(await post(B, 'ev-add', { kpiId: planA.kpis[0].id, date: T, title: 'Shared campaign launch' })).item;
+  no(await post(A, 'ev-dispute', { id: item.id, note: 'not mine at all' }), 404);
+  okc(await post(B, 'ev-dispute', { id: item.id, note: 'Priya did most of this' }));
+  assert.ok(okc(await get(HR, 'team')).evidence.some((e: any) => e.id === item.id && e.status === 'DISPUTED'));
+  assert.ok(okc(await get(HR, 'exceptions')).items.some((x: any) => x.code === 'OWNERSHIP_DISPUTED' && x.status === 'OPEN'));
+  okc(await post(HR, 'ev-verify', { id: item.id, ok: false, note: 'Priya owned it' }));
+  assert.ok(!okc(await get(HR, 'exceptions')).items.some((x: any) => x.code === 'OWNERSHIP_DISPUTED' && x.status === 'OPEN'));
+
+  // shared behaviours: only inside the same account
+  fdb.seed('companies', CID, { id: CID, status: 'ACTIVE', name: 'Acme', accountId: 'acc1' });
+  fdb.seed('companies', 'c3', { id: 'c3', status: 'ACTIVE', name: 'Sister', accountId: 'acc1' });
+  fdb.seed('companies', 'c4', { id: 'c4', status: 'ACTIVE', name: 'Stranger', accountId: 'acc2' });
+  for (const id of ['c3', 'c4']) fdb.seed('pmSettings', id, { id, companyId: id, active: { competencies: [{ id: 'own', name: 'Ownership', standard: 'Closes things' }] } });
+  assert.deepEqual(okc(await get(HR, 'shared-behaviours')).organisations.map((o: any) => o.name), ['Sister']);
+  no(await get(A, 'shared-behaviours'), 403);
+
+  // Document Governance
+  const gov = okc(await get(HR, 'govern'));
+  assert.equal(gov.items.length, 2);
+  no(await post(HR, 'govern-register', { kind: 'competency' }), 403, 'needs the document permission');
+  const author = tok('u_hr', ['pm.manage', 'doc.create']);
+  okc(await post(author, 'govern-register', { kind: 'competency' }));
+  okc(await post(author, 'govern-register', { kind: 'kpi' }));
+  no(await post(author, 'govern-register', { kind: 'competency' }), 400, 'one version in review at a time');
+  const vid = `${CID}__HR-PM-DOC-001__1_0`;
+  const v1 = (await fdb.collection('versions').doc(vid).get()).data() as any;
+  assert.equal(v1.status, 'IN_REVIEW'); assert.match(v1.rawContent, /Outstanding|Exemplary/);
+  fdb.seed('versions', vid, { ...v1, status: 'PUBLISHED' });
+  no(await post(author, 'govern-register', { kind: 'competency' }), 400, 'nothing changed');
+
+  // year record
+  const year = Q.key.slice(0, 4);
+  fdb.seed('pmReviews', 'yr1', { id: 'yr1', companyId: CID, uid: 'u_a', name: 'Priya', cycleKey: `${year}-Q1`, cycleName: 'Q1', from: `${year}-01-01`, to: `${year}-03-31`, status: 'ACKNOWLEDGED', score: { overall: 4, band: 'Above' }, manager: { strengths: 'Reliable' } });
+  no(await post(A, 'annual-save', { uid: 'u_a', year }), 403, 'not your own');
+  okc(await post(HR, 'annual-save', { uid: 'u_a', year, comment: 'A solid year.' }));
+  assert.equal(okc(await get(A, 'my')).years[0].comment, 'A solid year.');
+  assert.ok(okc(await get(A, 'annual', { year })).saved);
+
+  // probation without HR Business Partner
+  fdb.seed('subscriptions', 'acc1', { accountId: 'acc1', status: 'ACTIVE', terms: { features: ['performance', 'documents'] }, endDate: addDays(T, 300) });
+  clearAccessCache();
+  fdb.seed('leaveProfiles', `${CID}__u_a`, { companyId: CID, uid: 'u_a', managerUid: 'u_boss', joinDate: addDays(T, -28) });
+  okc(await post(HR, 'run-daily'));
+  const due = okc(await get(BOSS, 'team')).probation;
+  if (due.length && due[0].own) {
+    assert.equal(due[0].label, 'Day 30');
+    no(await post(A, 'probation-save', { id: due[0].id }), 404);
+    no(await post(BOSS, 'probation-save', { id: due[0].id, roleFit: 'x' }), 400);
+    okc(await post(BOSS, 'probation-save', { id: due[0].id, roleFit: 'Fits the role', learning: 'Learns quickly', performance: 'Meets targets', outcome: 'ON_TRACK' }));
+    assert.equal(okc(await get(A, 'my')).probation[0].outcome, 'ON_TRACK');
+  } else assert.fail(`no probation review created ${JSON.stringify(due)}`);
+
+  const rep = okc(await get(AP, 'report'));
+  assert.ok(Array.isArray(rep.quality) && rep.quality.length > 0);
+  assert.ok(Object.keys(rep.distribution).includes('Outstanding') || Object.keys(rep.distribution).length === 5);
 }
 main().catch((e) => { console.error(e); process.exit(1); });

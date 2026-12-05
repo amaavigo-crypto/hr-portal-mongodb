@@ -5,7 +5,7 @@ import { Loading, useLoad } from '../common/loadUi';
 import { Card, Field, Notice, btnGhost, btnPrimary, input, todayIst, useRunner, ConfirmButton } from '../leave/ui';
 import { Pill } from '../common/loadUi';
 import { Chips, Empty, Explain, GuardedButton, Intro, ResultNote, Tabs } from './common';
-import { COMP_GROUPS, competencyProblem, groupOf, kpiProblem, roleGroupProblem, weightsProblem, type KpiDef } from '../../../shared/pmEngine';
+import { COMP_GROUPS, competencyProblem, groupOf, kpiProblem, roleGroupProblem, weightsProblem, type KpiDef, DEFAULT_SCALE, EVERY_WORDS } from '../../../shared/pmEngine';
 
 const STEPS = [
   { key: 'settings', label: '1. Check settings' }, { key: 'templates', label: '2. Goal templates' }, { key: 'finish', label: '3. Approve and turn on' },
@@ -43,7 +43,7 @@ const SettingsStep: React.FC<{ data: any; reload: () => void; next: () => void }
     <div className="space-y-4">
       <Card>
         <div className="grid grid-cols-3 gap-2">{parts.map(([v, l]) => <div key={l} className="rounded-xl bg-slate-50 p-3 text-center"><div className="text-2xl font-extrabold text-slate-900">{v}%</div><div className="text-xs text-slate-500">{l}</div></div>)}</div>
-        <p className="text-sm text-slate-600 mt-3">{s.competencies.length} behaviours in {groups} groups · quarterly reviews, monthly check-ins · {s.sops.length} SOP(s) from Document Governance</p>
+        <p className="text-sm text-slate-600 mt-3">{s.competencies.length} behaviours in {groups} groups · reviews {EVERY_WORDS[(s.reviewEvery || 'QUARTER') as keyof typeof EVERY_WORDS].toLowerCase()}, monthly check-ins · {s.sops.length} SOP(s) from Document Governance</p>
         <div className="flex flex-wrap gap-2 mt-3">
           {data.canEdit && <button className={btnGhost} aria-expanded={advanced} onClick={() => setAdvanced(!advanced)}>{advanced ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}{advanced ? 'Hide advanced' : 'Change settings (advanced)'}</button>}
           <button className={btnPrimary} onClick={next}>Looks right, continue</button>
@@ -52,13 +52,15 @@ const SettingsStep: React.FC<{ data: any; reload: () => void; next: () => void }
       </Card>
       {advanced && data.canEdit && (
         <>
-          <Tabs value={tab} onChange={setTab} items={[{ key: 'weights', label: 'Weights' }, { key: 'behaviours', label: 'Behaviours' }, { key: 'sops', label: 'SOPs' }, { key: 'timing', label: 'Timing & extras' }]} />
+          <Tabs value={tab} onChange={setTab} items={[{ key: 'weights', label: 'Weights' }, { key: 'behaviours', label: 'Behaviours' }, { key: 'sops', label: 'SOPs' }, { key: 'learning', label: 'Learning' }, { key: 'timing', label: 'Timing & extras' }]} />
           {tab === 'weights' && <Weights data={data} reload={reload} />}
           {tab === 'behaviours' && <Behaviours data={data} reload={reload} />}
           {tab === 'sops' && <Sops data={data} reload={reload} />}
+          {tab === 'learning' && <Learning data={data} reload={reload} />}
           {tab === 'timing' && <Timing data={data} reload={reload} />}
         </>
       )}
+      {s.setupDone && data.canEdit && <Governance />}
       {s.history?.length > 0 && (
         <Card title="Versions" subtitle="Each approved version is kept.">
           {[...(s.scheduled ? [s.scheduled] : []), s.active, ...s.history].filter(Boolean).map((v: any) => (
@@ -84,6 +86,7 @@ const Weights: React.FC<{ data: any; reload: () => void }> = ({ data, reload }) 
   const [w, setW] = useState({ ...data.settings.weights });
   const [groups, setGroups] = useState<any[]>(data.settings.roleGroups.map((g: any) => ({ ...g, weights: { ...g.weights } })));
   const [min, setMin] = useState<number>(data.settings.minRatedShare);
+  const [scale, setScale] = useState(() => { const x = data.settings.scale || DEFAULT_SCALE; return { words: [...x.words], help: [...x.help] }; });
   const { busy, note, run } = useRunner();
   const problem = weightsProblem(toNum(w)) || roleGroupProblem(groups.map((g) => ({ ...g, weights: toNum(g.weights) })));
   const setG = (i: number, patch: any) => setGroups(groups.map((g, j) => (j === i ? { ...g, ...patch } : g)));
@@ -102,9 +105,17 @@ const Weights: React.FC<{ data: any; reload: () => void }> = ({ data, reload }) 
         <button className={btnGhost} onClick={() => setGroups([...groups, { id: `g_${Date.now().toString(36)}`, name: '', designations: [], weights: { ...w } }])}><Plus className="w-4 h-4" />Add a role group</button>
       </div>
       <div className="max-w-xs mt-4"><Field label="Minimum goals rated before a score counts (% of goal weight)" hint="0 switches this rule off."><input type="number" min={0} max={100} className={input} value={min} onChange={(e) => setMin(Number(e.target.value))} /></Field></div>
+      <h4 className="text-sm font-bold mt-4">Rating names (1 to 5)</h4>
+      <div className="space-y-1.5 mt-2">{scale.words.map((w2: string, i: number) => (
+        <div key={i} className="grid grid-cols-[24px_1fr_2fr] gap-2 items-center">
+          <b className="text-sm">{i + 1}</b>
+          <input aria-label={`Name for ${i + 1}`} className={input} value={w2} onChange={(e) => setScale({ ...scale, words: scale.words.map((y: string, j: number) => (j === i ? e.target.value : y)) })} />
+          <input aria-label={`Meaning of ${i + 1}`} className={input} value={scale.help[i]} onChange={(e) => setScale({ ...scale, help: scale.help.map((y: string, j: number) => (j === i ? e.target.value : y)) })} />
+        </div>
+      ))}</div>
       <p className={`text-xs font-bold mt-2 ${problem ? 'text-rose-700' : 'text-emerald-700'}`}>{problem || 'Weights add up ✓'}</p>
       <ResultNote note={note} />
-      <div className="mt-2"><GuardedButton busy={busy} missing={problem ? [problem.replace(/\.$/, '')] : []} onClick={() => run(async () => { await pmService.post('setup-save', { step: 'weights', weights: toNum(w), roleGroups: groups.map((g) => ({ ...g, weights: toNum(g.weights) })), minRatedShare: min }); await reload(); }, 'Saved.')}>Save</GuardedButton></div>
+      <div className="mt-2"><GuardedButton busy={busy} missing={problem ? [problem.replace(/\.$/, '')] : []} onClick={() => run(async () => { await pmService.post('setup-save', { step: 'weights', weights: toNum(w), roleGroups: groups.map((g) => ({ ...g, weights: toNum(g.weights) })), minRatedShare: min, scale }); await reload(); }, 'Saved.')}>Save</GuardedButton></div>
     </Card>
   );
 };
@@ -114,10 +125,17 @@ const Behaviours: React.FC<{ data: any; reload: () => void }> = ({ data, reload 
   const [extras, setExtras] = useState<boolean>(data.settings.managerExtras !== false);
   const { busy, note, run } = useRunner();
   const named = list.filter((x) => x.name.trim());
+  const sisters = useLoad(() => pmService.get('shared-behaviours'), []);
   const problem = competencyProblem(named);
   const set = (i: number, patch: any) => setList(list.map((y, j) => (j === i ? { ...y, ...patch } : y)));
   return (
     <Card title="Behaviours" subtitle="Weight 1–10 (how much it counts against the others). Expected 1–5 (the level the role needs).">
+      {sisters.data?.organisations?.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 mb-3">
+          {sisters.data.organisations.map((o: any) => <button key={o.id} type="button" className={btnGhost} onClick={() => setList(o.competencies.map((x: any) => ({ ...x, group: groupOf(x), weight: x.weight || 1, expected: x.expected || 3 })))}>Use the list from {o.name}</button>)}
+          <span className="text-xs text-slate-500">Replaces the list below. Nothing changes until you save and it is approved.</span>
+        </div>
+      )}
       <div className="space-y-2">{list.map((x, i) => (
         <div key={x.id} className="grid md:grid-cols-[1fr_1.6fr_150px_70px_70px_auto] gap-2 items-end">
           <Field label="Name"><input className={input} value={x.name} onChange={(e) => set(i, { name: e.target.value })} /></Field>
@@ -159,6 +177,7 @@ const Sops: React.FC<{ data: any; reload: () => void }> = ({ data, reload }) => 
             <div className="flex flex-wrap gap-1">{data.departments.map((d: string) => <Toggle key={d} on={x.departments.includes(d)} onClick={() => toggle(i, 'departments', d)}>{d}</Toggle>)}</div>
             <div className="text-xs text-slate-500">Only these designations (optional):</div>
             <div className="flex flex-wrap gap-1">{data.designations.map((d: any) => <Toggle key={d.designation} on={x.designations.includes(d.designation)} onClick={() => toggle(i, 'designations', d.designation)}>{d.designation}</Toggle>)}</div>
+            <Field label="Induction video link (optional)"><input className={input} placeholder="https://…" value={x.videoUrl || ''} onChange={(e) => set(i, { videoUrl: e.target.value })} /></Field>
             <div className="grid md:grid-cols-3 gap-2">
               <Field label="Process owner"><select className={input} value={x.processOwnerUid || ''} onChange={(e) => set(i, { processOwnerUid: e.target.value })}><option value="">Manager answers</option>{data.people.map((p: any) => <option key={p.uid} value={p.uid}>{p.name}</option>)}</select></Field>
               <Field label="Applies from"><input type="date" className={input} value={x.effectiveFrom || ''} onChange={(e) => set(i, { effectiveFrom: e.target.value })} /></Field>
@@ -264,17 +283,67 @@ const Templates: React.FC<{ data: any; reload: () => void; next: () => void }> =
   );
 };
 
+const Learning: React.FC<{ data: any; reload: () => void }> = ({ data, reload }) => {
+  const [list, setList] = useState<any[]>(() => (data.settings.learning || []).map((x: any) => ({ ...x, topics: x.topics.join(', ') })));
+  const { busy, note, run } = useRunner();
+  const set = (i: number, patch: any) => setList(list.map((y, j) => (j === i ? { ...y, ...patch } : y)));
+  return (
+    <Card title="Learning materials" subtitle="Your approved list. A growth plan suggests an item when one of its topics appears in what needs work.">
+      <div className="space-y-2">{list.map((x, i) => (
+        <div key={x.id} className="grid md:grid-cols-[1fr_1.4fr_1.2fr_auto] gap-2">
+          <input aria-label="Title" className={input} placeholder="Title" value={x.title} onChange={(e) => set(i, { title: e.target.value })} />
+          <input aria-label="Link" className={input} placeholder="https://…" value={x.url} onChange={(e) => set(i, { url: e.target.value })} />
+          <input aria-label="Topics" className={input} placeholder="Topics, comma-separated" value={x.topics} onChange={(e) => set(i, { topics: e.target.value })} />
+          <button aria-label="Remove" className={btnGhost} onClick={() => setList(list.filter((_, j) => j !== i))}><Trash2 className="w-4 h-4" /></button>
+        </div>
+      ))}</div>
+      <button className={`${btnGhost} mt-2`} onClick={() => setList([...list, { id: `l_${Date.now().toString(36)}`, title: '', url: '', topics: '' }])}><Plus className="w-4 h-4" />Add material</button>
+      <ResultNote note={note} />
+      <div className="mt-2"><button className={btnPrimary} disabled={busy} onClick={() => run(async () => { await pmService.post('setup-save', { step: 'learning', learning: list.map((x) => ({ ...x, topics: x.topics.split(',').map((t: string) => t.trim()).filter(Boolean) })) }); await reload(); }, 'Saved.')}>Save</button></div>
+    </Card>
+  );
+};
+
+/** Controlled copies of the approved framework and KPI sheet, reviewed and published in Documents. */
+const Governance: React.FC = () => {
+  const { data, reload } = useLoad(() => pmService.get('govern'), []);
+  const { busy, note, run } = useRunner();
+  if (!data?.available) return null;
+  return (
+    <Card title="Document Governance" subtitle="Send a controlled copy for review. It is published from Documents.">
+      <ResultNote note={note} />
+      {data.items.map((x: any) => {
+        const waiting = x.status === 'IN_REVIEW';
+        const upToDate = !!x.version && !x.changed && x.status !== 'REVISION_REQUIRED';
+        return (
+          <div key={x.kind} className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 first:border-t-0 py-2 text-sm">
+            <span><b>{x.title}</b> <span className="text-xs text-slate-500">{x.code}{x.version ? ` · v${x.version} · ${x.status.replace(/_/g, ' ').toLowerCase()}` : ' · not registered'}{x.changed ? ' · settings changed since' : ''}</span></span>
+            {data.canRegister && x.ready && !waiting && !upToDate && <button className={btnGhost} disabled={busy} onClick={() => run(async () => { await pmService.post('govern-register', { kind: x.kind }); await reload(); }, 'Sent for review in Documents.')}>{x.version ? 'Send new version' : 'Register'}</button>}
+          </div>
+        );
+      })}
+      {!data.canRegister && <p className="text-xs text-slate-500 mt-1">Needs the permission to create documents.</p>}
+    </Card>
+  );
+};
+
 const Timing: React.FC<{ data: any; reload: () => void }> = ({ data, reload }) => {
   const s = data.settings;
   const [t, setT] = useState({ ...s.timing });
   const [feedUrl, setFeedUrl] = useState(s.feedUrl || '');
   const [aiOn, setAiOn] = useState(!!s.aiOn);
+  const [reviewEvery, setReviewEvery] = useState<string>(s.reviewEvery || 'QUARTER');
+  const [probation, setProbation] = useState<string>((s.probationDays || []).join(', '));
   const { busy, note, run } = useRunner();
   const n = (k: keyof typeof t, label: string, hint: string) => <Field label={label} hint={hint}><input type="number" min={0} max={30} className={input} value={t[k]} onChange={(e) => setT({ ...t, [k]: Number(e.target.value) })} /></Field>;
   return (
     <Card title="Timing and extras" subtitle="The system chases people for you.">
+      <div className="grid md:grid-cols-2 gap-3 mb-3">
+        <Field label="Formal reviews" hint="Applies to periods opened from now on"><select className={input} value={reviewEvery} onChange={(e) => setReviewEvery(e.target.value)}>{Object.entries(EVERY_WORDS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
+        <Field label="Probation review on days after joining" hint="Example: 30, 90, 180. Empty = off. Not used if HR Business Partner runs probation."><input className={input} value={probation} onChange={(e) => setProbation(e.target.value)} /></Field>
+      </div>
       <div className="grid md:grid-cols-3 gap-3">
-        {n('selfDays', 'Days for the self-review', 'After the quarter opens')}
+        {n('selfDays', 'Days for the self-review', 'After the period opens')}
         {n('managerDays', 'Days for the manager', 'After the self-review deadline')}
         {n('hrDays', 'Days for HR approval', 'After the manager deadline')}
         {n('publishDelayDays', 'Share with employee after (days)', '0 = share as soon as approved')}
@@ -285,7 +354,7 @@ const Timing: React.FC<{ data: any; reload: () => void }> = ({ data, reload }) =
       {s.feedLast && <p className="text-[11px] text-slate-500">Last read: {s.feedLast}</p>}
       <label className="flex items-center gap-2 text-sm mt-2"><input type="checkbox" checked={aiOn} disabled={!data.aiAvailable} onChange={(e) => setAiOn(e.target.checked)} />Use AI for draft review text, KPI wording and report summaries {data.aiAvailable ? '(never rates, never decides, never sees names)' : '(AI is not configured on this server)'}</label>
       <ResultNote note={note} />
-      <div className="mt-3"><button className={btnPrimary} disabled={busy} onClick={() => run(async () => { await pmService.post('setup-save', { step: 'timing', timing: t, feedUrl, aiOn }); await reload(); }, 'Saved.')}>Save</button></div>
+      <div className="mt-3"><button className={btnPrimary} disabled={busy} onClick={() => run(async () => { await pmService.post('setup-save', { step: 'timing', timing: t, feedUrl, aiOn, reviewEvery, probationDays: probation.split(',').map((x) => x.trim()).filter(Boolean).map(Number) }); await reload(); }, 'Saved.')}>Save</button></div>
     </Card>
   );
 };
@@ -316,7 +385,7 @@ const Finish: React.FC<{ data: any; reload: () => void }> = ({ data, reload }) =
       <div className="mt-3">
         <Explain title="What happens after turning on?">
           <p>Every employee gets a plan from their designation's template. Managers are asked to set targets. Anything missing shows as "on hold" with the reason and starts by itself when fixed.</p>
-          <p>A daily check handles joiners, role changes, new SOP versions, check-ins, reminders, quarter reviews and sharing.</p>
+          <p>A daily check handles joiners, role changes, new SOP versions, check-ins, reminders, performance reviews and sharing.</p>
         </Explain>
       </div>
     </Card>

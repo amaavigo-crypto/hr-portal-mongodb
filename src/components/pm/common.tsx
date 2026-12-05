@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Info, ChevronDown, ChevronRight, Lock } from 'lucide-react';
 import { Notice, btnPrimary, btnGhost, input, Field } from '../leave/ui';
 import { Pill } from '../common/loadUi';
-import { RATING_HELP, RATING_WORDS, PLAN_WORDS, REVIEW_WORDS, GROWTH_STATUS_WORDS, SOP_WORDS, type SopResult } from '../../../shared/pmEngine';
+import { DEFAULT_SCALE, PLAN_WORDS, REVIEW_WORDS, GROWTH_STATUS_WORDS, SOP_WORDS, type RatingScale, type SopResult } from '../../../shared/pmEngine';
 
 /** One short sentence at the top of every screen: what this is and what to do. */
 export const Intro: React.FC<{ title: string; what: string; todo?: string }> = ({ title, what, todo }) => (
@@ -26,13 +26,18 @@ export const Explain: React.FC<{ title?: string; children: React.ReactNode }> = 
   );
 };
 
+/** The names of the five levels: the company's own, or the defaults. */
+export const ScaleContext = React.createContext<RatingScale>(DEFAULT_SCALE);
+
 /** 1 to 5 as big buttons with words, plus "Not observed". Nothing is chosen until the person chooses. Hover shows what each number means. */
-export const RatingPick: React.FC<{ value: unknown; onChange: (v: number | 'NO' | null) => void; disabled?: boolean; label?: string }> = ({ value, onChange, disabled, label }) => (
+export const RatingPick: React.FC<{ value: unknown; onChange: (v: number | 'NO' | null) => void; disabled?: boolean; label?: string }> = ({ value, onChange, disabled, label }) => {
+  const scale = React.useContext(ScaleContext);
+  return (
   <div role="radiogroup" aria-label={label || 'Rating'} className="flex flex-wrap gap-1.5">
     {[1, 2, 3, 4, 5].map((n) => (
-      <button key={n} type="button" role="radio" aria-checked={value === n} disabled={disabled} title={RATING_HELP[n]} onClick={() => onChange(value === n ? null : n)}
+      <button key={n} type="button" role="radio" aria-checked={value === n} disabled={disabled} title={scale.help[n - 1]} onClick={() => onChange(value === n ? null : n)}
         className={`px-2.5 py-1.5 rounded-lg border text-xs font-bold text-left leading-tight transition-colors disabled:opacity-60 ${value === n ? 'bg-[#6050D0] border-[#6050D0] text-white' : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'}`}>
-        <span className="text-sm">{n}</span><span className="block text-[10px] font-medium opacity-90">{RATING_WORDS[n]}</span>
+        <span className="text-sm">{n}</span><span className="block text-[10px] font-medium opacity-90">{scale.words[n - 1]}</span>
       </button>
     ))}
     <button type="button" role="radio" aria-checked={value === 'NO'} disabled={disabled} title="No evidence either way. Left out of the score, never counted as 0." onClick={() => onChange(value === 'NO' ? null : 'NO')}
@@ -40,9 +45,10 @@ export const RatingPick: React.FC<{ value: unknown; onChange: (v: number | 'NO' 
       Not observed<span className="block text-[10px] font-medium opacity-90">Left out, not zero</span>
     </button>
   </div>
-);
+  );
+};
 
-export const ratingText = (v: unknown) => (v === 'NO' ? 'Not observed' : typeof v === 'number' ? `${v} · ${RATING_WORDS[v]}` : '-');
+export const ratingText = (v: unknown, words: string[] = DEFAULT_SCALE.words) => (v === 'NO' ? 'Not observed' : typeof v === 'number' ? `${v} · ${words[v - 1]}` : '-');
 
 export const SopPick: React.FC<{ value: unknown; onChange: (v: SopResult) => void; disabled?: boolean }> = ({ value, onChange, disabled }) => (
   <div className="flex flex-wrap gap-1.5" role="radiogroup">

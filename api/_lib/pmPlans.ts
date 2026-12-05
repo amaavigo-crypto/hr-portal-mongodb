@@ -45,7 +45,7 @@ export function sopsFor(s: Settings, p: Person, docs: Docs, prev: any[] = []) {
       return {
         documentId: x.documentId, title: d?.title || x.title, versionId, versionNumber: d?.versionNumber || old?.versionNumber || '', critical: x.critical,
         assignedOn: same ? old.assignedOn : today(), openedAt: same ? old.openedAt || '' : '', ackAt: same ? old.ackAt || '' : '', changed: !!old && !same,
-        checkpoints: x.checkpoints || [], processOwnerUid: x.processOwnerUid || '', trainingRequired: !!x.trainingRequired,
+        checkpoints: x.checkpoints || [], processOwnerUid: x.processOwnerUid || '', trainingRequired: !!x.trainingRequired, videoUrl: x.videoUrl || '',
       };
     });
 }

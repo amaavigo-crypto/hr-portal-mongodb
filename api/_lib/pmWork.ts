@@ -47,11 +47,12 @@ async function evVerify(c: C, b: any): Promise<Result> {
   if (!ev) return notFound('That work item');
   if (ev.uid === c.ctx.uid) return denied('You cannot verify your own work.');
   if (!isManagerOf(c, ev.uid) && !c.isHr) return denied('Only this person\'s manager can verify their work.');
-  if (ev.status !== 'PENDING') return bad('This item was already checked.');
+  if (ev.status !== 'PENDING' && ev.status !== 'DISPUTED') return bad('This item was already checked.');
   const good = b.ok === true; const note = str(b.note, 300);
   if (!good && note.length < 3) return bad('Say briefly why this does not count, so the employee knows.');
   const next = await put('evidence', { ...ev, status: good ? 'VERIFIED' : 'REJECTED', verifiedBy: c.who, verifiedAt: new Date().toISOString(), note });
   await audit(c, ev.id, good ? 'EVIDENCE_VERIFIED' : 'EVIDENCE_REJECTED', note, ev.uid);
+  if (ev.status === 'DISPUTED') await clear(c, 'OWNERSHIP_DISPUTED', ev.id, good ? 'Settled: it counts.' : `Settled: it does not count. ${note}`);
   return ok({ item: next, message: good ? 'Verified.' : 'Marked as not counting.' });
 }
 
@@ -62,6 +63,19 @@ async function evDelete(c: C, b: any): Promise<Result> {
   await del('evidence', ev.id);
   await audit(c, ev.id, 'EVIDENCE_DELETED', ev.title, ev.uid);
   return ok({ message: 'Deleted.' });
+}
+
+/** "This was not (only) my work." Logged, and left out until the manager settles it. */
+async function evDispute(c: C, b: any): Promise<Result> {
+  const ev = await get(c.cid, 'evidence', str(b.id, 120));
+  if (!ev || (ev.uid !== c.ctx.uid && !isManagerOf(c, ev.uid))) return notFound('That work item');
+  if (ev.status !== 'PENDING' && ev.status !== 'VERIFIED') return bad('This item cannot be disputed now.');
+  const note = str(b.note, 300);
+  if (note.length < 5) return bad('Say briefly who else was involved or why it is not theirs.');
+  const next = await put('evidence', { ...ev, status: 'DISPUTED', disputeNote: note, disputedBy: c.who, disputedOn: today() });
+  await audit(c, ev.id, 'EVIDENCE_DISPUTED', note, ev.uid);
+  await raise(c, 'OWNERSHIP_DISPUTED', ev.id, { subjectUid: ev.uid, text: `${c.who} disputes the ownership of "${ev.title}": ${note}`, notify: [managerOf(c, ev.uid)].filter((u) => u && u !== c.ctx.uid) });
+  return ok({ item: next, message: 'Marked as disputed. It is left out until the manager settles it.' });
 }
 
 // ------------------------------------------------------------------ import (CSV upload, or a Google Sheet read every day)
@@ -226,6 +240,7 @@ async function checkinList(c: C, _b: any, q: Record<string, any>): Promise<Resul
 export const WORK_ROUTES: Record<string, Route> = {
   'ev-add': { method: 'POST', who: 'any', run: (c, b) => evAdd(c, b) },
   'ev-verify': { method: 'POST', who: 'any', run: (c, b) => evVerify(c, b) },
+  'ev-dispute': { method: 'POST', who: 'any', run: (c, b) => evDispute(c, b) },
   'ev-delete': { method: 'POST', who: 'any', run: (c, b) => evDelete(c, b) },
   'ev-import': { method: 'POST', who: 'any', run: (c, b) => evImport(c, b) },
   'checkin-save': { method: 'POST', who: 'any', run: (c, b) => checkinSave(c, b) },
