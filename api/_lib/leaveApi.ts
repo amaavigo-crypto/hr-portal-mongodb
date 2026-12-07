@@ -1892,6 +1892,11 @@ export async function routeLeave(r: LeaveRequestIn): Promise<Result> {
       return { ...result, json: { ...result.json, billing: billing.json } };
     }
 
+    if (r.action === 'biometric-agent-claim' || r.action === 'biometric-agent-poll') {
+      if (r.method !== 'POST') return fail(405, 'Method not allowed.');
+      const agent=await import('./biometricAgentApi.js');
+      return r.action==='biometric-agent-claim'?await agent.claimPair(body):await agent.agentPoll(r.headers,body);
+    }
     if (r.action === 'biometric-ingest') {
       if (r.method !== 'POST') return fail(405, 'Method not allowed.');
       return await (await import('./biometricApi.js')).receiveBiometric(r.headers, body);
@@ -1935,6 +1940,10 @@ export async function routeLeave(r: LeaveRequestIn): Promise<Result> {
       case 'doc-set': if (POST) return await docSet(who, body); break;
       case 'doc-get': if (GET) return await docGet(who, r.query); break;
       case 'team-calendar': if (GET) return await teamCalendar(who, r.query); break;
+      case 'biometric-agents': if (GET) { if (!who.canManage) return fail(403, 'Only HR can manage devices.'); return await (await import('./biometricAgentApi.js')).listAgents(who.cid); } break;
+      case 'biometric-agent-create': if (POST) { if (!who.canManage) return fail(403, 'Only HR can manage devices.'); return await (await import('./biometricAgentApi.js')).createPair(who.cid,who.ctx.uid,body); } break;
+      case 'biometric-agent-edit': if (POST) { if (!who.canManage) return fail(403, 'Only HR can manage devices.'); return await (await import('./biometricAgentApi.js')).editAgent(who.cid,who.ctx.uid,body); } break;
+      case 'biometric-agent-revoke': if (POST) { if (!who.canManage) return fail(403, 'Only HR can manage devices.'); return await (await import('./biometricAgentApi.js')).revokeAgent(who.cid,body); } break;
       case 'biometric-directory': if (GET) { if (!who.canManage) return fail(403, 'Only HR can manage biometric devices.'); return await (await import('./biometricApi.js')).biometricDirectory(who.cid); } break;
       case 'biometric-map': if (POST) { if (!who.canManage) return fail(403, 'Only HR can map biometric users.'); return await (await import('./biometricApi.js')).mapBiometric(who.cid, who.ctx.uid, body); } break;
       case 'biometric-overview': if (GET) { if (!who.canReport) return fail(403, 'Attendance report permission required.'); return await (await import('./biometricApi.js')).biometricReport(who.cid, r.query, true); } break;

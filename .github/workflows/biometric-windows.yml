@@ -1,0 +1,27 @@
+name: Build biometric Windows agent
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'connectors/biometric-python/**'
+      - '.github/workflows/biometric-windows.yml'
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r connectors/biometric-python/requirements.txt pyinstaller==6.11.1 tzdata
+      - run: python -m py_compile connectors/biometric-python/agent.py
+      - run: python -m PyInstaller --onefile --windowed --name AmaavigoBiometric --collect-data tzdata --collect-submodules zk connectors/biometric-python/agent.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AmaavigoBiometric-Windows
+          path: dist/AmaavigoBiometric.exe
+          if-no-files-found: error
+          retention-days: 30

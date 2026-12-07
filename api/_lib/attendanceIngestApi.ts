@@ -86,6 +86,7 @@ export async function ingestWithKey(headers: Record<string, any>, body: any): Pr
   const key = str(headers['x-api-key'] ?? headers['X-Api-Key'], 80);
   const owner = await companyOfKey(key);
   if (!owner) return fail(401, 'Invalid or revoked API key.');
+  if ((await db().collection('attendanceApiKeys').doc(owner.id).get()).data()?.agentConfig) return fail(403, 'Managed biometric keys can only upload raw biometric scans.');
   const parsed = parseJson(body?.logs);
   if (!parsed.punches.length) return fail(400, parsed.problems[0] || 'No valid punches were sent.');
   const result = await applyPunches(owner.cid, parsed, 'DEVICE');
@@ -104,7 +105,7 @@ export async function importCsv(cid: string, body: any): Promise<Result> {
 
 export async function listKeys(cid: string): Promise<Result> {
   const snap = await db().collection('attendanceApiKeys').where('companyId', '==', cid).get();
-  const items = snap.docs.map((d: any) => { const x = d.data(); return { id: d.id, label: x.label, prefix: x.prefix, active: x.active !== false, createdAt: x.createdAt, lastUsedAt: x.lastUsedAt || '' }; })
+  const items = snap.docs.filter(d=>!d.data()?.agentConfig&&!d.data()?.pairClaimedHash).map((d: any) => { const x = d.data(); return { id: d.id, label: x.label, prefix: x.prefix, active: x.active !== false, createdAt: x.createdAt, lastUsedAt: x.lastUsedAt || '' }; })
     .sort((a: any, b: any) => String(b.createdAt).localeCompare(String(a.createdAt)));
   return ok({ items });
 }

@@ -1,0 +1,25 @@
+import React,{useEffect,useState} from 'react';
+import {apiJson} from '../../services/apiClient';
+import {Card,btnPrimary,btnGhost,btnDanger,input} from './ui';
+const empty={label:'',ip:'',port:4370,interval:30,days:30};
+export const BiometricAgents:React.FC=()=>{
+ const [form,setForm]=useState(empty),[items,setItems]=useState<any[]>([]),[code,setCode]=useState(''),[expires,setExpires]=useState(''),[edit,setEdit]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[notice,setNotice]=useState('');
+ const load=async()=>{try{const r=await apiJson<any>('/api/leave/biometric-agents');setItems(r.items);}catch(e:any){setError(e.message);}};
+ useEffect(()=>{void load();const t=setInterval(load,15000);return()=>clearInterval(t);},[]);
+ const submit=async()=>{if(edit&&!window.confirm('Change settings only for the SAME physical terminal. A replacement terminal requires a new pairing to protect historical mappings. Continue?'))return;setBusy(true);setError('');setNotice('');try{
+  const r=await apiJson<any>(edit?'/api/leave/biometric-agent-edit':'/api/leave/biometric-agent-create',{...form,...(edit?{id:edit}:{})});
+  if(edit){setNotice('Settings updated. The agent fetches these on its next check.');setEdit('');}else{setCode(r.code);setExpires(r.expiresAt);}
+  setForm(empty);await load();
+ }catch(e:any){setError(e.message);}finally{setBusy(false);}};
+ const field=(key:keyof typeof empty,label:string,type='text')=><label className="text-xs font-semibold space-y-1"><span>{label}</span><input className={input} type={type} value={form[key]} onChange={e=>setForm(f=>({...f,[key]:type==='number'?Number(e.target.value):e.target.value}))}/></label>;
+ return <Card title="Managed biometric devices (Python pilot)" subtitle="Add a compatible office terminal. Pair its Windows agent once; manage connection details here.">
+ <div className="space-y-4">
+ {error&&<p className="text-xs text-rose-700" role="alert">{error}</p>}{notice&&<p className="text-xs text-emerald-700">{notice}</p>}
+ <div className="grid gap-3 sm:grid-cols-2">{field('label','Device name')}{field('ip','Private IPv4 address')}{field('port','Port','number')}{field('days','History (days)','number')}
+ <label className="text-xs font-semibold space-y-1"><span>Sync interval</span><select className={input} value={form.interval} onChange={e=>setForm(f=>({...f,interval:Number(e.target.value)}))}>{[5,15,30,60].map(n=><option key={n} value={n}>{n} minutes</option>)}</select></label></div>
+ <div className="flex flex-wrap gap-2"><button className={btnPrimary} disabled={busy} onClick={submit}>{edit?'Save changes':'Add device & generate pairing code'}</button>{edit&&<button className={btnGhost} onClick={()=>{setEdit('');setForm(empty);}}>Cancel edit</button>}<a className={btnGhost} href="https://github.com/amaavigo-crypto/hr-portal-mongodb/actions/workflows/biometric-windows.yml" target="_blank" rel="noreferrer">Get Windows agent build</a><button className={btnGhost} onClick={()=>void load()}>Refresh</button></div>
+ {code&&<div className="border rounded-lg p-3 bg-slate-50 space-y-2"><p className="text-xs font-bold">One-time pairing code · expires {new Date(expires).toLocaleTimeString()}</p><code className="block text-xs break-all">{code}</code><div className="flex gap-2"><button className={btnGhost} onClick={()=>navigator.clipboard?.writeText(code)}>Copy code</button><button className={btnGhost} onClick={()=>setCode('')}>Hide code</button></div><p className="text-xs text-slate-500">Open the Windows agent, enter this portal URL and the code. Keep the code private.</p></div>}
+ <div className="space-y-2">{items.map(d=>{const expired=d.pending&&Date.parse(d.expiresAt)<=Date.now(),fresh=Date.now()-Date.parse(d.lastSeen)<180000;return <div key={d.id} className="border rounded-lg p-3 flex flex-wrap gap-3 items-center"><div className="flex-1 min-w-[180px]"><b className="text-sm">{d.label}</b><p className="text-xs text-slate-500">{d.ip}:{d.port} · every {d.interval} min</p><p className="text-xs">{d.pending?(expired?'Pairing expired':'Awaiting pairing'):!d.active?'Revoked':fresh?(d.state==='error'?'Agent reports error':'Agent connected'):'Agent offline / not yet checked in'}</p><p className="text-xs text-slate-500">Last successful sync: {d.lastSync?new Date(d.lastSync).toLocaleString():'Never'}</p></div>{d.active&&<button className={btnGhost} onClick={()=>{setEdit(d.id);setForm({label:d.label,ip:d.ip,port:d.port,interval:d.interval,days:d.days});}}>Edit</button>}{(d.active||d.pending)&&<button className={btnDanger} onClick={async()=>{if(!window.confirm('Revoke this connection? Existing attendance records will be retained.'))return;try{await apiJson('/api/leave/biometric-agent-revoke',{id:d.id});await load();}catch(e:any){setError(e.message);}}}>Revoke</button>}</div>})}{!items.length&&<p className="text-xs text-slate-500">No managed devices yet.</p>}</div>
+ <p className="text-xs text-slate-500">Pilot: one agent installation per terminal, Windows user must be signed in. Do not run the older Node connector against the same terminal.</p>
+ </div></Card>;
+};

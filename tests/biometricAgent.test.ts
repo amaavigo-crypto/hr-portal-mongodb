@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import {agentSettings,validPairCode,validAgentHash} from '../shared/biometricAgent.js';
+const c={label:'Office',ip:'192.168.1.201',port:4370,interval:30,days:30};
+assert.deepEqual(agentSettings(c),c);
+for(const ip of ['8.8.8.8','127.0.0.1','169.254.169.254','192.168.1.256','192.168.01.2','localhost','https://192.168.1.1'])assert.throws(()=>agentSettings({...c,ip}));
+for(const v of [{interval:1},{port:0},{days:91},{label:''}])assert.throws(()=>agentSettings({...c,...v}));
+assert.equal(validPairCode('pair_'+'a'.repeat(48)),true);
+assert.equal(validPairCode('123456'),false);
+assert.equal(validAgentHash('a'.repeat(64)),true);
+assert.equal(validAgentHash('a'.repeat(63)),false);
+console.log('biometric agent validation passed');

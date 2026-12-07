@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { BiometricAgents } from './BiometricAgents';
 import { BiometricMapping } from './BiometricMapping';
 import { leaveService } from '../../services/leaveService';
 import { Card, Field, Notice, btnDanger, btnGhost, btnPrimary, input, useRunner } from './ui';
@@ -17,7 +18,8 @@ export const AttendanceDevices: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      <Card title="Connect an office biometric machine" subtitle="Use the local setup screen instead of PowerShell. Your office computer must be on the same network as the machine.">
+      <BiometricAgents />
+      <Card title="Legacy Node connector (optional)" subtitle="Use the local setup screen instead of PowerShell. Your office computer must be on the same network as the machine.">
         <div className="space-y-3 text-sm text-slate-600">
           <p>Download and extract the connector, then double-click <b>Start Biometric Connector.cmd</b>. Enter your device IP, port, this portal's URL and your attendance key in the setup screen.</p>
           <div className="flex flex-wrap gap-2">
