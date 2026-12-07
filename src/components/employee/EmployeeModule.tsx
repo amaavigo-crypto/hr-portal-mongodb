@@ -10,6 +10,7 @@ import { FamilyDetailsPage } from './FamilyDetailsPage';
 import { QualificationPage } from './QualificationPage';
 import { EmployeeDocumentsPage } from './EmployeeDocumentsPage';
 import { SeparationPage } from './SeparationPage';
+import { BiometricReportPage } from './BiometricReportPage';
 import { WeekoffReportPage } from './WeekoffReportPage';
 import { ExitClearanceReportPage } from './ExitClearanceReportPage';
 import { Employee360Page } from './Employee360Page';
@@ -52,7 +53,7 @@ export const EmployeeModule: React.FC<{ currentUser: User; canPick?: boolean; on
             </div>
             <h2 className="text-sm font-black text-slate-800 uppercase pb-1 border-b border-slate-500 max-w-md">{tab === 'Transaction' ? 'All' : 'Employees'}</h2>
             <ul className="max-w-md divide-y divide-slate-200">
-              {EMPLOYEE_ENTRIES.filter((e) => e.group === tab && (canPick || e.key !== 'all360')).map((e) => (
+              {EMPLOYEE_ENTRIES.filter((e) => e.group === tab && (canPick || !['all360','biometric'].includes(e.key))).map((e) => (
                 <li key={e.key}>
                   <button type="button" onClick={() => employeeNav.setSection(e.key)} className="w-full text-left py-3 hover:bg-slate-50 px-1">
                     <span className="block text-sm font-bold text-slate-800">{e.label}</span>
@@ -86,9 +87,10 @@ export const EmployeeModule: React.FC<{ currentUser: User; canPick?: boolean; on
         )}
         {entry?.key === 'all360' && canPick && <Employee360Page />}
         {entry?.key === 'weekoff' && <WeekoffReportPage />}
+        {entry?.key === 'biometric' && canPick && <BiometricReportPage />}
         {entry?.key === 'exitclearance' && <ExitClearanceReportPage />}
 
-        {entry && !['master', 'weekoff', 'exitclearance', 'all360'].includes(entry.key) && (
+        {entry && !['master', 'weekoff', 'exitclearance', 'all360', 'biometric'].includes(entry.key) && (
           <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center">
             <h2 className="text-base font-black text-slate-800">{entry.label}</h2>
             <p className="text-xs text-slate-500 mt-1">{entry.hint}</p>

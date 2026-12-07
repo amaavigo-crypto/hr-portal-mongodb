@@ -120,6 +120,9 @@ export const leave = {
     ),
   ),
 
+  biometricDevices: collection('Device directory and sync heartbeat.', defineSchema({...tenant,label:String,users:[Mixed],lastSync:String})),
+  biometricMappings: collection('Confirmed device identities.', defineSchema({...tenant,deviceId:reqStr,userId:reqStr,uid:reqStr,from:reqStr,by:String,createdAt:String})),
+  biometricPunches: collection('Raw biometric scan facts.', defineSchema({...tenant,deviceId:reqStr,userId:reqStr,at:reqStr,date:reqStr},[[{companyId:1,date:1}]])),
   attendanceApiKeys: collection(
     'API keys that let a biometric device or script post punches. Document id = SHA-256 of the key (the key itself is never stored).',
     defineSchema({ ...tenant, label: reqStr, prefix: String, active: Boolean, createdBy: String, createdAt: String, lastUsedAt: String, revokedAt: String }),

@@ -69,7 +69,7 @@ export async function applyPunches(cid: string, parsed: Parsed, source: 'DEVICE'
 }
 
 /** Looks up the company a key belongs to; undefined when it is missing or revoked. */
-async function companyOfKey(key: string): Promise<{ cid: string; id: string } | undefined> {
+export async function companyOfKey(key: string): Promise<{ cid: string; id: string } | undefined> {
   if (!/^atk_[a-f0-9]{48}$/.test(key)) return undefined;
   const id = hashKey(key);
   const snap = await db().collection('attendanceApiKeys').doc(id).get();

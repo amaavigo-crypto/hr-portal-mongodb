@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import {indiaDay,validDay,summarizeBio} from '../shared/biometric.js';
+const people=[{uid:'u',empId:'E1',name:'Test',department:'IT',active:true}];
+const m=[{deviceId:'d',userId:'1',uid:'u',from:'2026-12-01'}];
+const p=(at:string,userId='1')=>({deviceId:'d',userId,at,date:indiaDay(at)});
+const first=p('2026-12-07T03:30:00.000Z'),last=p('2026-12-07T12:30:00.000Z');
+const r=summarizeBio(people,[last,first,first,p(last.at,'2')],m);
+assert.equal(r.days[0].first,'09:00:00');assert.equal(r.days[0].estimatedMinutes,540);assert.equal(r.days[0].scans,2);assert.equal(r.unmatched,1);
+assert.equal(summarizeBio(people,[first],m).days[0].estimatedMinutes,null);
+assert.equal(summarizeBio(people,[first,p('2026-12-07T03:31:00.000Z')],m).days[0].estimatedMinutes,null);
+assert.equal(summarizeBio(people,[p('2026-11-30T03:30:00.000Z')],m).unmatched,1);
+assert.equal(indiaDay('2026-12-07T20:00:00.000Z'),'2026-12-08');
+assert.equal(validDay('2026-02-30'),false);
+console.log('biometric tests passed');

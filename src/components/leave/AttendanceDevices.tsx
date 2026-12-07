@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { BiometricMapping } from './BiometricMapping';
 import { leaveService } from '../../services/leaveService';
 import { Card, Field, Notice, btnDanger, btnGhost, btnPrimary, input, useRunner } from './ui';
 
@@ -16,6 +17,7 @@ export const AttendanceDevices: React.FC = () => {
 
   return (
     <div className="space-y-4">
+      <BiometricMapping />
       {note && <Notice tone={note.tone === 'ok' ? 'ok' : 'error'}>{note.text}</Notice>}
       <Card title="Import a CSV of punches" subtitle="Columns: Employee ID, Date Time (and optionally Direction IN/OUT). Without a direction, punches of a day are paired in order: in, out, in, out. Importing the same file twice changes nothing.">
         <input type="file" accept=".csv,text/csv" className="text-xs mb-2" onChange={async (e) => { const f = e.target.files?.[0]; if (f) setCsv(await f.text()); }} />

@@ -1892,6 +1892,10 @@ export async function routeLeave(r: LeaveRequestIn): Promise<Result> {
       return { ...result, json: { ...result.json, billing: billing.json } };
     }
 
+    if (r.action === 'biometric-ingest') {
+      if (r.method !== 'POST') return fail(405, 'Method not allowed.');
+      return await (await import('./biometricApi.js')).receiveBiometric(r.headers, body);
+    }
     if (r.action === 'attendance-ingest') {
       if (r.method !== 'POST') return fail(405, 'Method not allowed.');
       return await (await import('./attendanceIngestApi.js')).ingestWithKey(r.headers, body);
@@ -1931,6 +1935,10 @@ export async function routeLeave(r: LeaveRequestIn): Promise<Result> {
       case 'doc-set': if (POST) return await docSet(who, body); break;
       case 'doc-get': if (GET) return await docGet(who, r.query); break;
       case 'team-calendar': if (GET) return await teamCalendar(who, r.query); break;
+      case 'biometric-directory': if (GET) { if (!who.canManage) return fail(403, 'Only HR can manage biometric devices.'); return await (await import('./biometricApi.js')).biometricDirectory(who.cid); } break;
+      case 'biometric-map': if (POST) { if (!who.canManage) return fail(403, 'Only HR can map biometric users.'); return await (await import('./biometricApi.js')).mapBiometric(who.cid, who.ctx.uid, body); } break;
+      case 'biometric-overview': if (GET) { if (!who.canReport) return fail(403, 'Attendance report permission required.'); return await (await import('./biometricApi.js')).biometricReport(who.cid, r.query, true); } break;
+      case 'biometric-report': if (GET) { if (!who.canReport) return fail(403, 'Attendance report permission required.'); return await (await import('./biometricApi.js')).biometricReport(who.cid, r.query); } break;
       case 'attendance-import': if (POST) { if (!who.canManage) return fail(403, 'Only HR can import attendance.'); return await (await import('./attendanceIngestApi.js')).importCsv(who.cid, body); } break;
       case 'attendance-keys': if (GET) { if (!who.canManage) return fail(403, 'Only HR can manage attendance keys.'); return await (await import('./attendanceIngestApi.js')).listKeys(who.cid); } break;
       case 'create-attendance-key': if (POST) { if (!who.canManage) return fail(403, 'Only HR can manage attendance keys.'); return await (await import('./attendanceIngestApi.js')).createKey(who.cid, who.ctx.uid, body); } break;

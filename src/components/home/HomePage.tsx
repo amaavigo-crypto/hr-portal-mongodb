@@ -11,6 +11,7 @@ import { ManageHome } from './ManageHome';
 import { ProfileCard } from './cards/ProfileCard';
 import { MoodCard } from './cards/MoodCard';
 import { CalendarCard } from './cards/CalendarCard';
+import { BiometricOverview } from './cards/BiometricOverview';
 import { AttendanceCard } from './cards/AttendanceCard';
 import { QuickLinksCard, QuickReportsCard } from './cards/QuickCards';
 import { OnLeaveCard } from './cards/OnLeaveCard';
@@ -78,6 +79,7 @@ export const HomePage: React.FC<Props> = ({ fallbackName, onOpen, isAdmin, featu
 
         {/* Company numbers: HR and administrators only. Hidden until the server confirms it. */}
         {can?.companyOverview && <TopTiles widgets={planWidgets} refreshKey={tick} onOpen={onOpen} />}
+        {can?.companyOverview && leaveOn && <BiometricOverview refreshKey={tick} />}
 
         {/*
           The five everyday cards come first. Wide screens: three columns. Narrower screens: the columns dissolve
