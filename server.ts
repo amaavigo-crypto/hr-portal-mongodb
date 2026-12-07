@@ -70,6 +70,7 @@ async function startServer() {
     /^\/api\/founder\/metrics$/, // the Founders Dashboard pulls this with its own key (founderApi.ts checks it)
     /^\/api\/apply\/[a-f0-9]+$/, // each company's own website posts applications here; the router checks the key
     /^\/api\/storage\/(file|download)\//, // protected by an HMAC token in the URL (see storageToken.ts)
+    /^\/api\/email\/mail-oauth-callback$/, // Gmail / Microsoft send the browser back here without a sign-in header; the signed `state` is the credential (companyMailer.ts)
   ];
   // These routers do their own, finer-grained authentication.
   const SELF_AUTH_API = [/^\/api\/tenant\//, /^\/api\/onboarding\//, /^\/api\/recruitment\//, /^\/api\/applications\//, /^\/api\/careers\//, /^\/api\/leave\//, /^\/api\/pm\//, /^\/api\/tasks\//, /^\/api\/hrbp\//, /^\/api\/assistant\//];
