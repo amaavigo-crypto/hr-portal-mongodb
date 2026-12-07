@@ -4,7 +4,8 @@
   "type": "commonjs",
   "scripts": {
     "start": "node sync.cjs",
-    "test:device": "node sync.cjs --test"
+    "test:device": "node sync.cjs --test",
+    "setup": "node setup.cjs"
   },
   "engines": {
     "node": ">=22"

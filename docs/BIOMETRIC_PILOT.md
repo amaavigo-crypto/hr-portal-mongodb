@@ -2,7 +2,11 @@
 
 The VPS cannot reach a private office IP. Run the read-only Node 22 connector on one always-on office computer on the same LAN. Do not expose port 4370 publicly. No fingerprint templates or device passwords are uploaded. Use a dedicated company attendance API key (Leave & Attendance device settings). No automatic payroll or web-attendance writes: the device reported undefined directions, so first arrival is factual and paired duration is estimated only.
 
-## Windows PowerShell setup
+## Windows setup (no commands)
+
+In the portal, open Leave & Attendance → Manage → Settings → Attendance import. Download Windows connector, extract all files to a private local folder, and double-click Start Biometric Connector.cmd. The browser opens a local-only setup screen. Enter IP, port, portal URL and the dedicated attendance key, test, sync now or start automatic sync. Node.js 22 LTS is required. Keep the launcher open; credentials stay in process memory, so re-enter them after restarting. The local offline queue is persisted; protect it with OS permissions. Do not run another connector concurrently.
+
+## Optional Windows PowerShell setup
 ```powershell
 cd connectors/biometric
 npm install

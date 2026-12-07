@@ -17,6 +17,17 @@ export const AttendanceDevices: React.FC = () => {
 
   return (
     <div className="space-y-4">
+      <Card title="Connect an office biometric machine" subtitle="Use the local setup screen instead of PowerShell. Your office computer must be on the same network as the machine.">
+        <div className="space-y-3 text-sm text-slate-600">
+          <p>Download and extract the connector, then double-click <b>Start Biometric Connector.cmd</b>. Enter your device IP, port, this portal's URL and your attendance key in the setup screen.</p>
+          <div className="flex flex-wrap gap-2">
+            <a className={btnPrimary} href="/biometric-connector.zip" download>Download Windows connector</a>
+            <a className={btnGhost} href="http://127.0.0.1:17371/" target="_blank" rel="noreferrer">Open local setup</a>
+            <button className={btnGhost} onClick={() => navigator.clipboard?.writeText(window.location.origin)}>Copy portal URL</button>
+          </div>
+          <p className="text-xs text-slate-500">Requires Node.js 22 LTS. Keep the connector window open for sync. Generate a dedicated attendance key below; never share it.</p>
+        </div>
+      </Card>
       <BiometricMapping />
       {note && <Notice tone={note.tone === 'ok' ? 'ok' : 'error'}>{note.text}</Notice>}
       <Card title="Import a CSV of punches" subtitle="Columns: Employee ID, Date Time (and optionally Direction IN/OUT). Without a direction, punches of a day are paired in order: in, out, in, out. Importing the same file twice changes nothing.">
