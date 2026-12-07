@@ -37,7 +37,7 @@ async function create(ctx: AuthContext, b: any, origin?: string): Promise<Result
   await putItem({ ...it, sentAt: nowIso() });
   const company = await getCompanyName(cid);
   let sent = false;
-  try { sent = !!(await dispatchLiveEmail({ to: a.email, recipientName: a.name, subject: `Quick screening for your ${a.designation} application`, body: `Hello ${a.name},\n\nThank you for applying to ${company}. Please take two minutes to fill in a short form and choose the times that suit you for a call with our HR team:\n\n${link(origin, it.token)}\n\nThank you.`, fromName: company })).success; } catch { sent = false; }
+  try { sent = !!(await dispatchLiveEmail({ companyId: cid, to: a.email, recipientName: a.name, subject: `Quick screening for your ${a.designation} application`, body: `Hello ${a.name},\n\nThank you for applying to ${company}. Please take two minutes to fill in a short form and choose the times that suit you for a call with our HR team:\n\n${link(origin, it.token)}\n\nThank you.`, fromName: company })).success; } catch { sent = false; }
   return ok({ id: it.id, sent, link: link(origin, it.token) });
 }
 
@@ -78,7 +78,7 @@ async function publicSubmit(b: any, ip: string): Promise<Result> {
   const status = wantsReschedule ? 'RESCHEDULE' : 'COMPLETED';
   await putItem({ ...l, status, answers, answeredAt: nowIso() });
   if (l.createdByEmail) {
-    try { await dispatchLiveEmail({ to: l.createdByEmail, recipientName: '', subject: `${l.candidateName} ${wantsReschedule ? 'asked to reschedule' : 'answered the screening form'}`, body: `${l.candidateName} (${l.designation}) ${wantsReschedule ? 'asked for a different time.' : `answered the screening form. Available: ${slots.join('; ')}.`}\nOpen Talent Acquisition > Candidates to continue.`, fromName: 'Hiring' }); } catch { /* HR sees the status on the screen anyway */ }
+    try { await dispatchLiveEmail({ companyId: l.companyId, to: l.createdByEmail, recipientName: '', subject: `${l.candidateName} ${wantsReschedule ? 'asked to reschedule' : 'answered the screening form'}`, body: `${l.candidateName} (${l.designation}) ${wantsReschedule ? 'asked for a different time.' : `answered the screening form. Available: ${slots.join('; ')}.`}\nOpen Talent Acquisition > Candidates to continue.`, fromName: 'Hiring' }); } catch { /* HR sees the status on the screen anyway */ }
   }
   return ok({ status });
 }

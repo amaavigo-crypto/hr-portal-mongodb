@@ -1,7 +1,10 @@
 import nodemailer from 'nodemailer';
+import { sendViaCompany } from './companyMailer.js';
 
 export interface EmailDispatchPayload {
   to: string;
+  /** Send from this company's own connected mailbox (Gmail, Microsoft 365 or its SMTP server) when it has one; otherwise the shared mailbox is used. */
+  companyId?: string;
   recipientName: string;
   /** Sender display name, e.g. the company the message is sent on behalf of. The mailbox itself stays the shared SMTP account. */
   fromName?: string;
@@ -340,6 +343,17 @@ export async function dispatchLiveEmail(payload: EmailDispatchPayload): Promise<
 </html>
   `;
 
+  // The company's own mailbox first. If it has none, or it fails, the shared mailbox below sends the message
+  // (with the company's Reply-To, if it set one) so email never stops because a company's connection broke.
+  let replyTo: string | undefined;
+  let companyNote = '';
+  if (payload.companyId) {
+    const own = await sendViaCompany(payload.companyId, { to, subject, text: body, html: formattedHtml, fromName: payload.fromName, ics: payload.ics });
+    replyTo = own.replyTo;
+    if (own.handled && own.ok) return { success: true, provider: own.provider || 'Company mailbox', messageId: own.messageId, note: `Delivered directly to ${to} from the company's own mailbox` };
+    if (own.handled) companyNote = `The company's own mailbox failed (${own.error || 'unknown error'}), so the shared mailbox was used. `;
+  }
+
   // Live Gmail SMTP Dispatch with App Password
   if (smtpUser && smtpPass) {
     try {
@@ -367,6 +381,7 @@ export async function dispatchLiveEmail(payload: EmailDispatchPayload): Promise<
         subject,
         text: body,
         html: formattedHtml,
+        ...(replyTo ? { replyTo } : {}),
         ...(payload.ics ? { icalEvent: { method: payload.ics.method, content: payload.ics.content, filename: 'interview.ics' } } : {}),
       });
 
@@ -376,7 +391,7 @@ export async function dispatchLiveEmail(payload: EmailDispatchPayload): Promise<
         success: true,
         provider: `Gmail SMTP (${smtpUser})`,
         messageId: info.messageId,
-        note: `Delivered directly to ${to} via Gmail SMTP`,
+        note: `${companyNote}Delivered directly to ${to} via Gmail SMTP`,
       };
     } catch (err: any) {
       console.error('[Gmail SMTP Error]:', err);

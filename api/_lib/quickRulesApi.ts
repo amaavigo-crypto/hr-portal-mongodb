@@ -82,7 +82,7 @@ async function perform(cid: string, a: ApplicationDoc, action: RuleAction, compa
   }
   if (!EMAIL_RE.test(to.email || '')) return { text: `Email not sent: ${to.name || 'the person'} has no valid email address.`, ok: false, emails: 0 };
   try {
-    const r = await mailer({ to: to.email, recipientName: to.name, fromName: company, subject, body });
+    const r = await mailer({ companyId: cid, to: to.email, recipientName: to.name, fromName: company, subject, body });
     return r.success ? { text: `Emailed ${to.name}.`, ok: true, emails: 1 } : { text: `Email to ${to.name} failed: ${r.error || 'not accepted'}.`, ok: false, emails: 0 };
   } catch (e: any) { return { text: `Email to ${to.name} failed: ${e?.message || 'error'}.`, ok: false, emails: 0 }; }
 }

@@ -517,7 +517,7 @@ export async function notify(companyId: string, to: string[], subject: string, b
   if (list.length === 0) return;
   try {
     const fromName = await companyLabel(companyId);
-    await Promise.all(list.map((t) => dispatchLiveEmail({ to: t, recipientName: '', subject, body, fromName }).catch(() => null)));
+    await Promise.all(list.map((t) => dispatchLiveEmail({ companyId, to: t, recipientName: '', subject, body, fromName }).catch(() => null)));
   } catch (err: any) {
     console.warn('[Leave] email failed:', err?.message || err);
   }

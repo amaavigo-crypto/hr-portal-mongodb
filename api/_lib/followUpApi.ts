@@ -159,7 +159,7 @@ export async function runFollowUps(cid: string): Promise<FollowUpPass> {
     if (!mine) continue;
     let error = '';
     try {
-      const r = await mailer({ to: d.to.email, recipientName: d.to.name, fromName: company, subject: d.subject, body: await withPrivateLink(cid, d) });
+      const r = await mailer({ companyId: cid, to: d.to.email, recipientName: d.to.name, fromName: company, subject: d.subject, body: await withPrivateLink(cid, d) });
       if (!r.success) error = r.error || 'The email service did not accept the message.';
     } catch (e: any) { error = e?.message || 'The email could not be sent.'; }
     await putItem({ ...entry, status: error ? 'FAILED' : 'SENT', ...(error ? { error: error.slice(0, 300) } : {}) });

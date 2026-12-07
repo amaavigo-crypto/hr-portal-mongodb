@@ -138,7 +138,10 @@ async function startServer() {
 
   // Email from the browser: who may send what is decided in api/_lib/emailGate.ts (shared with api/email on Vercel).
   app.all('/api/email/:action', async (req, res) => {
-    const { status, json } = await routeEmail({ method: req.method, action: req.params.action, body: req.body, headers: req.headers as Record<string, any> });
+    const proto = (req.headers['x-forwarded-proto'] as string) || req.protocol;
+    const origin = req.headers.host ? `${proto}://${req.headers.host}` : undefined;
+    const { status, json } = await routeEmail({ method: req.method, action: req.params.action, body: req.body, headers: req.headers as Record<string, any>, query: req.query as Record<string, any>, origin });
+    if (json && typeof json === 'object' && json.__redirect) return res.redirect(302, String(json.__redirect));
     res.status(status).json(json);
   });
 

@@ -253,7 +253,7 @@ async function activeAdminCount(companyId: string, adminRoleIds: string[], exclu
   }).length;
 }
 
-async function sendInvite(email: string, name: string, companyName: string, origin?: string): Promise<{ link: string; emailed: boolean }> {
+async function sendInvite(email: string, name: string, companyName: string, origin?: string, companyId?: string): Promise<{ link: string; emailed: boolean }> {
   let link: string;
   // APP_URL is this server's own setting, so it can be trusted without asking Firebase about the address.
   const configured = (process.env.APP_URL || '').trim();
@@ -272,6 +272,7 @@ async function sendInvite(email: string, name: string, companyName: string, orig
     }
   }
   const result = await dispatchLiveEmail({
+    companyId,
     to: email,
     recipientName: name,
     subject: `You have been invited to ${companyName}`,
@@ -744,7 +745,7 @@ async function createUserInternal(actor: AuthContext, companyId: string, body: a
   let invite: { link: string; emailed: boolean } | null = null;
   let inviteError: string | undefined;
   if (body.sendInvite !== false) {
-    invite = await sendInvite(email, name, company.name, origin).catch((e: any) => {
+    invite = await sendInvite(email, name, company.name, origin, companyId).catch((e: any) => {
       console.error('[tenant] invite failed for', email, e?.message || e);
       inviteError = e?.message || 'Could not create the invite link.';
       return null;
@@ -782,7 +783,7 @@ export async function setJoinerActive(companyId: string, uid: string, active: bo
 /** Emails the set-password invitation. False when the email did not go out. */
 export async function inviteJoiner(companyId: string, uid: string, origin?: string): Promise<boolean> {
   const { emp } = await joinerRecord(companyId, uid);
-  return (await sendInvite(emp.email, emp.name, (await loadCompany(companyId)).name, origin)).emailed;
+  return (await sendInvite(emp.email, emp.name, (await loadCompany(companyId)).name, origin, companyId)).emailed;
 }
 
 /**
@@ -990,14 +991,14 @@ async function afterEmailChange(a: {
   // Someone who never signed in still has a pending invite at the old address: send a fresh one to the new address.
   const neverSignedIn = !a.authUser?.metadata?.lastSignInTime;
   if (neverSignedIn) {
-    const r = await sendInvite(nextEmail, current.name, company.name, a.origin).catch(() => null);
+    const r = await sendInvite(nextEmail, current.name, company.name, a.origin, companyId).catch(() => null);
     a.onInvite(r ? { emailed: r.emailed, inviteLink: r.emailed ? undefined : r.link } : { emailed: false });
     return;
   }
   // Otherwise tell both addresses, so a change nobody asked for does not go unnoticed.
   const note = (to: string, line: string) =>
     dispatchLiveEmail({
-      to, recipientName: current.name, subject: 'Your sign-in email for the HR portal was changed',
+      companyId, to, recipientName: current.name, subject: 'Your sign-in email for the HR portal was changed',
       body: `Dear ${current.name},\n\n${line}\n\nIf you did not expect this, contact your company administrator.`,
     }).catch(() => undefined);
   await Promise.all([
@@ -1047,7 +1048,7 @@ async function resendInvite(headers: Record<string, any>, body: any, origin?: st
   const snap = await db().collection('employees').doc(str(body.userId, 128)).get();
   if (!snap.exists || snap.data()?.companyId !== actor.companyId) return fail(404, 'User not found.');
   const e = snap.data() as EmployeeDoc;
-  const invite = await sendInvite(e.email, e.name, e.companyName, origin);
+  const invite = await sendInvite(e.email, e.name, e.companyName, origin, actor.companyId!);
   return ok({ emailed: invite.emailed, inviteLink: invite.emailed ? undefined : invite.link });
 }
 

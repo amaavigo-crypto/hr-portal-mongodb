@@ -26,8 +26,8 @@ type Result = { status: number; json: any };
 const db = () => adminDb();
 let nowFn: () => Date = () => new Date();
 export const __setTestNow = (f: () => Date) => { nowFn = f; };
-let mailFn: (m: { to: string; name: string; fromName: string; subject: string; body: string }) => Promise<{ ok: boolean; error?: string }> = async (m) => {
-  try { const r = await dispatchLiveEmail({ to: m.to, recipientName: m.name, subject: m.subject, body: m.body, fromName: m.fromName }); return { ok: !!r.success, error: (r as any).error }; }
+let mailFn: (m: { companyId?: string; to: string; name: string; fromName: string; subject: string; body: string }) => Promise<{ ok: boolean; error?: string }> = async (m) => {
+  try { const r = await dispatchLiveEmail({ companyId: m.companyId, to: m.to, recipientName: m.name, subject: m.subject, body: m.body, fromName: m.fromName }); return { ok: !!r.success, error: (r as any).error }; }
   catch (e: any) { return { ok: false, error: e?.message || 'Email failed' }; }
 };
 export const __setTestMailer = (f: typeof mailFn) => { mailFn = f; };
@@ -177,7 +177,7 @@ async function ensureMailed(it: Item, a: ApplicationDoc, minutes: number): Promi
   const company = await getCompanyName(a.companyId);
   const link = `${baseUrl()}/?test=${it.token}`;
   const r = await mailFn({
-    to: a.email, name: a.name, fromName: company, subject: `Skills test for ${a.designation} at ${company}`,
+    companyId: a.companyId, to: a.email, name: a.name, fromName: company, subject: `Skills test for ${a.designation} at ${company}`,
     body: [`Hello ${a.name},`, '', `Thank you for applying for the ${a.designation} role at ${company}. The next step is a short online test.`, '',
       `It has ${(it.questions || []).length} multiple-choice questions and you will have ${minutes} minutes once you press Start. You can only take it once, so choose a quiet time and a steady internet connection.`, '',
       `Open your test: ${link}`, `Please start it by ${String(it.expiresAt).slice(0, 10)}. The link is private to you, please do not share it.`, '', 'Good luck!', company].join('\n'),

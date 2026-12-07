@@ -51,9 +51,9 @@ const fail = (status: number, error: string, extra: Record<string, any> = {}): R
 const clean = <T,>(v: T): T => JSON.parse(JSON.stringify(v));
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-let mailer: (p: { to: string; name: string; fromName: string; subject: string; body: string }) => Promise<{ ok: boolean; error?: string }> = async (p) => {
+let mailer: (p: { to: string; name: string; fromName: string; subject: string; body: string; companyId?: string }) => Promise<{ ok: boolean; error?: string }> = async (p) => {
   try {
-    const r = await dispatchLiveEmail({ to: p.to, recipientName: p.name, fromName: p.fromName, subject: p.subject, body: p.body });
+    const r = await dispatchLiveEmail({ to: p.to, recipientName: p.name, fromName: p.fromName, subject: p.subject, body: p.body, companyId: p.companyId });
     return { ok: !!r.success, error: r.success ? undefined : r.error || r.note || 'The email service did not accept the message.' };
   } catch (e: any) { return { ok: false, error: e?.message || 'The email could not be sent.' }; }
 };
@@ -481,7 +481,7 @@ async function sendTemplate(cid: string, a: ApplicationDoc, s: FlowStep, hr: str
   if (!EMAIL_RE.test(a.email || '')) return { ok: false, error: `${a.name} has no valid email address.` };
   const company = await companyName(cid);
   const vars = { name: a.name, position: a.designation, company, hrName: hr };
-  return mailer({ to: a.email, name: a.name, fromName: company, subject: renderText(String(s.settings.subject || ''), vars), body: renderText(String(s.settings.body || ''), vars) });
+  return mailer({ companyId: cid, to: a.email, name: a.name, fromName: company, subject: renderText(String(s.settings.subject || ''), vars), body: renderText(String(s.settings.body || ''), vars) });
 }
 
 async function observe(cid: string, run: RunDoc, flow: FlowDoc, step: FlowStep, a: ApplicationDoc): Promise<Seen> {
@@ -688,7 +688,7 @@ async function ensureTask(cid: string, run: RunDoc, flow: FlowDoc, step: FlowSte
   log(run, step.id, `Task created for ${owner.name}: ${step.title} (due ${due}).`);
   if (EMAIL_RE.test(owner.email)) {
     const company = await companyName(cid);
-    mailer({ to: owner.email, name: owner.name, fromName: company, subject: `Hiring task: ${step.title} for ${run.candidateName}`,
+    mailer({ companyId: cid, to: owner.email, name: owner.name, fromName: company, subject: `Hiring task: ${step.title} for ${run.candidateName}`,
       body: `Hi ${owner.name},\n\nYou have a new hiring task.\n\nCandidate: ${run.candidateName} (${run.designation})\nTask: ${step.title}\n${decide ? `Question: ${step.settings.question}\n` : ''}Please finish it by ${due}. Open Hiring > My tasks to do it.\n` }).catch(() => undefined);
   }
   return null;
@@ -823,7 +823,7 @@ export async function sweepFlows(): Promise<Record<string, any>> {
         if (t.status !== 'OPEN' || t.dueOn >= today() || t.lateNotified === today()) continue;
         const o = staff.find((p) => p.uid === t.ownerUid);
         if (o && EMAIL_RE.test(o.email)) {
-          await mailer({ to: o.email, name: o.name, fromName: company, subject: `Late: ${t.stepTitle} for ${t.candidateName}`, body: `Hi ${o.name},\n\nThis hiring task was due on ${t.dueOn} and is still open:\n${t.stepTitle} for ${t.candidateName}.\n\nPlease open Hiring > My tasks.` });
+          await mailer({ companyId: cid, to: o.email, name: o.name, fromName: company, subject: `Late: ${t.stepTitle} for ${t.candidateName}`, body: `Hi ${o.name},\n\nThis hiring task was due on ${t.dueOn} and is still open:\n${t.stepTitle} for ${t.candidateName}.\n\nPlease open Hiring > My tasks.` });
           await putItem({ ...t, lateNotified: today() }); out.lateReminders++;
         }
       }

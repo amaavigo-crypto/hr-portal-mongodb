@@ -136,9 +136,9 @@ function hrRecipients(rec: any): string[] {
 
 const companyLabel = (rec: any) => s(rec?.companyName) || 'Amaavigo';
 
-async function mail(to: string, recipientName: string, subject: string, body: string, fromName?: string) {
+async function mail(to: string, recipientName: string, subject: string, body: string, fromName?: string, companyId?: string) {
   try {
-    const r = await dispatchLiveEmail({ to, recipientName, subject, body, fromName });
+    const r = await dispatchLiveEmail({ to, recipientName, subject, body, fromName, companyId: companyId || undefined });
     if (!r.success) console.warn('[Onboarding] email not sent:', r.error || r.note);
     return r.success;
   } catch (err: any) {
@@ -153,7 +153,7 @@ async function mailHr(rec: any, subject: string, body: string) {
     console.warn('[Onboarding] no HR email to notify (set hrEmail or HR_NOTIFY_EMAIL).');
     return;
   }
-  await Promise.all(to.map((t) => mail(t, 'HR Team', subject, body, companyLabel(rec))));
+  await Promise.all(to.map((t) => mail(t, 'HR Team', subject, body, companyLabel(rec), s(rec.companyId))));
 }
 
 function appBase(origin?: string): string {
@@ -268,7 +268,7 @@ async function sendDocsRequest(rec: any, origin?: string) {
     '',
     'Please keep this link private. It is created only for you.',
   ].join('\n');
-  return mail(rec.email, rec.name, `Action required: upload your onboarding documents (${rec.employeeId})`, body, companyLabel(rec));
+  return mail(rec.email, rec.name, `Action required: upload your onboarding documents (${rec.employeeId})`, body, companyLabel(rec), s(rec.companyId));
 }
 
 async function sendWelcome(rec: any) {
@@ -283,7 +283,7 @@ async function sendWelcome(rec: any) {
     '',
     'We wish you a great start.',
   ].join('\n');
-  return mail(rec.email, rec.name, `Welcome to ${companyLabel(rec)}, ${rec.name.split(' ')[0]}!`, body, companyLabel(rec));
+  return mail(rec.email, rec.name, `Welcome to ${companyLabel(rec)}, ${rec.name.split(' ')[0]}!`, body, companyLabel(rec), s(rec.companyId));
 }
 
 function accountsText(accounts: any): string {
@@ -306,7 +306,7 @@ async function sendCredentials(rec: any) {
     accountsText(rec.accounts),
     'Do not share these credentials with anyone.',
   ].join('\n');
-  return mail(rec.email, rec.name, `Your ${companyLabel(rec)} account credentials (${rec.employeeId})`, body, companyLabel(rec));
+  return mail(rec.email, rec.name, `Your ${companyLabel(rec)} account credentials (${rec.employeeId})`, body, companyLabel(rec), s(rec.companyId));
 }
 
 function accountsComplete(accounts: any): boolean {

@@ -23,7 +23,7 @@ async function main() {
 
   assert.equal((await mail({}, 'send', msg)).status, 401);
   assert.equal((await mail(eve, 'send', { ...msg, html: '<a href=x>click</a>', ics: { content: 'x' }, fromName: 'The CEO' })).status, 200);
-  assert.deepEqual(Object.keys(sent[0]).sort(), ['body', 'recipientName', 'subject', 'to'], 'no html, invite or sender name from the browser');
+  assert.deepEqual(Object.keys(sent[0]).sort(), ['body', 'companyId', 'recipientName', 'subject', 'to'], 'no html, invite or sender name from the browser (the company is added by the server)');
   assert.equal(/[\r\n]/.test(sent[0].subject), false);
   // outsiders, other companies, former staff and address lists are refused
   for (const to of ['stranger@evil.com', 'mallory@other.com', 'gone@a.com', 'hr@a.com, stranger@evil.com', '"x" <hr@a.com>']) {

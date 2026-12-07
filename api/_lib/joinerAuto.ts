@@ -26,13 +26,13 @@ const clean = <T,>(v: T): T => JSON.parse(JSON.stringify(v));
 const str = (v: unknown, max = 300) => (v === null || v === undefined || typeof v === 'object' ? '' : String(v).trim().slice(0, max));
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-let mailer: (m: { to: string; recipientName?: string; subject: string; body: string; fromName?: string }) => Promise<any> = dispatchLiveEmail as any;
+let mailer: (m: { companyId?: string; to: string; recipientName?: string; subject: string; body: string; fromName?: string }) => Promise<any> = dispatchLiveEmail as any;
 /** Tests replace the mail sender. */
 export const __setJoinerMailer = (fn: typeof mailer | null) => { mailer = fn || (dispatchLiveEmail as any); };
 
-async function safeMail(to: string, name: string, subject: string, body: string): Promise<void> {
+async function safeMail(cid: string, to: string, name: string, subject: string, body: string): Promise<void> {
   if (!EMAIL_RE.test(to || '')) return;
-  try { await mailer({ to, recipientName: name, subject, body }); } catch { /* the note already tells HR */ }
+  try { await mailer({ companyId: cid, to, recipientName: name, subject, body }); } catch { /* the note already tells HR */ }
 }
 
 /** Only one engine may run the setup: whoever flips the flag inside the transaction does the work. */
@@ -65,7 +65,7 @@ async function personTask(cid: string, offer: Item, key: 'it' | 'asset', ownerUi
     stepId: key, stepType: 'joiner', stepTitle: label, ownerUid: owner.uid, ownerName: owner.name, instruction: `${what} They join on ${offer.joiningDate}.`, question: '',
     decide: false, manualDone: true, link: '', dueOn: due, status: 'OPEN', createdAt: nowIso(),
   });
-  await safeMail(owner.email, owner.name, `Task: ${label} for ${offer.candidateName}`, `Hi ${owner.name},\n\n${what}\n\nThey join on ${offer.joiningDate}. Please finish it by then.\nOpen Hiring > My tasks and press "Mark done" when it is finished.\n`);
+  await safeMail(cid, owner.email, owner.name, `Task: ${label} for ${offer.candidateName}`, `Hi ${owner.name},\n\n${what}\n\nThey join on ${offer.joiningDate}. Please finish it by then.\nOpen Hiring > My tasks and press "Mark done" when it is finished.\n`);
   return `${label}: task given to ${owner.name}.`;
 }
 
@@ -138,7 +138,7 @@ export async function runJoinerSetup(cid: string, offerId: string, settings: Rec
 
   await putItem({ ...offer, joinerSetupAt: offer.joinerSetupAt, joinerUid: uid, joinerNotes: notes });
   const hr = people.find((p) => p.uid === hrUid);
-  if (hr) await safeMail(hr.email, hr.name, `${offer.candidateName} is joining: what the app set up`, `Hi ${hr.name},\n\n${offer.candidateName} accepted the offer and joins on ${joinDate}. Here is what was done automatically:\n\n${notes.map((n) => `- ${n}`).join('\n')}\n`);
+  if (hr) await safeMail(cid, hr.email, hr.name, `${offer.candidateName} is joining: what the app set up`, `Hi ${hr.name},\n\n${offer.candidateName} accepted the offer and joins on ${joinDate}. Here is what was done automatically:\n\n${notes.map((n) => `- ${n}`).join('\n')}\n`);
   return notes;
 }
 

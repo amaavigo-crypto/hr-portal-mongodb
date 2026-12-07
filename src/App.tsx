@@ -167,6 +167,14 @@ export default function App() {
     if (!currentUser) return;
     try {
       const q = new URLSearchParams(window.location.search);
+      const mail = q.get('mail');
+      if (mail) {
+        // Back from connecting a Gmail / Microsoft mailbox (api/_lib/companyMailer.ts).
+        sessionStorage.setItem('mailFlash', JSON.stringify({ result: mail, reason: q.get('reason') || '', provider: q.get('provider') || '' }));
+        window.history.replaceState({}, '', window.location.pathname);
+        setHrAgentModule('administration');
+        return;
+      }
       const result = q.get('google');
       if (!result) return;
       sessionStorage.setItem('googleFlash', JSON.stringify({ result, reason: q.get('reason') || '' }));

@@ -6,13 +6,15 @@
  *     (that is all the app's own screens do), plain text only, with an hourly limit per person.
  *   - test: company admins or people who manage users, and the message only ever goes to the caller's own address.
  *   - config: everyone learns whether email is on; only administrators see the mailbox name.
+ * /api/email/mail-* : the company's own sender settings (companyMailer.ts).
  * Email the server itself sends (offers, interviews, hiring flow, reminders) calls dispatchLiveEmail directly.
  */
 import { adminDb } from './firebaseAdmin.js';
 import { AuthError, authErrorResponse, requireActiveTenant, type AuthContext } from './authContext.js';
 import { dispatchLiveEmail, getEmailConfigStatus, type EmailDispatchPayload } from './serverEmail.js';
+import { routeMailSender } from './companyMailer.js';
 
-export interface EmailRequest { method: string; action: string; body: any; headers: Record<string, any> }
+export interface EmailRequest { method: string; action: string; body: any; headers: Record<string, any>; query?: Record<string, any>; origin?: string }
 type Res = { status: number; json: any };
 
 /** Emails one person may send from the browser in an hour. Publishing a policy writes to every employee, so authors get more. */
@@ -72,6 +74,7 @@ async function send(c: AuthContext, b: any): Promise<Res> {
 
   const m = b.metadata && typeof b.metadata === 'object' ? b.metadata : null;
   const payload: EmailDispatchPayload = {
+    companyId: c.companyId!,
     to,
     recipientName: oneLine(b.recipientName, 120) || to,
     subject,
@@ -90,7 +93,7 @@ async function test(c: AuthContext): Promise<Res> {
   if (!ADDRESS.test(c.email)) return fail(400, 'Your sign-in has no email address to send the test to.');
   if (!(await takeQuota(c, HOURLY_LIMIT.member))) return fail(429, 'You have reached the hourly email limit. Please try again later.');
   const result = await mailer({
-    to: c.email, recipientName: c.email, subject: 'Test email from your HR portal',
+    companyId: c.companyId!, to: c.email, recipientName: c.email, subject: 'Test email from your HR portal',
     body: `Hello,\n\nThis is a test message sent to ${c.email} to confirm that email from your HR portal is working.\n`,
   });
   return { status: result.success ? 200 : 500, json: { ...result, sentTo: c.email } };
@@ -98,6 +101,9 @@ async function test(c: AuthContext): Promise<Res> {
 
 export async function routeEmail(r: EmailRequest): Promise<Res> {
   try {
+    // How the company sends its email (Gmail / Microsoft 365 / own SMTP): see companyMailer.ts. The OAuth callback has no sign-in header.
+    const sender = await routeMailSender({ method: r.method, action: r.action, query: r.query || {}, body: r.body, headers: r.headers, origin: r.origin });
+    if (sender) return sender;
     const c = await requireActiveTenant(r.headers);
     if (r.action === 'config') {
       const s = getEmailConfigStatus();

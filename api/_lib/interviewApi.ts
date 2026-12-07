@@ -115,7 +115,7 @@ async function assessAssign(ctx: AuthContext, b: any): Promise<Result> {
   const it: Item = { id: newId(), companyId: cid, kind: 'assessment', applicationId: a.id, candidateName: a.name, title, type, link, dueOn: str(b.dueOn, 10), maxScore, passScore, status: 'ASSIGNED', assignedAt: nowIso(), assignedBy: await whoIs(ctx) };
   await putItem(it);
   if (EMAIL_RE.test(a.email)) {
-    await safeMail(a.email, a.name, `Assessment for ${a.designation}: ${title}`, [`Hello ${a.name},`, '', `As the next step for the ${a.designation} role, please complete: ${title}.`, link ? `Link: ${link}` : '', it.dueOn ? `Please finish by ${it.dueOn}.` : '', '', 'Thank you.'].filter((x, i, arr) => !(x === '' && arr[i - 1] === '')).join('\n'));
+    await safeMail(cid, a.email, a.name, `Assessment for ${a.designation}: ${title}`, [`Hello ${a.name},`, '', `As the next step for the ${a.designation} role, please complete: ${title}.`, link ? `Link: ${link}` : '', it.dueOn ? `Please finish by ${it.dueOn}.` : '', '', 'Thank you.'].filter((x, i, arr) => !(x === '' && arr[i - 1] === '')).join('\n'));
   }
   return ok({ item: it });
 }
@@ -141,9 +141,9 @@ let mailer: typeof dispatchLiveEmail = dispatchLiveEmail;
 /** Tests replace the mail sender (pass null to restore the real one). */
 export const __setInterviewMailer = (fn: typeof dispatchLiveEmail | null) => { mailer = fn || dispatchLiveEmail; };
 
-async function safeMail(to: string, name: string, subject: string, body: string, ics?: { content: string; method: 'REQUEST' | 'CANCEL' }): Promise<boolean> {
+async function safeMail(cid: string, to: string, name: string, subject: string, body: string, ics?: { content: string; method: 'REQUEST' | 'CANCEL' }): Promise<boolean> {
   try {
-    const r = await mailer({ to, recipientName: name, subject, body, ics });
+    const r = await mailer({ companyId: cid, to, recipientName: name, subject, body, ics });
     return !!r.success;
   } catch (e: any) {
     console.warn('[Interview] email failed:', e?.message || e);
@@ -294,7 +294,7 @@ async function sendInvites(i: Item, organizer: { name: string; email: string }, 
       '', feedback,
       '', cancel ? 'The calendar event has been cancelled.' : 'A calendar invite is attached.',
     ].filter((x, idx, arr) => !(x === '' && arr[idx - 1] === ''));
-    if (await safeMail(p.email, p.name, `${cancel ? 'Cancelled: ' : ''}${i.round} - ${i.candidateName} - ${i.positionTitle}`, lines.join('\n'), ics)) sent++;
+    if (await safeMail(i.companyId, p.email, p.name, `${cancel ? 'Cancelled: ' : ''}${i.round} - ${i.candidateName} - ${i.positionTitle}`, lines.join('\n'), ics)) sent++;
   }
   // The same news in the app for everyone who signs in.
   const targets = only ? only.filter((p) => !p.external && p.uid).map((p) => p.uid) : (cancel ? await signedInPeople(i) : signedIn).map((x) => x.uid);
@@ -699,7 +699,7 @@ export async function sendDueReminders(only?: string): Promise<{ sent: number; c
     for (const p of people) {
       if (!EMAIL_RE.test(p.email)) continue;
       if (p.email === i.candidateEmail && i.candidateMobile) await sendWhatsApp(i.candidateMobile, `Reminder: ${i.round} for ${i.positionTitle} ${pick.kind === '1h' ? 'in about an hour' : 'tomorrow'} (${whenText(i.startIso)}).${i.location ? ` ${i.location}` : ''}`);
-      if (await safeMail(p.email, p.name, `Reminder: ${i.round} with ${i.candidateName} ${pick.kind === '1h' ? 'in about an hour' : 'tomorrow'}`, `Hello ${p.name},\n\nA reminder: ${i.round} for ${i.positionTitle}\nWhen: ${whenText(i.startIso)}\nMode: ${i.mode}${i.location ? ` - ${i.location}` : ''}\n${p.email === i.candidateEmail ? '' : await feedbackLine(i, p, signedIn)}`)) sent++;
+      if (await safeMail(i.companyId, p.email, p.name, `Reminder: ${i.round} with ${i.candidateName} ${pick.kind === '1h' ? 'in about an hour' : 'tomorrow'}`, `Hello ${p.name},\n\nA reminder: ${i.round} for ${i.positionTitle}\nWhen: ${whenText(i.startIso)}\nMode: ${i.mode}${i.location ? ` - ${i.location}` : ''}\n${p.email === i.candidateEmail ? '' : await feedbackLine(i, p, signedIn)}`)) sent++;
     }
     const reminders = (i.reminders || []).map((r: any) => (new Date(r.at).getTime() <= now ? { ...r, sent: true } : r));
     await d.ref.update({ reminders });

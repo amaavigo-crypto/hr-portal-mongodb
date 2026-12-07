@@ -285,7 +285,7 @@ async function aiFollowupSend(ctx: AuthContext, b: any): Promise<Result> {
   if (!subject || body.length < 20) return fail(400, 'Write a subject and a message.');
   const company = await getCompanyName(cid);
   let sent = false;
-  try { sent = !!(await dispatchLiveEmail({ to: a.email, recipientName: a.name, subject, body, fromName: company })).success; } catch { sent = false; }
+  try { sent = !!(await dispatchLiveEmail({ to: a.email, recipientName: a.name, subject, body, fromName: company, companyId: cid })).success; } catch { sent = false; }
   await putItem({ id: newId(), companyId: cid, kind: 'followup', applicationId: a.id, subject, sent, by: await whoIs(ctx), at: nowIso() });
   return sent ? ok({ sent: true }) : fail(502, 'The email could not be sent. Check the email settings.');
 }

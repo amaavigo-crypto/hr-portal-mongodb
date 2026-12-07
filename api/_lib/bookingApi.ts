@@ -188,7 +188,7 @@ async function sendLink(bk: Item, kind: 'new' | 'reminder'): Promise<{ ok: boole
   const offer = await offerOf(bk);
   try {
     const r = await mailer({
-      to: bk.candidateEmail, recipientName: bk.candidateName, fromName: company,
+      companyId: bk.companyId, to: bk.candidateEmail, recipientName: bk.candidateName, fromName: company,
       subject: `${kind === 'reminder' ? 'Reminder: choose' : 'Choose'} your interview time - ${bk.positionTitle} at ${company}`,
       body: [`Hello ${bk.candidateName},`, '', kind === 'reminder' ? `You have not chosen a time yet for your ${bk.round} for the ${bk.positionTitle} role.` : `Please choose a time for your ${bk.round} for the ${bk.positionTitle} role at ${company}.`, '',
         `Choose your time: ${base}/?book=${bk.token}`, `It takes about ${offer?.durationMinutes || 45} minutes. Please choose before ${whenText(bk.expiresAt)}.`, 'This link is only for you, so please do not forward it.', '', company].join('\n'),
@@ -202,7 +202,7 @@ async function tellHr(bk: Item, title: string, text: string): Promise<void> {
   try {
     if (EMAIL_RE.test(bk.createdByEmail || '')) {
       const company = await getCompanyName(bk.companyId);
-      await mailer({ to: bk.createdByEmail, recipientName: bk.createdBy || '', fromName: company, subject: title, body: `Hello ${bk.createdBy || ''},\n\n${text}\n\nOpen Hiring > Candidates in the HR portal.` });
+      await mailer({ companyId: bk.companyId, to: bk.createdByEmail, recipientName: bk.createdBy || '', fromName: company, subject: title, body: `Hello ${bk.createdBy || ''},\n\n${text}\n\nOpen Hiring > Candidates in the HR portal.` });
     }
     if (bk.createdByUid) await inApp(bk.companyId, [bk.createdByUid], title, text, 'hiring-candidates');
   } catch (e: any) { console.warn('[Booking] HR alert failed:', e?.message || e); }

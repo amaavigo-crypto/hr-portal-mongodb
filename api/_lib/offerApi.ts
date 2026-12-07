@@ -49,10 +49,10 @@ const isFounder = (ctx: AuthContext) => ctx.isCompanyAdmin || ctx.perms.includes
 const baseUrl = (origin?: string) => (origin || process.env.APP_BASE_URL || '').replace(/\/$/, '');
 const offerLink = (token: string, origin?: string) => `${baseUrl(origin)}/?offer=${token}`;
 
-async function mail(to: string, name: string, subject: string, body: string, fromName?: string): Promise<boolean> {
+async function mail(cid: string, to: string, name: string, subject: string, body: string, fromName?: string): Promise<boolean> {
   if (!EMAIL_RE.test(to || '')) return false;
   try {
-    const r = await dispatchLiveEmail({ to, recipientName: name, subject, body, fromName });
+    const r = await dispatchLiveEmail({ companyId: cid, to, recipientName: name, subject, body, fromName });
     return !!r.success;
   } catch (e: any) {
     console.warn('[Offer] email failed:', e?.message || e);
@@ -160,7 +160,7 @@ export async function flowOfferAuto(cid: string, applicationId: string, settings
     const approver = (await loadPeople(cid)).find((p: any) => p.uid === approverUid);
     if (approver?.email) {
       const co = await companyInfo(cid);
-      await mail(approver.email, approver.name, `Approve the offer for ${a.name} (${a.designation})`,
+      await mail(cid, approver.email, approver.name, `Approve the offer for ${a.name} (${a.designation})`,
         [`Hi ${approver.name},`, '', `An offer is ready for your approval.`, '', `Candidate: ${a.name}`, `Position: ${a.designation}`, `CTC: ${ctc} LPA${bandMax !== null ? ` (budgeted maximum ${bandMax} LPA)` : ''}`, `Joining: ${it.joiningDate}`, '', basis, '', 'Open Hiring > Offers and press Approve. The offer goes to the candidate as soon as you approve.', '', `Regards`, co.name].join('\n'), co.name);
     }
     return { made: true, ...(approver ? {} : { help: 'The offer is waiting for approval, but the chosen approver is no longer an active employee. Ask the founder to open Hiring > Offers and approve it.' }) };
@@ -228,7 +228,7 @@ async function doSend(cid: string, cur: Item, who: string, note: string, origin?
   if (!res.offer) return { status: res.status || 400, error: res.error || 'The offer could not be sent.' };
   const link = offerLink(token, origin);
   const co = await companyInfo(cid);
-  const emailSent = await mail(cur.email, cur.candidateName, `Your offer from ${co.name}: ${cur.designation}`,
+  const emailSent = await mail(cid, cur.email, cur.candidateName, `Your offer from ${co.name}: ${cur.designation}`,
     [`Hello ${cur.candidateName},`, '', `We are delighted to offer you the position of ${cur.designation} at ${co.name}.`, '', 'Please open your offer, read the documents and let us know your answer here:', link || '(link will be sent separately)', '', `The offer is valid till ${validTill}.`, '', 'Best regards', who].join('\n'), co.name);
   await updateApplication(cid, cur.applicationId, { status: 'Selected' });
   if (!emailSent) await putItem({ ...res.offer, emailFailed: true });
@@ -365,7 +365,7 @@ async function applyResponse(
   }
   if (res.offer.createdByEmail) {
     const label = action === 'accept' ? 'accepted' : action === 'decline' ? 'declined' : 'wants to negotiate';
-    await mail(res.offer.createdByEmail, '', `${res.offer.candidateName} has ${label} the offer`, `${res.offer.candidateName} (${res.offer.designation}) has ${label} the offer.${note ? `\n\nNote: ${note}` : ''}${expectedCtc !== null ? `\nExpected CTC: ${expectedCtc} LPA` : ''}\n\nOpen the Offers tab in the HR portal to continue.`);
+    await mail(cid, res.offer.createdByEmail, '', `${res.offer.candidateName} has ${label} the offer`, `${res.offer.candidateName} (${res.offer.designation}) has ${label} the offer.${note ? `\n\nNote: ${note}` : ''}${expectedCtc !== null ? `\nExpected CTC: ${expectedCtc} LPA` : ''}\n\nOpen the Offers tab in the HR portal to continue.`);
   }
   await flowAdvanceHook(cid, res.offer.applicationId);
   return res;
@@ -499,18 +499,18 @@ export async function sweepOffers(): Promise<{ checked: number; reminded: number
         const res = await moveOffer(o.companyId, o.id, r.type, 'System', r.type === 'ghost' ? 'No response from the candidate' : 'Offer date passed', () => ({}));
         if (res.offer) {
           closed++;
-          if (o.createdByEmail) await mail(o.createdByEmail, '', `${o.candidateName}: offer ${r.type === 'ghost' ? 'marked as no response' : 'expired'}`, `${o.candidateName} (${o.designation}) did not answer the offer in time. It is now marked "${r.type === 'ghost' ? 'No response (ghosted)' : 'Expired'}". You can raise a fresh offer from the Offers tab.`);
+          if (o.createdByEmail) await mail(o.companyId, o.createdByEmail, '', `${o.candidateName}: offer ${r.type === 'ghost' ? 'marked as no response' : 'expired'}`, `${o.candidateName} (${o.designation}) did not answer the offer in time. It is now marked "${r.type === 'ghost' ? 'No response (ghosted)' : 'Expired'}". You can raise a fresh offer from the Offers tab.`);
         }
       } else if (r.type === 'respond') {
-        if (await mail(o.email, o.candidateName, `Reminder: your offer from ${co.name}`, `Hello ${o.candidateName},\n\nThis is a reminder that your offer for ${o.designation} is waiting for your answer. It is valid till ${o.validTill}.\n\nOpen it here: ${offerLink(o.token || '')}\n`, co.name)) reminded++;
+        if (await mail(o.companyId, o.email, o.candidateName, `Reminder: your offer from ${co.name}`, `Hello ${o.candidateName},\n\nThis is a reminder that your offer for ${o.designation} is waiting for your answer. It is valid till ${o.validTill}.\n\nOpen it here: ${offerLink(o.token || '')}\n`, co.name)) reminded++;
       } else if (r.type === 'joining_7' || r.type === 'joining_1') {
         const kit = r.type === 'joining_1' ? await welcomeKitFor(o.companyId) : null;
         const tail = r.type === 'joining_7'
           ? '\n\nPlease make sure your joining documents are uploaded and reply to us if anything has changed.'
           : `\n\nWe look forward to welcoming you tomorrow.\n\n${kit!.message}\n\nOn your first day we will have ready:\n${kit!.items.map((i) => `- ${i}`).join('\n')}`;
-        if (await mail(o.email, o.candidateName, `${r.type === 'joining_7' ? 'One week to go' : 'See you tomorrow'}: joining ${co.name}`, `Hello ${o.candidateName},\n\nYour joining date at ${co.name} is ${o.joiningDate}.${tail}\n`, co.name)) reminded++;
+        if (await mail(o.companyId, o.email, o.candidateName, `${r.type === 'joining_7' ? 'One week to go' : 'See you tomorrow'}: joining ${co.name}`, `Hello ${o.candidateName},\n\nYour joining date at ${co.name} is ${o.joiningDate}.${tail}\n`, co.name)) reminded++;
       } else if (r.type === 'joining_overdue') {
-        if (o.createdByEmail && await mail(o.createdByEmail, '', `Did ${o.candidateName} join?`, `${o.candidateName}'s joining date (${o.joiningDate}) has passed and the offer is still "Accepted". Open the Offers tab and mark them as joined, or withdraw the offer if they did not join.`)) reminded++;
+        if (o.createdByEmail && await mail(o.companyId, o.createdByEmail, '', `Did ${o.candidateName} join?`, `${o.candidateName}'s joining date (${o.joiningDate}) has passed and the offer is still "Accepted". Open the Offers tab and mark them as joined, or withdraw the offer if they did not join.`)) reminded++;
       }
       sent.push(r.key);
     }

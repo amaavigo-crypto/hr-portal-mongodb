@@ -10,6 +10,7 @@ import { PERMISSIONS, hasPerm, type RoleDef } from '../../shared/permissions';
 import { ToastProvider, useToast } from './leave/ui';
 import { DirectoryTab } from './lifecycle/DirectoryTab';
 import { AuditTrailModule } from './AuditTrailModule';
+import { EmailSenderCard, readMailFlash } from './EmailSenderCard';
 
 import { OrganisationsTab } from './OrganisationsTab';
 import { NotificationDrawer } from './NotificationDrawer';
@@ -102,7 +103,7 @@ export const AdminModule: React.FC<Props> = ({ currentUser, company }) => {
     ].filter(Boolean) as { key: Tab; label: string; icon: React.ReactNode }[],
     [canUsers, canDepts, canRoles, canIntegrations, canOrgChart, canCompany, canAudit, canProduct, canOrgs]
   );
-  const [tab, setTab] = useState<Tab>(() => (readGoogleFlash() && canIntegrations ? 'integrations' : tabs[0]?.key || 'users'));
+  const [tab, setTab] = useState<Tab>(() => ((readGoogleFlash() || readMailFlash()) && canIntegrations ? 'integrations' : tabs[0]?.key || 'users'));
 
   const [users, setUsers] = useState<User[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
@@ -266,6 +267,7 @@ const IntegrationsTab: React.FC = () => {
         </div>
         <p className="mt-3 text-[11px] text-slate-400">We ask Google only for permission to create and change calendar events. The connection can be removed here at any time, or from your Google account's security page.</p>
       </div>
+      <EmailSenderCard />
       <DefaultMeetingLink />
     </div>
   );
