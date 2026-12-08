@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { __useFakeAdmin } from '../api/_lib/firebaseAdmin.ts';
 import { FakeFirestore } from './fakeFirestore.ts';
-import { routeHrbp } from '../api/_lib/hrbpApi.ts';
+import { routeHrbp, sweepScheduledHrbpTransfers } from '../api/_lib/hrbpApi.ts';
 
 const fdb = new FakeFirestore();
 __useFakeAdmin({ db: fdb, auth: { verifyIdToken: async (t: string) => JSON.parse(Buffer.from(t, 'base64').toString()) } });
@@ -243,6 +243,28 @@ async function main() {
   assert.equal(transfer.json.pending,true);
   assert.equal((await call(reviewer,'POST','governance-decide',{id:transfer.json.requestId,decision:'APPROVE'})).status,200);
   assert.ok((await call(HRBP,'GET','transfer-list')).json.items.some((x:any)=>x.reason==='New reporting line'));
+  // Opt-in evidence count is linked to one employee's approved PM target and excludes unverified work.
+  const quarter=(await call(HRBP,'GET','workforce')).json.quarter;
+  const date=new Date().toISOString().slice(0,10);
+  fdb.seed('pmPlans','plan-a',{id:'plan-a',companyId:CID,uid:'u_a',status:'ACTIVE',kpis:[{id:'delivery',kpi:'Delivery'}]});
+  fdb.seed('pmEvidence','verified-a',{id:'verified-a',companyId:CID,uid:'u_a',planId:'plan-a',kpiId:'delivery',date,status:'VERIFIED'});
+  fdb.seed('pmEvidence','pending-a',{id:'pending-a',companyId:CID,uid:'u_a',planId:'plan-a',kpiId:'delivery',date,status:'PENDING'});
+  assert.equal((await call(HRBP,'POST','kpi-save',{employeeUid:'u_b',name:'Invalid link',target:2,period:quarter,measurementMode:'VERIFIED_COUNT',pmTargetRef:'plan-a|delivery'})).status,400);
+  const evidenceKpi=await call(HRBP,'POST','kpi-save',{employeeUid:'u_a',name:'Verified delivery',target:2,period:quarter,measurementMode:'VERIFIED_COUNT',pmTargetRef:'plan-a|delivery',weight:1});
+  assert.equal(evidenceKpi.json.pending,true);
+  assert.equal((await call(reviewer,'POST','governance-decide',{id:evidenceKpi.json.requestId,decision:'APPROVE'})).status,200);
+  const kpiList=(await call(HRBP,'GET','kpi-list')).json.items;
+  assert.equal(kpiList.find((x:any)=>x.name==='Verified delivery').actual,1);
+  assert.equal(kpiList.find((x:any)=>x.name==='Verified delivery').attainment,50);
+  const future='2099-01-01';
+  const futureTransfer=await call(HRBP,'POST','transfer-save',{employeeUid:'u_a',managerUid:'u_d',reason:'Future reporting line',effectiveDate:future});
+  assert.equal(futureTransfer.status,200,JSON.stringify(futureTransfer.json));
+  const scheduled=await call(reviewer,'POST','governance-decide',{id:futureTransfer.json.requestId,decision:'APPROVE'});
+  assert.equal(scheduled.json.scheduled,true);
+  assert.ok(!(await call(HRBP,'GET','transfer-list')).json.items.some((x:any)=>x.reason==='Future reporting line'));
+  assert.equal((await sweepScheduledHrbpTransfers(CID,future)).applied,1);
+  assert.equal((await sweepScheduledHrbpTransfers(CID,future)).applied,0);
+  assert.ok((await call(HRBP,'GET','transfer-list')).json.items.some((x:any)=>x.reason==='Future reporting line'));
   // Completed exit releases the slot, preserves it for replacement, and is idempotent.
   const occupied=await call(HRBP,'POST','pos-save',{title:'Exit test slot',status:'FILLED',incumbentUid:'u_c'});
   assert.equal(occupied.status,200);

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { hrbpService } from '../../services/hrbpService';
 import { User } from '../../types';
-import { Card, EmptyState, Field, Notice, btnGhost, btnPrimary, input, useRunner } from '../leave/ui';
+import { Card, EmptyState, Field, Notice, btnGhost, btnPrimary, input, useRunner } from './ui';
 import { Loading, Pill, useLoad } from '../common/loadUi';
 
 /** My HRBP, my improvement plan (if any), my certificates and training needs. */
@@ -66,7 +66,7 @@ export const Recognition: React.FC<{ users: User[]; me: User }> = ({ users, me }
   const { run, busy, note } = useRunner();
   const staff = users.filter((u) => u.active !== false && u.id !== me.id).sort((a, b) => a.name.localeCompare(b.name));
   return (
-    <div className="grid gap-4 lg:grid-cols-5">
+    <div className="grid gap-5 lg:grid-cols-5">
       <div className="space-y-2 lg:col-span-3">
         <Loading error={feed.error} loading={feed.loading} />
         {!feed.loading && (feed.data?.items || []).length === 0 && <EmptyState title="No recognition yet" text="Be the first to thank a colleague." />}

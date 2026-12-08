@@ -15,7 +15,7 @@ import { TalentSuggest } from './hrbp/TalentSuggest';
 import { hrbpService } from '../services/hrbpService';
 import { hrbpNav, hrbpNavItems, type Section } from './hrbp/hrbpNav';
 import { useLoad } from './common/loadUi';
-import { Card, Field, Notice, btnPrimary, input, useRunner } from './leave/ui';
+import { Card, Field, Notice, btnPrimary, input, useRunner } from './hrbp/ui';
 
 const RISK = ['LOW', 'MEDIUM', 'HIGH'];
 const riskTone = (r: string) => (r === 'HIGH' ? 'red' : r === 'MEDIUM' ? 'amber' : 'green') as 'red' | 'amber' | 'green';
@@ -42,6 +42,7 @@ export const HrbpModule: React.FC<{ currentUser: User; users: User[] }> = ({ cur
   useEffect(() => { hrbpNav.publish(items); }, [itemsKey]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => hrbpNav.publish([]), []);
   const section = hrbpNav.resolve(chosen, items) as Section;
+  const currentSection=items.find(x=>x.key===section);
 
   const Body = () => {
     switch (section) {
@@ -61,10 +62,10 @@ export const HrbpModule: React.FC<{ currentUser: User; users: User[] }> = ({ cur
           row={(m) => ({ title: m.employeeName, sub: `${m.businessUnit || 'No business unit'}${m.costCentre ? ` - ${m.costCentre}` : ''} - HRBP: ${m.hrbpName || 'none'}${m.clientAllocation?.length ? ` - ${m.clientAllocation.map((a: any) => `${a.client} ${a.percent}%`).join(', ')}` : ''}`, pill: m.draft ? { text: 'needs completing', tone: 'amber' } : { text: m.billablePercent === undefined ? (m.billable ? 'Legacy billable' : 'Non-billable') : `${m.billablePercent}% billable`, tone: m.billable ? 'green' : 'slate' } })} />
       );
       case 'bunits': return (
-        <GenericManager key="bunits" title="Business units" subtitle="The head and default HRBP of each unit. A mapping saved without an HRBP gets its unit's default." prefix="bu" users={users} allowDelete={false}
+        <GenericManager key="bunits" title="Business units" subtitle="The head and default HRBP of each unit. A mapping saved without an HRBP gets its unit's default." prefix="bu" users={users} allowDelete={false} blank={{active:true}}
           fields={[
             { key: 'name', label: 'Name', type: 'text' }, { key: 'headUid', label: 'Head of the unit', type: 'person' },
-            { key: 'defaultHrbpUid', label: 'Default HR business partner', type: 'person' }, { key: 'description', label: 'Description', type: 'textarea' },
+            { key: 'defaultHrbpUid', label: 'Default HR business partner', type: 'person' }, { key: 'description', label: 'Description', type: 'textarea' },{key:'active',label:'Active',type:'checkbox'},
           ] as FieldSpec[]}
           row={(u) => ({ title: u.name, sub: `${u.headName ? `Head: ${u.headName}` : 'No head set'}${u.defaultHrbpName ? ` - HRBP: ${u.defaultHrbpName}` : ''}` })} />
       );
@@ -98,13 +99,13 @@ export const HrbpModule: React.FC<{ currentUser: User; users: User[] }> = ({ cur
         </div>
       );
       case 'kpi': return (
-        <GenericManager key="kpi" title="KPI governance" subtitle="Green is 90% of target or more, amber 70%, red below." prefix="kpi" users={users}
+        <GenericManager key="kpi" title="KPI governance" subtitle="Green is 90% of target or more, amber 70%, red below." prefix="kpi" users={users} allowDelete={false}
           fields={[
             { key: 'scope', label: 'For', type: 'select', options: ['EMPLOYEE', 'DEPARTMENT'] }, { key: 'employeeUid', label: 'Employee (if for a person)', type: 'person' }, { key: 'department', label: 'Department (if for a team)', type: 'text' },
             { key: 'name', label: 'KPI', type: 'text' }, { key: 'unit', label: 'Unit', type: 'text' }, { key: 'direction', label: 'Better when', type: 'select', options: [{ value: 'HIGHER', label: 'Higher is better' }, { value: 'LOWER', label: 'Lower is better' }] },
-            { key: 'target', label: 'Target', type: 'number' }, { key: 'actual', label: 'Actual so far', type: 'number' }, { key: 'period', label: 'Period', type: 'text', hint: 'Like 2026-Q4' },
+            { key: 'target', label: 'Target', type: 'number' }, { key: 'actual', label: 'Actual so far (manual measurement only)', type: 'number' }, {key:'measurementMode',label:'Measurement method',type:'select',options:[{value:'MANUAL',label:'Manually measured result'},{value:'VERIFIED_COUNT',label:'Count manager-verified evidence'}]},{key:'pmTargetRef',label:'Linked performance target (evidence count)',type:'master',source:'pm-target-list',display:'name'},{key:'weight',label:'Relative weight (1–100)',type:'number'}, { key: 'period', label: 'Period', type: 'text', hint: 'Like 2026-Q4' },
           ]}
-          blank={{ scope: 'EMPLOYEE', direction: 'HIGHER' }}
+          blank={{ scope: 'EMPLOYEE', direction: 'HIGHER',measurementMode:'MANUAL',weight:1 }}
           row={(k) => ({ title: `${k.name} - ${k.employeeName || k.department}`, sub: `${k.period} - target ${k.target}${k.unit ? ` ${k.unit}` : ''}, actual ${k.actual ?? 'not entered'}${k.attainment !== null ? ` (${k.attainment}%)` : ''}`, pill: { text: k.status.replace('_', ' ').toLowerCase(), tone: k.status === 'GREEN' ? 'green' : k.status === 'AMBER' ? 'amber' : k.status === 'RED' ? 'red' : 'slate' } })} />
       );
       case 'pip': return <Pips users={users} />;
@@ -171,12 +172,12 @@ export const HrbpModule: React.FC<{ currentUser: User; users: User[] }> = ({ cur
   };
 
   return (
-    <div className="flex-1 min-w-0 overflow-y-auto">
+    <div className={`flex-1 min-w-0 overflow-y-auto ${section==='planner'?'':'bg-slate-50/70'}`}>
       <div className="mx-auto w-full max-w-7xl space-y-5 p-4 md:p-6">
         <div className="rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-sm">
           <div className="text-xs font-semibold uppercase tracking-widest text-orange-600">People &amp; business</div>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-900">HR Business Partner</h1>
-          <p className="mt-1 text-sm text-slate-500">Organisation, talent, performance governance, engagement, learning and succession.</p>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-900">{section==='planner'?'HR Business Partner':currentSection?.label||'HR Business Partner'}</h1>
+          <p className="mt-1 text-sm text-slate-500">{section==='planner'?'Organisation, talent, performance governance, engagement, learning and succession.':'HR Business Partner / '+(currentSection?.group||'Workspace')}</p>
         </div>
         <div className="min-w-0"><Body /></div>
       </div>

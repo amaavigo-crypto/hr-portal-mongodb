@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { hrbpService } from '../../services/hrbpService';
 import { User } from '../../types';
-import { Card, EmptyState, Field, Notice, btnGhost, btnPrimary, input, useRunner } from '../leave/ui';
+import { Card, EmptyState, Field, Notice, btnGhost, btnPrimary, input, useRunner } from './ui';
 import { Loading, Pill, useLoad } from '../common/loadUi';
 
 const tone = (s: string) => (s === 'COMPLETED' ? 'green' : s === 'FAILED' ? 'red' : s === 'CANCELLED' ? 'slate' : s === 'DRAFT' ? 'blue' : 'amber') as 'green' | 'red' | 'slate' | 'blue' | 'amber';
@@ -27,8 +27,8 @@ export const Pips: React.FC<{ users: User[] }> = ({ users }) => {
   }, 'Done.');
 
   return (
-    <div className="grid gap-4 lg:grid-cols-5">
-      <div className="space-y-3 lg:col-span-3">
+    <div className="grid gap-5 lg:grid-cols-5">
+      <div className="space-y-4 lg:col-span-3">
         {note && <Notice tone={note.tone}>{note.text}</Notice>}
         <Loading error={list.error} loading={list.loading} />
         {!list.loading && items.length === 0 && <EmptyState title="No improvement plans" text="Plans are a structured, supportive way to help someone get back on track." />}

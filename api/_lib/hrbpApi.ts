@@ -24,7 +24,7 @@
 import { createHash } from 'node:crypto';
 import { aiJson } from './openaiHelper.js';
 import { loadPayrollSettings, loadStructures, grossOf } from './payrollKit.js';
-import { loadPayrollProjectSources } from './payrollAnalytics.js';
+import { loadPayrollProjectSources, projectSourcesOn, projectCostShares, splitCost } from './payrollAnalytics.js';
 import { adminDb } from './firebaseAdmin.js';
 import { authErrorResponse, requireActiveTenant, type AuthContext, featureGate } from './authContext.js';
 import { loadPeople, loadProfiles, notify, profileId, type Person } from './leaveCore.js';
@@ -202,7 +202,11 @@ const SPECS: Record<string, KindSpec> = {
       const actual = b.actual === undefined ? prev?.actual ?? null : num(b.actual);
       if (actual !== null && actual < 0) return { error: 'Actual cannot be negative.' };
       const period = str(b.period, 10) || quarterOf();
-      return { value: { scope, ...owner, name, unit: str(b.unit, 20), direction: oneOf(b.direction, ['HIGHER', 'LOWER'] as const, 'HIGHER'), target, actual, period, updatedAt: nowIso() } };
+      const measurementMode=oneOf(b.measurementMode,['MANUAL','VERIFIED_COUNT'] as const,'MANUAL');
+      const weight=num(b.weight)??1;if(weight<=0||weight>100)return {error:'Weight must be greater than zero and at most 100.'};
+      const pmTargetRef=str(b.pmTargetRef,260);
+      if(measurementMode==='VERIFIED_COUNT'&&(scope!=='EMPLOYEE'||!pmTargetRef||!isQuarter(period)))return {error:'Select an employee, approved PM target and quarter for evidence counting.'};
+      return { value: { scope, ...owner, name, unit: str(b.unit, 20), direction: oneOf(b.direction, ['HIGHER', 'LOWER'] as const, 'HIGHER'), target, actual:measurementMode==='VERIFIED_COUNT'?null:actual, period,measurementMode,pmTargetRef:measurementMode==='VERIFIED_COUNT'?pmTargetRef:'',weight,updatedAt: nowIso() } };
     },
     decorate: (it) => { const a = kpiAttainment(it.target, it.actual, it.direction); return { attainment: a, status: kpiStatus(a) }; },
   },
@@ -285,7 +289,8 @@ async function genericList(spec: KindSpec, c: Ctx, q: any): Promise<Result> {
   let items = await listK(c.cid, spec.kind);
   if (q.employeeUid) { const p = person(c, q.employeeUid) || c.byKey.get(str(q.employeeUid, 100)); items = items.filter((i) => i.employeeUid === p?.uid); }
   if (q.quarter) items = items.filter((i) => i.quarter === String(q.quarter));
-  const out = items.map((i) => ({ ...i, ...(spec.decorate ? spec.decorate(i, c) : {}) }));
+  const evidence=spec.kind==='kpi'?await verifiedEvidence(c.cid):[];
+  const out = items.map((i) => {const v=spec.kind==='kpi'?{...i,actual:kpiActual(i,evidence)}:i;return {...v,...(spec.decorate?spec.decorate(v,c):{})};});
   // Wellness: a person sees whether they joined, never who else did.
   if (spec.kind === 'wellness') {
     const m = canManage(c.ctx);
@@ -295,7 +300,7 @@ async function genericList(spec: KindSpec, c: Ctx, q: any): Promise<Result> {
 }
 
 async function genericSave(spec: KindSpec, c: Ctx, b: any, approval?: Item): Promise<Result> {
-  const governed=['mapping','position','businessUnit','costCentre','hrbpAssignment'].includes(spec.kind);
+  const governed=['mapping','position','businessUnit','costCentre','hrbpAssignment','kpi'].includes(spec.kind);
   const guard=db().collection('hrbpItems').doc(c.cid+'__hrbp_revision');
   const guardBefore=governed?await guard.get():null;
   const policy=governed?await governancePolicy(c.cid):null;
@@ -324,7 +329,15 @@ async function genericSave(spec: KindSpec, c: Ctx, b: any, approval?: Item): Pro
     if(policy?.enabled&&prev?.employmentStatus==='EXITED'&&v.employmentStatus!=='EXITED')return fail(400,'An exited employee cannot be reactivated through HRBP.');
     if(policy?.enabled&&(!unit||unit.active===false||!cost||cost.active===false||!v.hrbpUid))return fail(400,'Business unit, active cost centre and HRBP are required.');
   }
+  if(spec.kind==='kpi'&&built.value.measurementMode==='VERIFIED_COUNT'){
+    const [planId,kpiId,...rest]=String(built.value.pmTargetRef).split('|');
+    if(!planId||!kpiId||rest.length)return fail(400,'Invalid performance target.');
+    const doc=await db().collection('pmPlans').doc(planId).get(),plan=doc.data();
+    if(!plan||plan.companyId!==c.cid||plan.uid!==built.value.employeeUid||!['ACTIVE','CLOSED'].includes(plan.status)||!Array.isArray(plan.kpis)||!plan.kpis.some((k:any)=>k.id===kpiId))return fail(400,'Select an approved performance target belonging to this employee.');
+    built.value.pmPlanId=planId;built.value.pmKpiId=kpiId;
+  }
   if(spec.kind==='hrbpAssignment'&&built.value.businessUnitId&&!(await getK(c.cid,built.value.businessUnitId,'businessUnit')))return fail(400,'Invalid business unit.');
+  if(policy?.enabled&&spec.kind==='position'&&built.value.status==='FILLED'&&(await listK(c.cid,'mapping')).some(x=>x.employeeUid===built.value!.incumbentUid&&x.employmentStatus==='EXITED'))return fail(400,'An exited employee cannot occupy a position.');
   if(spec.kind==='position'&&built.value.reportsToPositionId){
     const by=new Map((await listK(c.cid,'position')).map(x=>[x.id,x]));
     let parent=built.value.reportsToPositionId;const seen=new Set<string>(prev?[prev.id]:[]);
@@ -351,20 +364,22 @@ async function genericSave(spec: KindSpec, c: Ctx, b: any, approval?: Item): Pro
       const lock=await tx.get(guard),current=await tx.get(col.doc(it.id)),req=approval?await tx.get(col.doc(approval.id)):null;
       if(JSON.stringify(lock.data()||null)!==JSON.stringify(guardBefore?.data()||null)||JSON.stringify(current.data()||null)!==revision)return fail(409,'Concurrent change detected. Reload and retry.');
       if(approval&&(!req?.exists||req.data().status!=='PENDING'||req.data().submittedBy===c.ctx.uid))return fail(409,'Approval is no longer pending or was submitted by you.');
-      tx.set(col.doc(it.id),clean({...it,...(approval?{approvedBy:c.ctx.uid,approvedAt:nowIso()}: {})}));
-      tx.set(col.doc(auditId),clean({id:auditId,companyId:c.cid,kind:'hrbpHistory',recordKind:spec.kind,recordId:it.id,before:existing||null,after:it,actor:c.ctx.uid,actorName:c.who,createdAt:nowIso()}));
+      const applied={...it,...(approval?{approvedBy:c.ctx.uid,approvedAt:nowIso()}: {})};
+      tx.set(col.doc(it.id),clean(applied));
+      tx.set(col.doc(auditId),clean({id:auditId,companyId:c.cid,kind:'hrbpHistory',recordKind:spec.kind,recordId:it.id,effectiveDate:today(),before:existing||null,after:applied,actor:c.ctx.uid,actorName:c.who,createdAt:nowIso()}));
       if(approval)tx.set(col.doc(approval.id),clean({...approval,status:'APPROVED',decidedBy:c.ctx.uid,decidedAt:nowIso(),recordId:it.id}));
       tx.set(guard,{id:guard.id,companyId:c.cid,kind:'hrbpRevision',version:auditId});return ok();
     },{requireAtomic:!!policy?.enabled});
     if(result.status!==200)return result;
   }else await putK(it);
-  return ok({ item: { ...it, ...(spec.decorate ? spec.decorate(it, c) : {}) } });
+  const shown=spec.kind==='kpi'?{...it,actual:kpiActual(it,await verifiedEvidence(c.cid))}:it;
+  return ok({ item: { ...shown, ...(spec.decorate ? spec.decorate(shown, c) : {}) } });
 }
 
 async function genericDelete(spec: KindSpec, c: Ctx, b: any): Promise<Result> {
   const it = await getK(c.cid, str(b.id, 100), spec.kind);
   if (!it) return fail(404, 'Not found.');
-  if (['position','costCentre','businessUnit','hrbpAssignment'].includes(spec.kind)||(spec.kind==='mapping'&&(await governancePolicy(c.cid))?.enabled)) return fail(409, 'Keep the record for history. Close the position or deactivate the cost centre instead.');
+  if (['position','costCentre','businessUnit','hrbpAssignment'].includes(spec.kind)||(['mapping','kpi'].includes(spec.kind)&&(await governancePolicy(c.cid))?.enabled)) return fail(409, 'Keep the record for history. Close the position or deactivate the cost centre instead.');
   await db().collection('hrbpItems').doc(it.id).delete();
   return ok();
 }
@@ -379,7 +394,7 @@ async function transferList(c: Ctx): Promise<Result> {
  * Moves someone to another department, business unit or manager. The employee record, reporting line and HRBP mapping
  * are all updated here, so the org chart and headcount follow without a second edit.
  */
-async function transferSave(c: Ctx, b: any, approval?:Item): Promise<Result> {
+async function transferSave(c: Ctx, b: any, approval?:Item, executionDay=today()): Promise<Result> {
   const policy=await governancePolicy(c.cid),col=db().collection('hrbpItems'),guard=col.doc(c.cid+'__hrbp_revision'),guardBefore=policy?.enabled?await guard.get():null;
   const p = person(c, b.employeeUid);
   if (!p) return fail(400, 'Choose an employee from your company.');
@@ -393,7 +408,8 @@ async function transferSave(c: Ctx, b: any, approval?:Item): Promise<Result> {
   if (b.managerUid && !newMgr) return fail(400, 'The new manager must be an employee of your company.');
   const effectiveDate = str(b.effectiveDate, 10) || today();
   if (!isDate(effectiveDate)) return fail(400, 'Enter the effective date as a real date.');
-  if (effectiveDate > today()) return fail(400, 'A transfer is applied straight away, so the effective date cannot be in the future. Record it on the day it takes effect.');
+  if (effectiveDate > executionDay && !policy?.enabled) return fail(400, 'Enable controlled HRBP to schedule a future transfer.');
+  if (!Number.isFinite(Date.parse(effectiveDate+'T00:00:00Z')) || new Date(effectiveDate+'T00:00:00Z').toISOString().slice(0,10)!==effectiveDate) return fail(400,'Enter a valid calendar date.');
   const reason = str(b.reason, 300);
   if (!reason) return fail(400, 'Say why the person is being moved.');
   const changesDept = !!department && department !== p.department;
@@ -415,20 +431,24 @@ async function transferSave(c: Ctx, b: any, approval?:Item): Promise<Result> {
     const before=JSON.stringify({department:p.department,managerUid:prof?.managerUid||'',mapping:m});
     if(approval&&approval.before!==before)return fail(409,'Employee mapping or reporting changed; reject and resubmit.');
     if(!approval){const id=newId();await putK({id,companyId:c.cid,kind:'hrbpApproval',recordKind:'transfer',status:'PENDING',body:clean(b),before,proposed:it,summary:p.name,submittedBy:c.ctx.uid,submittedName:c.who,createdAt:nowIso()});return ok({pending:true,requestId:id,item:it});}
+    if(effectiveDate>executionDay){
+      const reqRef=col.doc(approval.id);
+      return (db() as any).runTransaction(async(tx:any)=>{const s=await tx.get(reqRef),x=s.data();if(!x||x.companyId!==c.cid||x.status!=='PENDING'||x.submittedBy===c.ctx.uid)return fail(409,'Request changed.');tx.set(reqRef,clean({...x,status:'SCHEDULED',decidedBy:c.ctx.uid,decidedName:c.who,decidedAt:nowIso(),effectiveDate,attempts:0}));return ok({scheduled:true,effectiveDate});},{requireAtomic:true});
+    }
     const empRef=db().collection('employees').doc(p.docId),profRef=db().collection('leaveProfiles').doc(profileId(c.cid,p.uid)),mapRef=col.doc(m.id),reqRef=col.doc(approval.id),audit=col.doc();
     const occupied=(await listK(c.cid,'position')).filter(x=>x.status==='FILLED'&&x.incumbentUid===p.uid);
     const posRefs=occupied.map(x=>col.doc(x.id));
     return (db() as any).runTransaction(async(tx:any)=>{
       const lock=await tx.get(guard),emp=await tx.get(empRef),profile=await tx.get(profRef),mapping=await tx.get(mapRef),req=await tx.get(reqRef);
       const ps=await Promise.all(posRefs.map(ref=>tx.get(ref)));
-      if(JSON.stringify(lock.data()||null)!==JSON.stringify(guardBefore?.data()||null)||JSON.stringify(mapping.data()||null)!==JSON.stringify(m)||!emp.exists||emp.data().companyId!==c.cid||String(emp.data().departmentName||'')!==p.department||String(profile.data()?.managerUid||'')!==(prof?.managerUid||'')||req.data()?.status!=='PENDING'||req.data()?.submittedBy===c.ctx.uid)return fail(409,'Concurrent change detected; reload and review.');
+      if(JSON.stringify(lock.data()||null)!==JSON.stringify(guardBefore?.data()||null)||JSON.stringify(mapping.data()||null)!==JSON.stringify(m)||!emp.exists||emp.data().companyId!==c.cid||String(emp.data().departmentName||'')!==p.department||String(profile.data()?.managerUid||'')!==(prof?.managerUid||'')||(approval.status==='SCHEDULED'?(req.data()?.status!=='SCHEDULED'||req.data()?.decidedBy!==c.ctx.uid):req.data()?.status!=='PENDING')||req.data()?.submittedBy===c.ctx.uid)return fail(409,'Concurrent change detected; reload and review.');
       if(changesDept)tx.update(empRef,{departmentName:department});
       if(newMgr)tx.set(profRef,clean({...profile.data(),uid:p.uid,companyId:c.cid,managerUid:newMgr.uid,managerManual:true,updatedAt:nowIso()}));
       const next={...m,department:it.to.department,managerUid:managerNow,businessUnit:it.to.businessUnit,...(unit?{businessUnitId:unit.id}:{}),updatedBy:c.who,updatedAt:nowIso()};
       tx.set(mapRef,clean(next));tx.set(col.doc(it.id),clean({...it,approvedBy:c.ctx.uid,approvalId:approval.id}));
       for(let i=0;i<ps.length;i++){const x=ps[i].data();if(x?.companyId===c.cid&&x.incumbentUid===p.uid)tx.set(posRefs[i],clean({...x,reviewRequired:true,vacancyReason:'Approved transfer: reconcile position and reporting links',updatedAt:nowIso(),updatedBy:c.who}));}
-      tx.set(reqRef,clean({...approval,status:'APPROVED',recordId:it.id,decidedBy:c.ctx.uid,decidedAt:nowIso()}));
-      tx.set(audit,clean({id:audit.id,companyId:c.cid,kind:'hrbpHistory',recordKind:'transfer',recordId:it.id,before:m,after:next,actor:c.ctx.uid,actorName:c.who,createdAt:nowIso()}));
+      tx.set(reqRef,clean({...approval,status:'APPROVED',recordId:it.id,decidedBy:c.ctx.uid,decidedAt:approval.decidedAt||nowIso(),executedAt:nowIso(),executedBy:approval.status==='SCHEDULED'?'System':c.ctx.uid}));
+      tx.set(audit,clean({id:audit.id,companyId:c.cid,kind:'hrbpHistory',recordKind:'transfer',recordId:it.id,effectiveDate,before:m,after:next,actor:c.ctx.uid,actorName:c.who,createdAt:nowIso()}));
       tx.set(guard,{id:guard.id,companyId:c.cid,kind:'hrbpRevision',version:audit.id});return ok({item:it});
     },{requireAtomic:true});
   }
@@ -763,7 +783,8 @@ async function dashboard(c: Ctx): Promise<Result> {
   ]);
   const quarter = quarterOf();
   const qTalent = talent.filter((t) => t.quarter === quarter);
-  const kpiStatuses = kpis.filter((k) => k.period === quarter).map((k) => kpiStatus(kpiAttainment(k.target, k.actual, k.direction)));
+  const evidence=await verifiedEvidence(c.cid);
+  const kpiStatuses = kpis.filter((k) => k.period === quarter).map((k) => kpiStatus(kpiAttainment(k.target, kpiActual(k,evidence), k.direction)));
   const latestSurvey = surveys.filter((s) => s.status === 'CLOSED' || s.status === 'OPEN').sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))[0];
   let pulse: any = null;
   if (latestSurvey) { const r = (await surveyResults(c, { surveyId: latestSurvey.id })).json; pulse = { title: latestSurvey.title, participation: r.participation, overall: r.results?.visible ? r.results.overall : null, hidden: !r.results?.visible }; }
@@ -831,9 +852,23 @@ async function talentSuggest(c: Ctx): Promise<Result> {
 // ------------------------------------------------------------------ controlled governance
 async function governancePolicy(cid:string){return getK(cid,cid+'__hrbp_policy','hrbpPolicy');}
 const canApprove=(c:Ctx)=>c.ctx.isCompanyAdmin||c.ctx.perms.includes('hrbp.approve');
+/** Count only manager-verified evidence attached to the explicitly selected approved PM target.
+ * No conversion from attendance, hours, generic evidence, or review ratings into actual outcomes.
+ */
+async function verifiedEvidence(cid:string){const s=await db().collection('pmEvidence').where('companyId','==',cid).get();return s.docs.map(d=>d.data()).filter(x=>x?.status==='VERIFIED');}
+function kpiActual(k:Record<string,any>,evidence:any[]):number|null{
+ if(k.measurementMode!=='VERIFIED_COUNT')return k.actual??null;
+ if(!k.pmPlanId||!k.pmKpiId||!k.employeeUid)return null;
+ return evidence.filter(x=>x.status==='VERIFIED'&&x.uid===k.employeeUid&&x.planId===k.pmPlanId&&x.kpiId===k.pmKpiId&&/^\d{4}-\d{2}-\d{2}$/.test(String(x.date||''))&&quarterOf(x.date)===k.period).length;
+}
+async function pmTargets(c:Ctx):Promise<Result>{
+ const snap=await db().collection('pmPlans').where('companyId','==',c.cid).get();
+ const items=snap.docs.flatMap(d=>{const p=d.data();if(!p||!['ACTIVE','CLOSED'].includes(p.status)||!person(c,p.uid)||!Array.isArray(p.kpis))return [];return p.kpis.map((k:any)=>({id:d.id+'|'+k.id,name:nameOf(c,p.uid)+' · '+k.kpi,employeeUid:p.uid,target:k.target,planStatus:p.status}));});
+ return ok({items});
+}
 async function governanceView(c:Ctx):Promise<Result>{
- const [policy,requests,history]=await Promise.all([governancePolicy(c.cid),listK(c.cid,'hrbpApproval'),listK(c.cid,'hrbpHistory')]);
- return ok({enabled:!!policy?.enabled,canConfigure:c.ctx.isCompanyAdmin,canApprove:canApprove(c),uid:c.ctx.uid,requests:requests.sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))).slice(0,100).map(({before,...x})=>x),history:history.sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))).slice(0,100).map(({before,after,...x})=>({...x,summary:after?.employeeName||after?.title||after?.name||after?.code||x.recordKind}))});
+ const [policy,requests,history,events]=await Promise.all([governancePolicy(c.cid),listK(c.cid,'hrbpApproval'),listK(c.cid,'hrbpHistory'),listK(c.cid,'hrbpEvent')]);
+ return ok({enabled:!!policy?.enabled,canConfigure:c.ctx.isCompanyAdmin,canApprove:canApprove(c),uid:c.ctx.uid,events:events.sort((a,b)=>String(b.updatedAt).localeCompare(String(a.updatedAt))).slice(0,100),requests:requests.sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))).slice(0,100).map(({before,...x})=>x),history:history.sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))).slice(0,100).map(x=>({...x,summary:x.after?.employeeName||x.after?.title||x.after?.name||x.after?.code||x.recordKind}))});
 }
 async function governanceEnable(c:Ctx):Promise<Result>{
  if(!c.ctx.isCompanyAdmin)return fail(403,'Company administrator required.');
@@ -849,37 +884,75 @@ async function governanceDecide(c:Ctx,b:any):Promise<Result>{
  if(b.decision!=='APPROVE')return fail(400,'Unknown decision.');
  if(req.recordKind==='transfer')return transferSave(c,req.body,req);
  const spec=Object.values(SPECS).find(s=>s.kind===req.recordKind);
- if(!spec||!['mapping','position','businessUnit','costCentre','hrbpAssignment'].includes(spec.kind))return fail(400,'Unsupported request.');
+ if(!spec||!['mapping','position','businessUnit','costCentre','hrbpAssignment','kpi'].includes(spec.kind))return fail(400,'Unsupported request.');
  return genericSave(spec,c,req.body,req);
+}
+/** Execute only previously independently approved transfers. Recheck the source snapshot and current graph.
+ * A stale business decision requires human review; transient errors remain retryable. No public route accepts an execution date.
+ */
+export async function sweepScheduledHrbpTransfers(cid:string,day=today()){
+ const out={applied:0,review:0,failed:0};if(!(await governancePolicy(cid))?.enabled)return out;
+ const requests=(await listK(cid,'hrbpApproval')).filter(x=>x.recordKind==='transfer'&&x.status==='SCHEDULED'&&x.effectiveDate<=day);
+ const col=db().collection('hrbpItems');
+ for(const req of requests){
+  let result:Result;
+  try{
+   if(!req.decidedBy||req.decidedBy===req.submittedBy)result=fail(409,'Independent approval missing.');
+   else {
+    const ctx:AuthContext={uid:req.decidedBy,email:'',companyId:cid,companyStatus:'ACTIVE',perms:[],isCompanyAdmin:false,isPlatformAdmin:false};
+    const c=await load(ctx);c.who='System (scheduled transfer)';
+    if(!person(c,req.decidedBy))result=fail(409,'Approver no longer active; review required.');
+    else result=await transferSave(c,req.body,req,day);
+   }
+  }catch{result=fail(503,'Transient execution error; retry scheduled.');}
+  if(result.status===200){out.applied++;continue;}
+  const permanent=result.status<500;const ref=col.doc(req.id);
+  await db().runTransaction(async(tx:any)=>{const s=await tx.get(ref),x=s.data();if(x?.companyId===cid&&x.status==='SCHEDULED')tx.set(ref,clean({...x,status:permanent?'NEEDS_REVIEW':'SCHEDULED',attempts:Number(x.attempts||0)+1,lastAttemptAt:nowIso(),lastError:result.json.error||'Execution failed'}));});
+  if(permanent)out.review++;else out.failed++;
+ }
+ return out;
+}
+let scheduledSweep=false;
+export async function sweepScheduledHrbpTransfersAll(){
+ if(scheduledSweep)return;scheduledSweep=true;
+ try{const s=await db().collection('hrbpItems').where('kind','==','hrbpPolicy').get();
+ for(const d of s.docs){const x=d.data();if(!x?.enabled||!x.companyId)continue;try{const co=await db().collection('companies').doc(x.companyId).get();if(co.data()?.status==='ACTIVE')await sweepScheduledHrbpTransfers(x.companyId);}catch{console.warn('[HRBP] scheduled transfer pass failed');}}
+ }finally{scheduledSweep=false;}
 }
 async function workforceView(c:Ctx):Promise<Result>{
  const [maps,positions,kpis,plans,reviewSnap,evSnap,profiles,policy,requests]=await Promise.all([listK(c.cid,'mapping'),listK(c.cid,'position'),listK(c.cid,'kpi'),loadPayrollProjectSources(c.cid),db().collection('pmReviews').where('companyId','==',c.cid).get(),db().collection('pmEvidence').where('companyId','==',c.cid).get(),loadProfiles(c.cid),governancePolicy(c.cid),listK(c.cid,'hrbpApproval')]);
  const byMap=new Map(maps.map(x=>[x.employeeUid,x])),active=c.people.filter(p=>p.active&&profiles.get(p.uid)?.hidden!==true&&byMap.get(p.uid)?.employmentStatus!=='EXITED'),activeIds=new Set(active.map(p=>p.uid));
+ const verifiedRows=evSnap.docs.map(d=>d.data());
  const evidence=new Map<string,number>();for(const d of evSnap.docs){const x=d.data();if(x.status==='VERIFIED'&&quarterOf(String(x.date||''))===quarterOf())evidence.set(x.uid,(evidence.get(x.uid)||0)+1);}
  const reviewed=new Map<string,any>();for(const d of reviewSnap.docs){const x=d.data();if(!SCORED_REVIEW.includes(x.status)||!Number.isFinite(x.score?.overall))continue;const old=reviewed.get(x.uid);if(!old||String(x.cycleKey)>String(old.cycleKey))reviewed.set(x.uid,x);}
  const issues:{code:string;employee?:string;detail:string}[]=[];
  const rows=active.map(p=>{
- const m=byMap.get(p.uid),a=allocationSummary(m?.clientAllocation||[],!!m?.billable),plannerPercent=(plans.get(p.uid)||[]).filter(x=>x.from<=today()&&x.to>=today()&&x.status==='ACTIVE').reduce((n,x)=>n+x.pct,0);
- const targets=kpis.filter(x=>x.employeeUid===p.uid&&x.period===quarterOf()),results=targets.map(x=>kpiAttainment(x.target,x.actual,x.direction));
- const achievement=results.length&&results.every(x=>x!==null)?Math.round(results.reduce<number>((n,x)=>n+Math.min(100,x??0),0)/results.length):null;
+ const m=byMap.get(p.uid),a=allocationSummary(m?.clientAllocation||[],!!m?.billable),sources=projectSourcesOn(plans.get(p.uid)||[],today()),plannerPercent=sources.filter(x=>x.source!=='MANUAL').reduce((n,x)=>n+x.pct,0);
+ const unifiedPercent=policy?.enabled?sources.reduce((n,x)=>n+x.pct,0):plannerPercent||a.total;const billablePercent=plannerPercent?(sources.every(x=>typeof x.billable==='boolean')?sources.filter(x=>x.billable).reduce((n,x)=>n+x.pct,0):null):policy?.enabled?sources.filter(x=>x.billable).reduce((n,x)=>n+x.pct,0):a.billablePercent;
+ if(policy?.enabled&&!plannerPercent&&a.total!==unifiedPercent)issues.push({code:'ALLOCATION_NOT_APPROVED',employee:p.name,detail:'Manual assignments need an approved mapping and explicit start/end dates for payroll costing.'});
+ const targets=kpis.filter(x=>x.employeeUid===p.uid&&x.period===quarterOf()),results=targets.map(x=>({value:kpiAttainment(x.target,kpiActual(x,verifiedRows),x.direction),weight:Number(x.weight)||1}));
+ const achievement=results.length&&results.every(x=>x.value!==null)?Math.round(results.reduce((n,x)=>n+Math.min(100,x.value??0)*x.weight,0)/results.reduce((n,x)=>n+x.weight,0)):null;
  if(!m||m.draft)issues.push({code:'MAPPING_PENDING',employee:p.name,detail:'Complete business mapping.'});
  if(m&&!m.hrbpUid)issues.push({code:'HRBP_MISSING',employee:p.name,detail:'Assign HRBP.'});
  if(m&&!m.costCentreId)issues.push({code:'COST_CENTRE_UNLINKED',employee:p.name,detail:'Link cost centre master.'});
  if(a.total>100||plannerPercent>100)issues.push({code:'OVERALLOCATED',employee:p.name,detail:'Allocation exceeds 100% in a source.'});
- if(a.total&&plannerPercent)issues.push({code:'ALLOCATION_RECONCILE',employee:p.name,detail:'Manual and planner allocations may overlap; review before combining.'});
+ if(a.total&&plannerPercent)issues.push({code:'ALLOCATION_RECONCILE',employee:p.name,detail:'Planner is authoritative today; overlapping manual allocation is excluded. Review whether this is intended.'});
+ if(plannerPercent&&billablePercent===null)issues.push({code:'BILLABILITY_UNKNOWN',employee:p.name,detail:'Planner does not record chargeability. Billability is unknown rather than guessed.'});
  if(achievement===null)issues.push({code:'TARGETS_INCOMPLETE',employee:p.name,detail:'No complete numeric KPI results this quarter.'});
  const rv=reviewed.get(p.uid);
- return {uid:p.uid,name:p.name,department:p.department,costCentre:m?.costCentre||'',mappingPercent:a.total,billablePercent:a.billablePercent,plannerPercent,targetAchievement:achievement,verifiedEvidence:evidence.get(p.uid)||0,performanceReview:rv?{cycle:rv.cycleKey,score:rv.score.overall}:null};});
+ return {uid:p.uid,name:p.name,department:p.department,costCentre:m?.costCentre||'',mappingPercent:a.total,billablePercent,plannerPercent,unifiedPercent,targetAchievement:achievement,verifiedEvidence:evidence.get(p.uid)||0,performanceReview:rv?{cycle:rv.cycleKey,score:rv.score.overall}:null};});
  const occupied=new Set(positions.filter(x=>x.status==='FILLED').map(x=>x.incumbentUid));
  for(const x of positions){const incumbent=c.byKey.get(x.incumbentUid);if(x.status==='FILLED'&&incumbent?.active&&incumbent.title&&incumbent.title!==x.title)issues.push({code:'POSITION_TITLE_REVIEW',employee:incumbent.name,detail:'Employee title differs from occupied position; review approved promotion or role mapping.'});}
  for(const p of active)if(!occupied.has(p.uid))issues.push({code:'POSITION_UNMAPPED',employee:p.name,detail:'No filled position linked.'});
  for(const x of positions){if(x.status==='FILLED'&&!activeIds.has(x.incumbentUid))issues.push({code:'POSITION_REVIEW',detail:x.title+': inactive or missing incumbent.'});if(x.reviewRequired)issues.push({code:'VACANCY_DECISION',detail:x.title+': '+(x.vacancyReason||'review position status.')});if(x.critical&&['VACANT','APPROVED_VACANCY'].includes(x.status))issues.push({code:'CRITICAL_VACANCY',detail:x.title+': critical vacancy.'});}
  const evaluated=rows.filter(x=>x.targetAchievement!==null);
- let salaryCosts:null|{total:number;covered:number;byCostCentre:{name:string;amount:number}[]}=null;
- if(c.ctx.isCompanyAdmin||c.ctx.perms.includes('payroll.view')||c.ctx.perms.includes('payroll.manage')){
+ let salaryCosts:null|{total:number;covered:number;byCostCentre:{name:string;amount:number}[];byProject:{name:string;amount:number}[]}=null;
+ if(c.ctx.isCompanyAdmin||c.ctx.perms.includes('payroll.view')||c.ctx.perms.includes('payroll.manage')||c.ctx.perms.includes('payroll.analytics')){
  const [{settings,configured},structures]=await Promise.all([loadPayrollSettings(c.cid),loadStructures(c.cid)]);
- if(configured){const buckets=new Map<string,number>();let covered=0,total=0;for(const row of rows){const st=structures.get(row.uid);if(!st)continue;const gross=grossOf(st,settings),key=row.costCentre||'Unmapped';covered++;total+=gross;buckets.set(key,(buckets.get(key)||0)+gross);}salaryCosts={total:Math.round(total*100)/100,covered,byCostCentre:[...buckets].map(([name,amount])=>({name,amount:Math.round(amount*100)/100}))};}}
- return ok({quarter:quarterOf(),headcount:rows.length,mapped:rows.filter(x=>byMap.has(x.uid)&&!byMap.get(x.uid)?.draft).length,targetAchievement:evaluated.length?Math.round(evaluated.reduce((n,x)=>n+(x.targetAchievement||0),0)/evaluated.length):null,evaluated:evaluated.length,billableAllocation:rows.length?Math.round(rows.reduce((n,x)=>n+x.billablePercent,0)/rows.length):null,pending:requests.filter(x=>x.status==='PENDING').length,controlled:!!policy?.enabled,salaryCosts,issues:canManage(c.ctx)?issues:issues.map(({employee,...i})=>i),rows:canManage(c.ctx)?rows:[],detailsAllowed:canManage(c.ctx),positions:positions.map(x=>({id:x.id,title:x.title,status:x.status,incumbentName:x.incumbentName,department:x.department,reportsToPositionId:x.reportsToPositionId||'',critical:!!x.critical}))});
+ if(configured){const buckets=new Map<string,number>(),projects=new Map<string,number>();let covered=0,total=0;for(const row of rows){const st=structures.get(row.uid);if(!st)continue;const gross=grossOf(st,settings),key=row.costCentre||'Unmapped';covered++;total+=gross;buckets.set(key,(buckets.get(key)||0)+gross);
+ const day=today(),{shares}=projectCostShares(day.slice(0,7),{paidDays:1,payDays:1,monthDays:1,payableByDate:{[day]:1}},plans.get(row.uid)||[]);for(const part of splitCost(gross,shares))projects.set(part.name,(projects.get(part.name)||0)+part.amount);
+ }const report=(m:Map<string,number>)=>[...m].map(([name,amount])=>({name,amount:Math.round(amount*100)/100}));salaryCosts={total:Math.round(total*100)/100,covered,byCostCentre:report(buckets),byProject:report(projects)};}}
+ return ok({quarter:quarterOf(),headcount:rows.length,mapped:rows.filter(x=>byMap.has(x.uid)&&!byMap.get(x.uid)?.draft).length,targetAchievement:evaluated.length?Math.round(evaluated.reduce((n,x)=>n+(x.targetAchievement||0),0)/evaluated.length):null,evaluated:evaluated.length,billableAllocation:rows.filter(x=>x.billablePercent!==null).length?Math.round(rows.reduce((n,x)=>n+(x.billablePercent??0),0)/rows.filter(x=>x.billablePercent!==null).length):null,billabilityCoverage:rows.filter(x=>x.billablePercent!==null).length,pending:requests.filter(x=>x.status==='PENDING').length,controlled:!!policy?.enabled,salaryCosts,issues:canManage(c.ctx)?issues:issues.map(({employee,...i})=>i),rows:canManage(c.ctx)?rows:[],detailsAllowed:canManage(c.ctx),positions:positions.map(x=>({id:x.id,title:x.title,status:x.status,incumbentName:x.incumbentName,department:x.department,reportsToPositionId:x.reportsToPositionId||'',critical:!!x.critical}))});
 }
 async function workforceInsights(c:Ctx):Promise<Result>{
  const x=(await workforceView(c)).json,facts={headcount:x.headcount,mapped:x.mapped,evaluated:x.evaluated,targetAchievement:x.targetAchievement,billableAllocation:x.billableAllocation,pending:x.pending,issues:Object.entries((x.issues as any[]).reduce((a:Record<string,number>,i)=>{a[i.code]=(a[i.code]||0)+1;return a;},{}))};
@@ -892,7 +965,7 @@ async function workforceInsights(c:Ctx):Promise<Result>{
 
 type Who = 'any' | 'manage' | 'view';
 const ROUTES: Record<string, { method: 'GET' | 'POST'; who: Who }> = {
-  'governance-reconcile':{method:'POST',who:'manage'},'governance-view':{method:'GET',who:'manage'},'governance-enable':{method:'POST',who:'manage'},'governance-decide':{method:'POST',who:'manage'},'workforce':{method:'GET',who:'view'},'workforce-insights':{method:'POST',who:'view'},
+  'pm-target-list':{method:'GET',who:'manage'},'governance-reconcile':{method:'POST',who:'manage'},'governance-view':{method:'GET',who:'manage'},'governance-enable':{method:'POST',who:'manage'},'governance-decide':{method:'POST',who:'manage'},'workforce':{method:'GET',who:'view'},'workforce-insights':{method:'POST',who:'view'},
   me: { method: 'GET', who: 'any' },
   'transfer-list': { method: 'GET', who: 'view' }, 'transfer-save': { method: 'POST', who: 'manage' },
   org: { method: 'GET', who: 'view' }, headcount: { method: 'GET', who: 'view' }, resource: { method: 'GET', who: 'view' }, dash: { method: 'GET', who: 'view' },
@@ -935,7 +1008,8 @@ export async function routeHrbp(r: HrbpRequest): Promise<Result> {
       return verb === 'list' ? await genericList(spec, c, r.query) : verb === 'save' ? await genericSave(spec, c, b) : await genericDelete(spec, c, b);
     }
     switch (r.action) {
-      case 'governance-reconcile':return ok({result:await reconcileHrbp(c.cid)});
+      case 'pm-target-list':return await pmTargets(c);
+      case 'governance-reconcile':return ok({result:await reconcileHrbp(c.cid),transfers:await sweepScheduledHrbpTransfers(c.cid)});
       case 'governance-view':return await governanceView(c);
       case 'governance-enable':return await governanceEnable(c);
       case 'governance-decide':return await governanceDecide(c,b);

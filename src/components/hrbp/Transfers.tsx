@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import { hrbpService } from '../../services/hrbpService';
 import { User } from '../../types';
-import { Notice, useRunner } from '../leave/ui';
+import { Notice, useRunner } from './ui';
 import { Loading, useLoad } from '../common/loadUi';
-import { btnViolet, dmy, field, Panel, Pill } from '../leave/kit';
+import { btnViolet, dmy, field, Panel, Pill } from './ui';
 
 const today = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
 
@@ -41,7 +41,7 @@ export const Transfers: React.FC<{ users: User[] }> = ({ users }) => {
       </Panel>
 
       <Panel title="New transfer">
-        <p className="mb-3 text-xs text-slate-600">Fill in the changes. In controlled HRBP, an independent reviewer must approve before the transfer takes effect. Otherwise it is applied immediately.</p>
+        <p className="mb-3 text-xs text-slate-600">Fill in the changes. In controlled HRBP, an independent reviewer must approve before the transfer takes effect. Future transfers are scheduled after approval. In legacy mode only current or past dates can be recorded.</p>
         {note && <div className="mb-3"><Notice tone={note.tone}>{note.text}</Notice></div>}
         <div className="space-y-3">
           <label className={label}>Employee
@@ -66,7 +66,7 @@ export const Transfers: React.FC<{ users: User[] }> = ({ users }) => {
             </select>
           </label>
           <label className={label}>Effective date
-            <input type="date" max={today()} className={`${field} mt-1 w-full font-normal`} value={f.effectiveDate} onChange={(e) => set({ effectiveDate: e.target.value })} />
+            <input type="date" className={`${field} mt-1 w-full font-normal`} value={f.effectiveDate} onChange={(e) => set({ effectiveDate: e.target.value })} />
           </label>
           <label className={label}>Reason
             <textarea rows={2} maxLength={300} className="mt-1 w-full rounded-xl border border-slate-200 p-3 text-sm font-normal outline-none focus:border-violet-400 focus:ring-2 focus:ring-violet-200" value={f.reason} onChange={(e) => set({ reason: e.target.value })} />

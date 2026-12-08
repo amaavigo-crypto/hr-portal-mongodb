@@ -1,7 +1,7 @@
 import React from 'react';
 import { hrbpService } from '../../services/hrbpService';
 import { useLoad } from '../common/loadUi';
-import { Card } from '../leave/ui';
+import { Card } from './ui';
 
 const LEVEL_WORDS: Record<number, string> = { 1: '1 · Low', 2: '2 · Medium', 3: '3 · High' };
 

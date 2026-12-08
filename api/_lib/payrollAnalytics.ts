@@ -8,7 +8,9 @@ import { canViewPayrollAnalytics, fail, loadLines, loadLoans, needMonth, ok, run
 
 import type { SettlementDoc } from './payrollExtras.js';
 
-type ProjectSource = { planId: string; planName: string; uid: string; from: string; to: string; status: string; pct: number; endedAt?: string };
+export type ProjectSource = { planId: string; planName: string; uid: string; from: string; to: string; status: string; pct: number; endedAt?: string; source?:'MANUAL'|'PLANNER'; billable?:boolean };
+/** Both HRBP and payroll use the same date-level precedence. Planner allocations are authoritative when present; manual allocations are a fallback, never added on top. */
+export function projectSourcesOn(projects:ProjectSource[],date:string){const rows=projects.filter(p=>p.from<=date&&p.to>=date&&(p.status==='ACTIVE'||(p.status==='ENDED'&&!!p.endedAt&&p.endedAt.slice(0,10)>=date)));const planner=rows.filter(p=>p.source!=='MANUAL');return planner.length?planner:rows;}
 export interface ProjectCostShare { id: string; name: string; share: string }
 const unallocated = { id: '__unallocated', name: 'Unallocated' };
 
@@ -25,6 +27,31 @@ export async function loadPayrollProjectSources(cid: string) {
     rows.push(item);
     byUid.set(item.uid, rows);
   }
+  // Only opt-in tenants use approved manual allocations as the fallback for new payroll calculations.
+  // Historical frozen calculation snapshots are not modified. Reconstruct mapping versions from change history.
+  const policy=await db().collection('hrbpItems').doc(cid+'__hrbp_policy').get(),pol=policy.data();
+  if(!pol?.enabled||pol.companyId!==cid||!isIsoDate(String(pol.createdAt||'').slice(0,10)))return byUid;
+  const since=String(pol.createdAt).slice(0,10);
+  const [maps,history]=await Promise.all([hrbp.where('kind','==','mapping').get(),hrbp.where('kind','==','hrbpHistory').get()]);
+  const changes=history.docs.map(d=>d.data()).filter(x=>x?.recordKind==='mapping'&&x.after?.employeeUid&&isIsoDate(String(x.createdAt||'').slice(0,10))).sort((a,b)=>String(a.createdAt).localeCompare(String(b.createdAt)));
+  const priorDay=(day:string)=>new Date(Date.parse(day+'T00:00:00Z')-86400000).toISOString().slice(0,10);
+  for(const doc of maps.docs){
+   const m=doc.data();if(!m?.employeeUid)continue;
+   const uid=String(m.employeeUid),events=changes.filter(x=>x.after.employeeUid===uid);
+   const versions=new Map<string,any>();
+   // Legacy records are not presumed independently approved. Only an approved mapping becomes eligible.
+   for(const x of events){const day=String(x.effectiveDate||x.createdAt).slice(0,10);if(day>=since&&x.after.approvedAt)versions.set(day,x.after);}
+   if(m.approvedAt&&isIsoDate(String(m.approvedAt).slice(0,10))){const day=String(m.approvedAt).slice(0,10);if(!versions.has(day))versions.set(day,m);}
+   const list=[...versions.entries()].sort(([a],[b])=>a.localeCompare(b));
+   for(let i=0;i<list.length;i++){
+    const [day,v]=list[i];if(v.draft||v.employmentStatus==='EXITED'||!Array.isArray(v.clientAllocation))continue;
+    const start=day<since?since:day,end=i+1<list.length?priorDay(list[i+1][0]):'9999-12-31';
+    for(const a of v.clientAllocation){if(!a.client||!Number.isFinite(a.percent)||a.percent<=0||a.percent>100||!isIsoDate(a.from)||!isIsoDate(a.to))continue;
+     const from=a.from>start?a.from:start,to=a.to<end?a.to:end;if(from>to)continue;
+     const rows=byUid.get(uid)||[];rows.push({planId:'manual:'+String(a.type||'CLIENT')+':'+String(a.client).trim().toLowerCase(),planName:String(a.client),uid,from,to,status:'ACTIVE',pct:a.percent,source:'MANUAL',billable:typeof a.billable==='boolean'?a.billable:!!v.billable});byUid.set(uid,rows);
+    }
+   }
+  }
   return byUid;
 }
 
@@ -39,8 +66,7 @@ export function projectCostShares(month: string, input: Pick<InputRow, 'paidDays
     : {});
   for (const [date, units] of Object.entries(dated)) {
     if (units <= 0) continue;
-    const active = projects.filter((project) => project.from <= date && project.to >= date &&
-      (project.status === 'ACTIVE' || project.endedAt!.slice(0, 10) >= date));
+    const active = projectSourcesOn(projects,date);
     const booked = sum(active.map((project) => project.pct));
     if (booked.gt(100)) {
       conflict = true;
@@ -57,7 +83,7 @@ export function projectCostShares(month: string, input: Pick<InputRow, 'paidDays
   return { shares, conflict };
 }
 
-function splitCost(amount: number, shares: ProjectCostShare[]) {
+export function splitCost(amount: number, shares: ProjectCostShare[]) {
   const paise = new PayrollDecimal(amount).times(100).round().toNumber();
   const parts = shares.map((share) => {
     const exact = new PayrollDecimal(paise).times(share.share);

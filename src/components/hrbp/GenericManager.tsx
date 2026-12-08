@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { allocationPeak, allocationSummary, type Allocation } from '../../../shared/hrbpEngine';
 import { hrbpService } from '../../services/hrbpService';
 import { User } from '../../types';
-import { Card, EmptyState, Field, Notice, btnGhost, btnPrimary, input, useRunner } from '../leave/ui';
+import { Card, EmptyState, Field, Notice, btnGhost, btnPrimary, input, useRunner } from './ui';
 import { Loading, Pill, useLoad } from '../common/loadUi';
 
 export type FieldSpec =
@@ -39,6 +39,7 @@ export const GenericManager: React.FC<Props> = ({ title, subtitle, prefix, users
   const [search, setSearch] = useState('');
   const { run, busy, note } = useRunner();
   const items: any[] = list.data?.items || [];
+  const [page,setPage]=useState(1);const pageSize=20;
   const filtered = items.filter(it => { const r = row(it); return `${r.title} ${r.sub || ''}`.toLowerCase().includes(search.trim().toLowerCase()); });
   const staff = users.filter((u) => u.active !== false).sort((a, b) => a.name.localeCompare(b.name));
 
@@ -56,7 +57,7 @@ export const GenericManager: React.FC<Props> = ({ title, subtitle, prefix, users
     await hrbpService.post(`${prefix}-save`, body);
     reset();
     await list.reload();
-  }, ['map','pos','cost','bu','rule'].includes(prefix)?'Submitted. In controlled mode, review Approvals & history before the change takes effect.':'Saved.');
+  }, ['map','pos','cost','bu','rule','kpi'].includes(prefix)?'Submitted. In controlled mode, review Approvals & history before the change takes effect.':'Saved.');
 
   return (
     <div className="grid gap-4 lg:grid-cols-5">
@@ -64,14 +65,14 @@ export const GenericManager: React.FC<Props> = ({ title, subtitle, prefix, users
         <Card title={title} subtitle={subtitle}>
           <Loading error={list.error} loading={list.loading} />
           {!list.loading && items.length === 0 && <EmptyState title="Nothing here yet" text="Add the first one using the form." />}
-          <div className="mb-3 flex items-center gap-3"><input className={input} aria-label="Search records" placeholder="Search records…" value={search} onChange={e => setSearch(e.target.value)} /><span className="whitespace-nowrap text-xs text-slate-500">{filtered.length} / {items.length}</span></div>
+          <div className="mb-3 flex items-center gap-3"><input className={input} aria-label="Search records" placeholder="Search records…" value={search} onChange={e => {setSearch(e.target.value);setPage(1);}} /><span className="whitespace-nowrap text-xs text-slate-500">{filtered.length} / {items.length}</span></div>
           {search && !filtered.length && items.length > 0 && <EmptyState title="No matches" text="Try another search." />}
           <div className="divide-y divide-slate-100">
-            {filtered.map((it) => {
+            {filtered.slice((Math.min(page,Math.max(1,Math.ceil(filtered.length/pageSize)))-1)*pageSize,Math.min(page,Math.max(1,Math.ceil(filtered.length/pageSize)))*pageSize).map((it) => {
               const r = row(it);
               return (
-                <div key={it.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs">
-                  <div className="min-w-0"><div className="font-bold text-slate-800">{r.title}</div>{r.sub && <div className="text-slate-500">{r.sub}</div>}</div>
+                <div key={it.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
+                  <div className="min-w-0"><div className="font-semibold text-slate-900">{r.title}</div>{r.sub && <div className="text-slate-500">{r.sub}</div>}</div>
                   <div className="flex items-center gap-2">
                     {r.pill && <Pill tone={r.pill.tone}>{r.pill.text}</Pill>}
                     <button className={btnGhost} onClick={() => edit(it)}>Edit</button>
@@ -81,10 +82,11 @@ export const GenericManager: React.FC<Props> = ({ title, subtitle, prefix, users
               );
             })}
           </div>
+          {filtered.length>pageSize&&<div className="mt-3 flex items-center justify-between border-t pt-3"><button className={btnGhost} disabled={page<=1} onClick={()=>setPage(x=>Math.max(1,x-1))}>Previous</button><span className="text-xs text-slate-500">Page {Math.min(page,Math.ceil(filtered.length/pageSize))} of {Math.ceil(filtered.length/pageSize)}</span><button className={btnGhost} disabled={page>=Math.ceil(filtered.length/pageSize)} onClick={()=>setPage(x=>x+1)}>Next</button></div>}
         </Card>
       </div>
       <div className="lg:col-span-2">
-        <Card title={editing ? 'Edit' : 'Add'}>
+        <Card title={editing ? 'Edit record' : 'New record'} subtitle="Complete the relevant fields, then submit." >
           {note && <Notice tone={note.tone}>{note.text}</Notice>}
           <div className="space-y-3">
             {fields.map((fl) => (
@@ -128,7 +130,7 @@ function AllocationEditor({ value, onChange }: { value: Allocation[]; onChange: 
       <div className="grid grid-cols-2 gap-2"><label className="text-xs">Start date<input type="date" className={input} value={a.from||''} onChange={e=>patch(i,{from:e.target.value})}/></label><label className="text-xs">End date<input type="date" className={input} value={a.to||''} onChange={e=>patch(i,{to:e.target.value})}/></label></div>
       <input className={input} aria-label={`Project ${i+1}`} placeholder="Client or internal project" value={a.client} onChange={e => patch(i, {client: e.target.value})}/>
       <div className="flex items-center gap-2"><input className={input} type="number" min={1} max={100} aria-label="Allocation percent" value={a.percent} onChange={e => patch(i,{percent:Number(e.target.value)})}/>
-      <label className="flex items-center gap-1 whitespace-nowrap text-xs"><input type="checkbox" checked={a.billable} onChange={e => patch(i,{billable:e.target.checked})}/>Billable</label>
+      <label className="flex items-center gap-1 whitespace-nowrap text-xs"><input type="checkbox" checked={!!a.billable} onChange={e => patch(i,{billable:e.target.checked})}/>Billable</label>
       <button type="button" className={btnGhost} onClick={() => onChange(value.filter((_,j)=>i!==j))}>Remove</button></div>
     </div>)}
     <button type="button" className={btnGhost} onClick={() => onChange([...value,{client:'',percent:0,billable:false}])}>+ Add allocation</button>

@@ -23,7 +23,7 @@ const SkillEditor: React.FC<{ skills: Skill[]; onChange: (s: Skill[]) => void }>
       <div className="flex flex-wrap gap-2">
         {skills.length === 0 && <p className="text-sm text-slate-600">No skills yet.</p>}
         {skills.map((s, i) => (
-          <div key={s.name} className="flex items-center gap-1 rounded-xl border border-slate-200 bg-white py-1 pl-3 pr-1">
+          <div key={s.name} className="flex items-center gap-1 rounded-xl border border-slate-200 bg-white shadow-sm py-1 pl-3 pr-1">
             <span className="text-sm font-semibold text-slate-900">{s.name}</span>
             <select aria-label={`Level for ${s.name}`} value={s.level} onChange={(e) => onChange(skills.map((x, j) => (j === i ? { ...x, level: Number(e.target.value) as 1 | 2 | 3 } : x)))} className="rounded-lg border-0 bg-slate-50 py-1 pl-2 pr-6 text-xs text-slate-700 focus:ring-2 focus:ring-brand-300">
               {LEVELS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
@@ -34,7 +34,7 @@ const SkillEditor: React.FC<{ skills: Skill[]; onChange: (s: Skill[]) => void }>
       </div>
       <div className="flex gap-2">
         <input value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } }} placeholder="Add skills, separated by commas (e.g. React, Figma, Sales)" aria-label="Add skills"
-          className="flex-1 rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-[#4C3EB0] focus:outline-none focus:ring-2 focus:ring-[#6050D0]/25" />
+          className="flex-1 rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-orange-500 focus:outline-none focus:ring-2 focus:ring-orange-200" />
         <button type="button" onClick={add} disabled={!text.trim()} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"><Plus className="h-4 w-4" /> Add</button>
       </div>
     </div>

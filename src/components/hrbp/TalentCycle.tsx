@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { cycleService } from '../../services/hiringExtraService';
 import { User } from '../../types';
-import { Card, ConfirmButton, EmptyState, Field, Notice, btnDanger, btnGhost, btnPrimary, input, useRunner } from '../leave/ui';
+import { Card, ConfirmButton, EmptyState, Field, Notice, btnDanger, btnGhost, btnPrimary, input, useRunner } from './ui';
 import { Loading, Pill, useLoad } from '../common/loadUi';
 
 const staffOf = (users: User[]) => users.filter((u) => u.active !== false).sort((a, b) => a.name.localeCompare(b.name));

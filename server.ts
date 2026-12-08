@@ -12,7 +12,7 @@ import { sweepBookings } from './api/_lib/bookingApi';
 import { reconcileHrbpAll } from './api/_lib/hrbpOrg';
 import { routeHiring } from './api/_lib/hiringRouter.js';
 import { routeApply } from './api/_lib/applicationsApi';
-import { routeHrbp } from './api/_lib/hrbpApi.js';
+import { routeHrbp, sweepScheduledHrbpTransfersAll } from './api/_lib/hrbpApi.js';
 import { routeTasks } from './api/_lib/taskApi.js';
 import { routeAssistant } from './api/_lib/assistantApi.js';
 import { routePm } from './api/_lib/pmApi.js';
@@ -905,7 +905,7 @@ async function startServer() {
     };
     setTimeout(runPayrollCalendar, 5000);
     setInterval(runPayrollCalendar, 30 * 60 * 1000);
-    const runHrbpReconcile=()=>{reconcileHrbpAll().catch(()=>console.warn('[HRBP scheduler] reconciliation failed'));};
+    const runHrbpReconcile=()=>{reconcileHrbpAll().then(()=>sweepScheduledHrbpTransfersAll()).catch(()=>console.warn('[HRBP scheduler] reconciliation failed'));};
     setTimeout(runHrbpReconcile,7000);
     setInterval(runHrbpReconcile,30*60*1000);
 

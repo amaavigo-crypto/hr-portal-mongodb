@@ -1,15 +1,15 @@
 import React from 'react';
 import { hrbpService } from '../../services/hrbpService';
-import { Card, EmptyState, Notice } from '../leave/ui';
+import { Card, EmptyState, Notice } from './ui';
 import { Loading, Pill, useLoad } from '../common/loadUi';
 import { OrgChart } from './OrgChart';
 import { hrbpNav } from './hrbpNav';
-import { Panel } from '../leave/kit';
+import { Panel } from './ui';
 
 const Stat: React.FC<{ label: string; value: React.ReactNode; tone?: 'red' | 'amber' | 'green'; sub?: string }> = ({ label, value, tone, sub }) => (
   <div className="rounded-xl border border-slate-200 bg-white p-3">
     <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">{label}</div>
-    <div className={`text-2xl font-black ${tone === 'red' ? 'text-rose-600' : tone === 'amber' ? 'text-amber-600' : tone === 'green' ? 'text-emerald-600' : 'text-slate-900'}`}>{value}</div>
+    <div className={`text-2xl font-semibold ${tone === 'red' ? 'text-rose-600' : tone === 'amber' ? 'text-amber-600' : tone === 'green' ? 'text-emerald-600' : 'text-slate-900'}`}>{value}</div>
     {sub && <div className="text-[11px] text-slate-500">{sub}</div>}
   </div>
 );
@@ -65,7 +65,7 @@ export const OrgView: React.FC = () => {
             <Stat label="Awaiting mapping" value={o.unmapped} tone={o.unmapped ? 'amber' : 'green'} sub="no business unit or HRBP yet" />
           </div>
           {o.awaiting.length > 0 && (
-            <Panel title="Awaiting HRBP assignment" right={<button type="button" onClick={() => hrbpNav.setSection('map')} className="h-9 rounded-xl bg-violet-600 px-4 text-sm font-semibold text-white hover:bg-violet-700 cursor-pointer">Open People mapping</button>}>
+            <Panel title="Awaiting HRBP assignment" right={<button type="button" onClick={() => hrbpNav.setSection('map')} className="h-9 rounded-xl bg-orange-600 px-4 text-sm font-semibold text-white hover:bg-orange-700 cursor-pointer">Open People mapping</button>}>
               <p className="mb-2 text-xs text-slate-600">New joiners and newly confirmed employees land here until HR assigns their business unit, cost centre and HRBP.</p>
               <ul className="grid gap-2 md:grid-cols-2">
                 {o.awaiting.slice(0, 12).map((a: any) => (
@@ -88,7 +88,7 @@ export const OrgView: React.FC = () => {
                     {o.tree.spans.slice(0, 15).map((s: any) => (
                       <tr key={s.uid} className="text-slate-800">
                         <td className="px-3 py-2.5"><b className="text-slate-900">{s.name}</b>{s.title && <span className="ml-2 text-slate-600">{s.title}</span>}</td>
-                        <td className="px-3 py-2.5"><span className="flex items-center gap-2"><span className="h-2 rounded-full bg-violet-500" style={{ width: `${Math.max(8, Math.min(160, s.direct * 16))}px` }} />{s.direct}</span></td>
+                        <td className="px-3 py-2.5"><span className="flex items-center gap-2"><span className="h-2 rounded-full bg-orange-500" style={{ width: `${Math.max(8, Math.min(160, s.direct * 16))}px` }} />{s.direct}</span></td>
                         <td className="px-3 py-2.5 tabular-nums">{s.total}</td>
                       </tr>
                     ))}
@@ -111,7 +111,7 @@ export const OrgView: React.FC = () => {
         </div>
       </Card>
       <Card title="Headcount against approved numbers" subtitle="Approved numbers come from Hiring budgets. Gap = approved - people now - open vacancies."
-        right={<div className="inline-flex rounded-xl border border-slate-200 p-0.5" role="group" aria-label="Group headcount by">{GROUPS.map((g) => <button key={g.key} type="button" aria-pressed={by === g.key} onClick={() => setBy(g.key)} className={`rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer ${by === g.key ? 'bg-violet-600 text-white' : 'text-slate-700 hover:bg-violet-50'}`}>{g.label}</button>)}</div>}>
+        right={<div className="inline-flex rounded-xl border border-slate-200 p-0.5" role="group" aria-label="Group headcount by">{GROUPS.map((g) => <button key={g.key} type="button" aria-pressed={by === g.key} onClick={() => setBy(g.key)} className={`rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer ${by === g.key ? 'bg-orange-600 text-white' : 'text-slate-700 hover:bg-orange-50'}`}>{g.label}</button>)}</div>}>
         <Loading error={head.error} loading={head.loading} />
         {by === 'manager' && <p className="mb-2 text-xs text-slate-600">Approved numbers and open vacancies are set per department, so they are not shown per manager.</p>}
         <div className="overflow-x-auto">
