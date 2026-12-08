@@ -81,3 +81,7 @@ assert.equal(successionGap({ critical: true, successors: [{ readiness: 'ONE_TO_T
 assert.equal(successionGap({ critical: false, successors: [{ readiness: 'ONE_TO_TWO_YEARS' }] }), 'THIN');
 assert.equal(successionGap({ critical: false, successors: [{ readiness: 'READY_NOW' }] }), 'COVERED');
 console.log('hrbp engine ok');
+
+assert.equal(allocationSummary([{client:'Customer',percent:75,billable:true},{client:'Internal',percent:25,billable:false}], true).billablePercent,75);
+assert.equal(allocationSummary([{client:'Internal',percent:100,billable:false}], false).state,'NON_BILLABLE');
+assert.equal(allocationSummary([{client:'Internal',percent:60,billable:false},{client:'Other',percent:50,billable:false}], false).state,'OVER');

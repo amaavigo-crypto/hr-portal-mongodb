@@ -8,6 +8,7 @@ export type FieldSpec =
   | { key: string; label: string; type: 'text' | 'number' | 'date' | 'textarea' | 'checkbox'; hint?: string; wide?: boolean }
   | { key: string; label: string; type: 'select'; options: string[] | { value: string; label: string }[]; wide?: boolean }
   | { key: string; label: string; type: 'person'; wide?: boolean }
+  | { key: string; label: string; type: 'allocation'; wide?: boolean }
   /** One item per line. `parse` turns the text into what the server expects; `format` does the reverse. */
   | { key: string; label: string; type: 'lines'; hint?: string; parse: (t: string) => unknown; format: (v: any) => string; wide?: boolean };
 
@@ -33,13 +34,15 @@ export const GenericManager: React.FC<Props> = ({ title, subtitle, prefix, users
   const list = useLoad(() => hrbpService.get(`${prefix}-list`, listParams), [prefix]);
   const [f, setF] = useState<Record<string, any>>(blank);
   const [editing, setEditing] = useState<string>('');
+  const [search, setSearch] = useState('');
   const { run, busy, note } = useRunner();
   const items: any[] = list.data?.items || [];
+  const filtered = items.filter(it => { const r = row(it); return `${r.title} ${r.sub || ''}`.toLowerCase().includes(search.trim().toLowerCase()); });
   const staff = users.filter((u) => u.active !== false).sort((a, b) => a.name.localeCompare(b.name));
 
   const edit = (it: any) => {
     const v: Record<string, any> = {};
-    for (const fl of fields) v[fl.key] = fl.type === 'person' ? personValue(users, it, fl.key) : fl.type === 'lines' ? fl.format(it[fl.key]) : it[fl.key] ?? '';
+    for (const fl of fields) v[fl.key] = fl.type === 'person' ? personValue(users, it, fl.key) : fl.type === 'lines' ? fl.format(it[fl.key]) : fl.type === 'allocation' ? (it[fl.key] || []).map((a: any) => ({ ...a, billable: a.billable ?? !!it.billable })) : it[fl.key] ?? '';
     setF(v);
     setEditing(it.id);
   };
@@ -58,8 +61,10 @@ export const GenericManager: React.FC<Props> = ({ title, subtitle, prefix, users
         <Card title={title} subtitle={subtitle}>
           <Loading error={list.error} loading={list.loading} />
           {!list.loading && items.length === 0 && <EmptyState title="Nothing here yet" text="Add the first one using the form." />}
+          <div className="mb-3 flex items-center gap-3"><input className={input} aria-label="Search records" placeholder="Search records…" value={search} onChange={e => setSearch(e.target.value)} /><span className="whitespace-nowrap text-xs text-slate-500">{filtered.length} / {items.length}</span></div>
+          {search && !filtered.length && items.length > 0 && <EmptyState title="No matches" text="Try another search." />}
           <div className="divide-y divide-slate-100">
-            {items.map((it) => {
+            {filtered.map((it) => {
               const r = row(it);
               return (
                 <div key={it.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs">
@@ -67,7 +72,7 @@ export const GenericManager: React.FC<Props> = ({ title, subtitle, prefix, users
                   <div className="flex items-center gap-2">
                     {r.pill && <Pill tone={r.pill.tone}>{r.pill.text}</Pill>}
                     <button className={btnGhost} onClick={() => edit(it)}>Edit</button>
-                    {allowDelete && <button className={btnGhost} onClick={() => run(async () => { await hrbpService.post(`${prefix}-delete`, { id: it.id }); await list.reload(); })}>Delete</button>}
+                    {allowDelete && <button className={btnGhost} onClick={() => { if (window.confirm('Delete this record?')) void run(async () => { await hrbpService.post(`${prefix}-delete`, { id: it.id }); await list.reload(); }); }}>Delete</button>}
                   </div>
                 </div>
               );
@@ -83,6 +88,7 @@ export const GenericManager: React.FC<Props> = ({ title, subtitle, prefix, users
               <Field key={fl.key} label={fl.label} hint={'hint' in fl ? fl.hint : undefined}>
                 {fl.type === 'textarea' ? <textarea className={input} rows={3} value={f[fl.key] ?? ''} onChange={(e) => setF({ ...f, [fl.key]: e.target.value })} />
                   : fl.type === 'lines' ? <textarea className={input} rows={4} value={f[fl.key] ?? ''} onChange={(e) => setF({ ...f, [fl.key]: e.target.value })} />
+                  : fl.type === 'allocation' ? <AllocationEditor value={Array.isArray(f[fl.key]) ? f[fl.key] : []} onChange={v => setF({ ...f, [fl.key]: v })} />
                   : fl.type === 'checkbox' ? <input type="checkbox" checked={!!f[fl.key]} onChange={(e) => setF({ ...f, [fl.key]: e.target.checked })} />
                   : fl.type === 'select' ? (
                     <select className={input} value={f[fl.key] ?? ''} onChange={(e) => setF({ ...f, [fl.key]: e.target.value })}>
@@ -107,3 +113,19 @@ export const GenericManager: React.FC<Props> = ({ title, subtitle, prefix, users
     </div>
   );
 };
+
+function AllocationEditor({ value, onChange }: { value: {client: string; percent: number; billable: boolean}[]; onChange: (v: {client: string; percent: number; billable: boolean}[]) => void }) {
+  const total = value.reduce((n, a) => n + (Number(a.percent) || 0), 0);
+  const billable = value.reduce((n, a) => n + (a.billable ? Number(a.percent) || 0 : 0), 0);
+  const patch = (i: number, next: Partial<typeof value[number]>) => onChange(value.map((a, j) => j === i ? {...a, ...next} : a));
+  return <div className="space-y-2">
+    {value.map((a, i) => <div key={i} className="space-y-2 rounded-lg border border-slate-200 p-2">
+      <input className={input} aria-label={`Project ${i+1}`} placeholder="Client or internal project" value={a.client} onChange={e => patch(i, {client: e.target.value})}/>
+      <div className="flex items-center gap-2"><input className={input} type="number" min={1} max={100} aria-label="Allocation percent" value={a.percent} onChange={e => patch(i,{percent:Number(e.target.value)})}/>
+      <label className="flex items-center gap-1 whitespace-nowrap text-xs"><input type="checkbox" checked={a.billable} onChange={e => patch(i,{billable:e.target.checked})}/>Billable</label>
+      <button type="button" className={btnGhost} onClick={() => onChange(value.filter((_,j)=>i!==j))}>Remove</button></div>
+    </div>)}
+    <button type="button" className={btnGhost} onClick={() => onChange([...value,{client:'',percent:0,billable:false}])}>+ Add allocation</button>
+    <div className={`rounded-md p-2 text-xs font-semibold ${total>100?'bg-rose-50 text-rose-700':'bg-slate-50 text-slate-600'}`}>{total}% assigned · {billable}% billable {total>100?'· Reduce total to 100% or less':''}</div>
+  </div>;
+}

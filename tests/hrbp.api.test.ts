@@ -45,16 +45,24 @@ async function main() {
   assert.equal((await call(HRBP, 'POST', 'map-save', { employeeUid: 'u_gone' })).status, 400, 'inactive');
   assert.equal((await call(HRBP, 'POST', 'map-save', { employeeUid: 'u_a', billable: false, clientAllocation: [{ client: 'Acme', percent: 50 }] })).status, 400, 'non-billable cannot be allocated');
   assert.equal((await call(HRBP, 'POST', 'map-save', { employeeUid: 'u_a', billable: true, clientAllocation: [{ client: 'Acme', percent: 500 }] })).status, 400);
-  const m1 = await call(HRBP, 'POST', 'map-save', { employeeUid: 'u_a', businessUnit: 'Delivery', costCentre: 'CC-10', billable: true, clientAllocation: [{ client: 'Acme', percent: 60 }, { client: 'Beta', percent: 50 }], hrbpUid: 'u_hrbp' });
+  assert.equal((await call(HRBP, 'POST', 'map-save', { employeeUid: 'u_a', billable: true, clientAllocation: [{client:'Acme',percent:60},{client:'Beta',percent:50}] })).status, 400, 'over 100% blocked');
+  const m1 = await call(HRBP, 'POST', 'map-save', { employeeUid: 'u_a', businessUnit: 'Delivery', costCentre: 'CC-10', billable: true, clientAllocation: [{ client: 'Acme', percent: 60 }, { client: 'Beta', percent: 40, billable: false }], hrbpUid: 'u_hrbp' });
   assert.equal(m1.status, 200, JSON.stringify(m1.json));
   assert.equal(m1.json.item.hrbpName, 'Hema HRBP');
-  assert.equal((await call(HRBP, 'POST', 'map-save', { employeeUid: 'u_a', businessUnit: 'Delivery', billable: true, hrbpUid: 'u_hrbp', clientAllocation: [{ client: 'Acme', percent: 60 }, { client: 'Beta', percent: 50 }] })).json.item.id, m1.json.item.id, 'one mapping per employee');
+  assert.equal((await call(HRBP, 'POST', 'map-save', { employeeUid: 'u_a', businessUnit: 'Delivery', billable: true, hrbpUid: 'u_hrbp', clientAllocation: [{ client: 'Acme', percent: 60 }, { client: 'Beta', percent: 40, billable: false }] })).json.item.id, m1.json.item.id, 'one mapping per employee');
   await call(HRBP, 'POST', 'map-save', { employeeUid: 'u_b', businessUnit: 'Delivery', billable: true, clientAllocation: [] });
   await call(HRBP, 'POST', 'map-save', { employeeUid: 'u_c', businessUnit: 'Sales', billable: false });
 
+  const cost = await call(HRBP, 'POST', 'cost-save', { code: 'CC-10', name: 'Delivery', budget: 10000 });
+  assert.equal(cost.status, 200);
+  assert.equal((await call(OTHER, 'GET', 'cost-list')).json.items.length, 0);
+  assert.equal((await call(HRBP, 'POST', 'cost-delete', { id: cost.json.item.id })).status, 409);
+
   // ---- computed views
   const res = (await call(HRBP, 'GET', 'resource')).json;
-  assert.equal(res.summary.over, 1, 'Asha is at 110 percent');
+  assert.equal(res.summary.over, 0);
+  assert.equal(res.people.find((p: any) => p.employeeUid === 'u_a').billablePercent, 60);
+  assert.equal(res.people.find((p: any) => p.employeeUid === 'u_a').state, 'PARTIAL');
   assert.equal(res.summary.bench, 1, 'Bilal is billable with nothing allocated');
   assert.equal(res.clients.find((c: any) => c.client === 'Acme').fte, 0.6);
   const org = (await call(HRBP, 'GET', 'org')).json;

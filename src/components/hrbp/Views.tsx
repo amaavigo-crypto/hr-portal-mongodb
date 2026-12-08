@@ -123,11 +123,11 @@ export const OrgView: React.FC = () => {
           </table>
         </div>
       </Card>
-      <Card title="Resource planning" subtitle="Billable people against client work.">
+      <Card title="Resource planning" subtitle="Planned allocation, not hours worked or target achievement.">
         <Loading error={res.error} loading={res.loading} />
         {res.data && (
           <>
-            <div className="mb-3 flex flex-wrap gap-2 text-xs"><Pill tone="red">{res.data.summary.over} over 100%</Pill><Pill tone="green">{res.data.summary.full} fully booked</Pill><Pill tone="amber">{res.data.summary.partial} partly booked</Pill><Pill tone="slate">{res.data.summary.bench} on bench</Pill><Pill tone="slate">{res.data.summary.nonBillable} non-billable</Pill></div>
+            <div className="mb-3 flex flex-wrap gap-2 text-xs"><Pill tone="red">{res.data.summary.over} over 100%</Pill><Pill tone="green">{res.data.summary.full} fully billable</Pill><Pill tone="amber">{res.data.summary.partial} partly billable</Pill><Pill tone="slate">{res.data.summary.bench} on bench</Pill><Pill tone="slate">{res.data.summary.nonBillable} non-billable</Pill></div>
             <div className="grid gap-4 md:grid-cols-2">
               <div><div className="mb-1 text-xs font-bold text-slate-700">Needs attention</div>{[...res.data.over, ...res.data.bench].map((p: any) => <div key={p.employeeUid} className="flex justify-between border-b border-slate-100 py-1 text-xs"><span>{p.name}</span><span className={p.state === 'OVER' ? 'font-bold text-rose-600' : 'text-slate-500'}>{p.state === 'OVER' ? `${p.total}% allocated` : 'bench'}</span></div>)}{res.data.over.length + res.data.bench.length === 0 && <div className="text-xs text-slate-500">Everyone is balanced.</div>}</div>
               <div><div className="mb-1 text-xs font-bold text-slate-700">People per client (full-time equivalents)</div>{res.data.clients.map((c: any) => <div key={c.client} className="flex justify-between border-b border-slate-100 py-1 text-xs"><span>{c.client}</span><span className="font-semibold">{c.fte}</span></div>)}</div>

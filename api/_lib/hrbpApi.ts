@@ -112,6 +112,18 @@ const SPECS: Record<string, KindSpec> = {
       return { value: { name, headUid: head?.uid || '', headName: head?.name || '', defaultHrbpUid: dh?.uid || '', defaultHrbpName: dh?.name || '', description: str(b.description, 300) } };
     },
   },
+  cost: {
+    kind: 'costCentre', unique: (v) => v.code.toLowerCase(),
+    build: (b, c) => {
+      const code = str(b.code, 40), name = str(b.name, 100);
+      if (!code || !name) return { error: 'Enter a cost centre code and name.' };
+      const owner = b.ownerUid ? person(c, b.ownerUid) : null;
+      if (b.ownerUid && !owner) return { error: 'The owner must be an active employee of your company.' };
+      const budget = num(b.budget);
+      if (budget !== null && budget < 0) return { error: 'Budget must not be negative.' };
+      return { value: { code, name, ownerUid: owner?.uid || '', ownerName: owner?.name || '', budget, active: b.active !== false } };
+    },
+  },
   map: {
     kind: 'mapping', unique: (v) => v.employeeUid, read: 'manage',
     build: (b, c) => {
@@ -121,11 +133,14 @@ const SPECS: Record<string, KindSpec> = {
       if (b.hrbpUid && !hr) return { error: 'The HRBP must be an employee of your company.' };
       const alloc = cleanAllocations(b.clientAllocation);
       if (!alloc.value) return { error: alloc.error };
-      const billable = b.billable === true || b.billable === 'true';
-      if (!billable && alloc.value.length) return { error: 'A non-billable person cannot have client allocations. Mark them billable first.' };
-      if (allocationSummary(alloc.value, billable).total > 150) return { error: 'Allocations add up to more than 150 percent. Check the numbers.' };
+      const legacyBillable = b.billable === true || b.billable === 'true';
+      if (!legacyBillable && alloc.value.some(a => a.billable === undefined)) return { error: 'Specify whether each allocation is billable.' };
+      const allocations = alloc.value.map(a => ({ ...a, billable: a.billable ?? legacyBillable }));
+      const summary = allocationSummary(allocations, legacyBillable);
+      if (summary.total > 100) return { error: 'Allocations cannot exceed 100 percent.' };
+      const billable = summary.billablePercent > 0 || (!summary.total && legacyBillable);
       return { value: {
-        employeeUid: r.p.uid, employeeName: r.p.name, businessUnit: str(b.businessUnit, 80), costCentre: str(b.costCentre, 40), clientAllocation: alloc.value, billable,
+        employeeUid: r.p.uid, employeeName: r.p.name, businessUnit: str(b.businessUnit, 80), costCentre: str(b.costCentre, 40), clientAllocation: allocations, billable, billablePercent: summary.billablePercent,
         hrbpUid: hr?.uid || '', hrbpName: hr?.name || '', employmentStatus: oneOf(b.employmentStatus, ['PROBATION', 'CONFIRMED', 'NOTICE', 'CONTRACT'] as const, 'CONFIRMED'),
         managerUid: b.managerUid ? person(c, b.managerUid)?.uid || '' : '', notes: str(b.notes, 500), draft: false,
       } };
@@ -138,9 +153,9 @@ const SPECS: Record<string, KindSpec> = {
       if (!title) return { error: 'Give the position a title.' };
       const rt = b.reportsToUid ? person(c, b.reportsToUid) : null;
       if (b.reportsToUid && !rt) return { error: 'The manager must be an employee of your company.' };
-      const status = oneOf(b.status, ['VACANT', 'FILLED'] as const, 'VACANT');
+      const status = oneOf(b.status, ['VACANT', 'FILLED', 'APPROVED_VACANCY', 'ON_HOLD', 'PLANNED', 'CLOSED'] as const, 'VACANT');
       const inc = status === 'FILLED' && b.incumbentUid ? person(c, b.incumbentUid) : null;
-      if (status === 'FILLED' && b.incumbentUid && !inc) return { error: 'The person in the role must be an employee of your company.' };
+      if (status === 'FILLED' && !inc) return { error: 'The person in the role must be an employee of your company.' };
       return { value: {
         title, department: str(b.department, 80), businessUnit: str(b.businessUnit, 80), reportsToUid: rt?.uid || '', reportsToName: rt?.name || '',
         critical: b.critical === true || b.critical === 'true', status, incumbentUid: inc?.uid || '', incumbentName: inc?.name || '',
@@ -279,6 +294,11 @@ async function genericSave(spec: KindSpec, c: Ctx, b: any): Promise<Result> {
   if (b.id && !prev) return fail(404, 'Not found.');
   const built = spec.build(b, c, prev);
   if (!built.value) return fail(400, built.error || 'Not valid.');
+  if (spec.kind === 'position' && built.value.status === 'FILLED') {
+    const occupied = (await listK(c.cid, 'position')).find(x => x.id !== prev?.id && x.status === 'FILLED' && x.incumbentUid === built.value!.incumbentUid);
+    if (occupied) return fail(409, 'This employee already occupies a filled position. Vacate or transfer that position first.');
+    if (built.value.incumbentUid === built.value.reportsToUid) return fail(400, 'A position cannot report to its own incumbent.');
+  }
   // A mapping saved without an HRBP gets its business unit's default HRBP, when the unit has one.
   if (spec.kind === 'mapping' && !built.value.hrbpUid && built.value.businessUnit) {
     const unit = (await listK(c.cid, 'businessUnit')).find((u) => String(u.name).toLowerCase() === String(built.value!.businessUnit).toLowerCase());
@@ -298,6 +318,7 @@ async function genericSave(spec: KindSpec, c: Ctx, b: any): Promise<Result> {
 async function genericDelete(spec: KindSpec, c: Ctx, b: any): Promise<Result> {
   const it = await getK(c.cid, str(b.id, 100), spec.kind);
   if (!it) return fail(404, 'Not found.');
+  if (spec.kind === 'position' || spec.kind === 'costCentre') return fail(409, 'Keep the record for history. Close the position or deactivate the cost centre instead.');
   await db().collection('hrbpItems').doc(it.id).delete();
   return ok();
 }
@@ -618,7 +639,7 @@ async function orgView(c: Ctx): Promise<Result> {
   };
   const spans = nodes.filter((n) => kids.has(n.uid)).map((n) => ({ uid: n.uid, name: n.name, title: n.title, direct: kids.get(n.uid)!.length, total: totalUnder(n.uid) })).sort((a, b) => b.direct - a.direct || a.name.localeCompare(b.name));
   const average = spans.length ? Math.round((spans.reduce((a, x) => a + x.direct, 0) / spans.length) * 10) / 10 : 0;
-  const vacant = positions.filter((x) => x.status !== 'FILLED');
+  const vacant = positions.filter((x) => ['VACANT', 'APPROVED_VACANCY'].includes(x.status));
   return ok({
     units: [...bu.values()].map((u) => ({ ...u, hrbps: [...u.hrbps] })), unmapped, total: active.length, hrbpLoad, awaiting,
     tree: { nodes, spans, averageSpan: average },
@@ -655,8 +676,8 @@ async function resourceView(c: Ctx): Promise<Result> {
   const clients = new Map<string, number>();
   const people = maps.filter((m) => c.byKey.get(m.employeeUid)?.active).map((m) => {
     const s = allocationSummary(m.clientAllocation || [], !!m.billable);
-    (m.clientAllocation || []).forEach((a: any) => clients.set(a.client, (clients.get(a.client) || 0) + a.percent / 100));
-    return { employeeUid: m.employeeUid, name: m.employeeName, businessUnit: m.businessUnit, total: s.total, state: s.state, clients: (m.clientAllocation || []).map((a: any) => `${a.client} ${a.percent}%`) };
+    (m.clientAllocation || []).filter((a: any) => a.billable ?? !!m.billable).forEach((a: any) => clients.set(a.client, (clients.get(a.client) || 0) + a.percent / 100));
+    return { employeeUid: m.employeeUid, name: m.employeeName, businessUnit: m.businessUnit, total: s.total, billablePercent: s.billablePercent, state: s.state, clients: (m.clientAllocation || []).map((a: any) => `${a.client} ${a.percent}% (${(a.billable ?? !!m.billable) ? 'billable' : 'non-billable'})`) };
   });
   const count = (st: string) => people.filter((p) => p.state === st).length;
   return ok({ people, bench: people.filter((p) => p.state === 'BENCH'), over: people.filter((p) => p.state === 'OVER'), summary: { over: count('OVER'), full: count('FULL'), partial: count('PARTIAL'), bench: count('BENCH'), nonBillable: count('NON_BILLABLE') }, clients: [...clients].map(([client, fte]) => ({ client, fte: Math.round(fte * 100) / 100 })).sort((a, b) => b.fte - a.fte) });

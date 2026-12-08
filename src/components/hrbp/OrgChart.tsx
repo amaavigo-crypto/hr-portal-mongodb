@@ -45,12 +45,12 @@ export const OrgChart: React.FC<{ nodes: OrgNode[]; positions: OrgPosition[] }> 
     kids.forEach((l) => l.sort((a, b) => a.name.localeCompare(b.name)));
     const under = (uid: string, seen = new Set<string>()): number => { if (seen.has(uid)) return 0; seen.add(uid); return (kids.get(uid) || []).reduce((a, k) => a + 1 + under(k.uid, seen), 0); };
     const top = nodes.filter((n) => !n.managerUid);
-    const withTeam = top.filter((n) => kids.has(n.uid) || positions.some((p) => p.reportsToUid === n.uid && p.status !== 'FILLED')).sort((a, b) => under(b.uid) - under(a.uid) || a.name.localeCompare(b.name));
+    const withTeam = top.filter((n) => kids.has(n.uid) || positions.some((p) => p.reportsToUid === n.uid && ['VACANT', 'APPROVED_VACANCY'].includes(p.status))).sort((a, b) => under(b.uid) - under(a.uid) || a.name.localeCompare(b.name));
     const loose = top.filter((n) => !withTeam.includes(n)).sort((a, b) => a.name.localeCompare(b.name));
     return { kids, roots: withTeam, loose, total: under };
   }, [nodes, positions]);
-  const vacantUnder = (uid: string) => positions.filter((p) => p.reportsToUid === uid && p.status !== 'FILLED');
-  const unplaced = positions.filter((p) => p.status !== 'FILLED' && !p.reportsToUid);
+  const vacantUnder = (uid: string) => positions.filter((p) => p.reportsToUid === uid && ['VACANT', 'APPROVED_VACANCY'].includes(p.status));
+  const unplaced = positions.filter((p) => ['VACANT', 'APPROVED_VACANCY'].includes(p.status) && !p.reportsToUid);
   const match = (n: OrgNode) => !q || `${n.name} ${n.title} ${n.department}`.toLowerCase().includes(q.toLowerCase());
 
   const render = (n: OrgNode, depth: number, seen: Set<string>): React.ReactNode => {

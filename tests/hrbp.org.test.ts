@@ -51,6 +51,13 @@ async function main() {
   assert.equal(filled.json.item.incumbentName, 'Dev');
   assert.equal((await call(HRBP, 'GET', 'org')).json.vacantCount, 0, 'filling the role clears the vacancy');
 
+  assert.equal((await call(HRBP, 'POST', 'pos-save', { title: 'Duplicate', status: 'FILLED', incumbentUid: 'u_d' })).status, 409);
+  assert.equal((await call(HRBP, 'POST', 'pos-save', { title: 'Empty filled position', status: 'FILLED' })).status, 400);
+  const closed = await call(HRBP, 'POST', 'pos-save', { title: 'Retired role', status: 'CLOSED' });
+  assert.equal(closed.status, 200);
+  assert.equal((await call(HRBP, 'GET', 'org')).json.vacantCount, 0);
+  assert.equal((await call(HRBP, 'POST', 'pos-delete', { id: closed.json.item.id })).status, 409);
+
   // ---- default HRBP on a business unit
   const bu = await call(HRBP, 'POST', 'bu-save', { name: 'Delivery', defaultHrbpUid: 'u_hrbp' });
   assert.equal(bu.json.item.defaultHrbpName, 'Hema HRBP');

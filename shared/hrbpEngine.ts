@@ -85,7 +85,7 @@ export function certStatus(expiresOn: string | undefined, today: string, warnDay
 
 // ------------------------------------------------------------------ client allocation
 
-export interface Allocation { client: string; percent: number }
+export interface Allocation { client: string; percent: number; billable?: boolean }
 export function cleanAllocations(raw: unknown): { value?: Allocation[]; error?: string } {
   if (raw === undefined || raw === null) return { value: [] };
   if (!Array.isArray(raw)) return { error: 'Allocations must be a list.' };
@@ -95,14 +95,15 @@ export function cleanAllocations(raw: unknown): { value?: Allocation[]; error?: 
     const percent = Number(a?.percent);
     if (!client) return { error: 'Every allocation needs a client name.' };
     if (!Number.isFinite(percent) || percent <= 0 || percent > 100) return { error: `Allocation for ${client} must be between 1 and 100 percent.` };
-    out.push({ client, percent: Math.round(percent) });
+    if (a.billable !== undefined && typeof a.billable !== 'boolean') return { error: 'Billability must be true or false.' };
+    out.push({ client, percent: Math.round(percent), ...(typeof a.billable === 'boolean' ? { billable: a.billable } : {}) });
   }
   return { value: out };
 }
-export function allocationSummary(allocs: Allocation[], billable: boolean): { total: number; state: 'OVER' | 'FULL' | 'PARTIAL' | 'BENCH' | 'NON_BILLABLE' } {
+export function allocationSummary(allocs: Allocation[], billable: boolean): { total: number; billablePercent: number; state: 'OVER' | 'FULL' | 'PARTIAL' | 'BENCH' | 'NON_BILLABLE' } {
   const total = allocs.reduce((a, x) => a + x.percent, 0);
-  if (!billable) return { total, state: 'NON_BILLABLE' };
-  return { total, state: total > 100 ? 'OVER' : total === 100 ? 'FULL' : total > 0 ? 'PARTIAL' : 'BENCH' };
+  const billablePercent = allocs.reduce((a, x) => a + ((x.billable ?? billable) ? x.percent : 0), 0);
+  return { total, billablePercent, state: total > 100 ? 'OVER' : billablePercent === 100 ? 'FULL' : billablePercent > 0 ? 'PARTIAL' : total === 0 && billable ? 'BENCH' : 'NON_BILLABLE' };
 }
 
 // ------------------------------------------------------------------ pulse survey results

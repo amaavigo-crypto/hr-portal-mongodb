@@ -19,9 +19,6 @@ import { Card, Field, Notice, btnPrimary, input, useRunner } from './leave/ui';
 const RISK = ['LOW', 'MEDIUM', 'HIGH'];
 const riskTone = (r: string) => (r === 'HIGH' ? 'red' : r === 'MEDIUM' ? 'amber' : 'green') as 'red' | 'amber' | 'green';
 
-// "Client 60" per line <-> allocations
-const allocParse = (t: string) => t.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => { const m = l.match(/^(.*?)[\s:,-]+(\d+)\s*%?$/); return m ? { client: m[1].trim(), percent: Number(m[2]) } : { client: l, percent: 0 }; });
-const allocFormat = (v: any[]) => (v || []).map((a) => `${a.client} ${a.percent}`).join('\n');
 // "Title | TYPE | hours" per line <-> learning steps
 const stepsParse = (t: string) => t.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => { const [title, type, hours] = l.split('|').map((x) => x.trim()); return { title, type: (type || 'COURSE').toUpperCase(), hours: Number(hours) || 0 }; });
 const stepsFormat = (v: any[]) => (v || []).map((s) => `${s.title} | ${s.type} | ${s.hours}`).join('\n');
@@ -54,10 +51,10 @@ export const HrbpModule: React.FC<{ currentUser: User; users: User[] }> = ({ cur
           fields={[
             { key: 'employeeUid', label: 'Employee', type: 'person' }, { key: 'businessUnit', label: 'Business unit', type: 'text' }, { key: 'costCentre', label: 'Cost centre', type: 'text' },
             { key: 'hrbpUid', label: 'HR business partner', type: 'person' }, { key: 'employmentStatus', label: 'Employment status', type: 'select', options: ['PROBATION', 'CONFIRMED', 'NOTICE', 'CONTRACT'] },
-            { key: 'billable', label: 'Billable', type: 'checkbox' }, { key: 'clientAllocation', label: 'Client allocation', type: 'lines', hint: 'One per line, like: Acme 60', parse: allocParse, format: allocFormat, wide: true },
+            { key: 'billable', label: 'Available for billable work when unassigned', type: 'checkbox' }, { key: 'clientAllocation', label: 'Project / client allocations', type: 'allocation', wide: true },
           ] as FieldSpec[]}
-          blank={{ employmentStatus: 'CONFIRMED' }}
-          row={(m) => ({ title: m.employeeName, sub: `${m.businessUnit || 'No business unit'}${m.costCentre ? ` - ${m.costCentre}` : ''} - HRBP: ${m.hrbpName || 'none'}${m.clientAllocation?.length ? ` - ${m.clientAllocation.map((a: any) => `${a.client} ${a.percent}%`).join(', ')}` : ''}`, pill: m.draft ? { text: 'needs completing', tone: 'amber' } : { text: m.billable ? 'billable' : 'non-billable', tone: m.billable ? 'green' : 'slate' } })} />
+          blank={{ employmentStatus: 'CONFIRMED', clientAllocation: [], billable: false }}
+          row={(m) => ({ title: m.employeeName, sub: `${m.businessUnit || 'No business unit'}${m.costCentre ? ` - ${m.costCentre}` : ''} - HRBP: ${m.hrbpName || 'none'}${m.clientAllocation?.length ? ` - ${m.clientAllocation.map((a: any) => `${a.client} ${a.percent}%`).join(', ')}` : ''}`, pill: m.draft ? { text: 'needs completing', tone: 'amber' } : { text: m.billablePercent === undefined ? (m.billable ? 'Legacy billable' : 'Non-billable') : `${m.billablePercent}% billable`, tone: m.billable ? 'green' : 'slate' } })} />
       );
       case 'bunits': return (
         <GenericManager key="bunits" title="Business units" subtitle="The head and default HRBP of each unit. A mapping saved without an HRBP gets its unit's default." prefix="bu" users={users}
@@ -67,11 +64,16 @@ export const HrbpModule: React.FC<{ currentUser: User; users: User[] }> = ({ cur
           ] as FieldSpec[]}
           row={(u) => ({ title: u.name, sub: `${u.headName ? `Head: ${u.headName}` : 'No head set'}${u.defaultHrbpName ? ` - HRBP: ${u.defaultHrbpName}` : ''}` })} />
       );
+      case 'cost': return (
+        <GenericManager key="cost" title="Cost centres" subtitle="Maintain the financial units and their owners. Deactivate rather than delete historical records." prefix="cost" users={users} allowDelete={false}
+          fields={[{ key: 'code', label: 'Cost centre code', type: 'text' }, { key: 'name', label: 'Name', type: 'text' }, { key: 'ownerUid', label: 'Owner', type: 'person' }, { key: 'budget', label: 'Budget (INR)', type: 'number' }, { key: 'active', label: 'Active', type: 'checkbox' }]}
+          blank={{ active: true }} row={m => ({ title: `${m.code} · ${m.name}`, sub: m.ownerName || 'No owner', pill: { text: m.active ? 'Active' : 'Inactive', tone: m.active ? 'green' : 'slate' } })} />
+      );
       case 'pos': return (
-        <GenericManager key="pos" title="Positions" subtitle="Roles in the organisation, filled or vacant. Vacant ones show as dashed boxes on the org chart." prefix="pos" users={users}
+        <GenericManager key="pos" title="Positions" subtitle="Roles in the organisation, filled or vacant. Vacant ones show as dashed boxes on the org chart." prefix="pos" users={users} allowDelete={false}
           fields={[
             { key: 'title', label: 'Position', type: 'text' }, { key: 'department', label: 'Department', type: 'text' }, { key: 'businessUnit', label: 'Business unit', type: 'text' },
-            { key: 'reportsToUid', label: 'Reports to', type: 'person' }, { key: 'status', label: 'Status', type: 'select', options: ['VACANT', 'FILLED'] },
+            { key: 'reportsToUid', label: 'Reports to', type: 'person' }, { key: 'status', label: 'Status', type: 'select', options: ['VACANT', 'FILLED', 'APPROVED_VACANCY', 'ON_HOLD', 'PLANNED', 'CLOSED'] },
             { key: 'incumbentUid', label: 'Person in the role (if filled)', type: 'person' }, { key: 'critical', label: 'Critical role', type: 'checkbox' },
             { key: 'requisitionRef', label: 'Hiring requisition (optional)', type: 'text', hint: 'The requisition number, if one is open.' }, { key: 'notes', label: 'Notes', type: 'textarea' },
           ] as FieldSpec[]}
@@ -166,10 +168,11 @@ export const HrbpModule: React.FC<{ currentUser: User; users: User[] }> = ({ cur
 
   return (
     <div className="flex-1 min-w-0 overflow-y-auto">
-      <div className="mx-auto w-full max-w-7xl space-y-4 p-4 md:p-6">
-        <div>
-          <h1 className="text-2xl font-black tracking-tight text-slate-900">HR Business Partner</h1>
-          <p className="text-xs text-slate-500 sm:text-sm">Organisation, talent, performance governance, engagement, learning and succession in one place.</p>
+      <div className="mx-auto w-full max-w-7xl space-y-5 p-4 md:p-6">
+        <div className="rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-sm">
+          <div className="text-xs font-semibold uppercase tracking-widest text-orange-600">People &amp; business</div>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-900">HR Business Partner</h1>
+          <p className="mt-1 text-sm text-slate-500">Organisation, talent, performance governance, engagement, learning and succession.</p>
         </div>
         <div className="min-w-0"><Body /></div>
       </div>
