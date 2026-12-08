@@ -52,6 +52,9 @@ import { hasModulePermission, normalizeAuthorizedModules } from './utils/authori
 import { planAllows } from './utils/planAccess';
 import { DocumentSuggestion } from './types';
 import { LandingPage } from './components/LandingPage';
+import { FileLibrary } from './components/library/FileLibrary';
+import { LibraryActions } from './components/library/LibraryActions';
+import type { LibraryEntry } from './services/libraryService';
 import { isMarketingPath } from './landing/routes';
 
 // Big screens load when first opened, so the first page load stays small.
@@ -85,7 +88,7 @@ export default function App() {
   const [session, setSession] = useState<SessionState>({ kind: 'loading' });
   const [currentUser, setCurrentUser] = useState<User | null>(null);
 
-  const [activeTab, setActiveTab] = useState<'creator' | 'reviewer' | 'employee' | 'compliance' | 'suggestions' | 'audit' | 'notifications'>('creator');
+  const [activeTab, setActiveTab] = useState<'creator' | 'reviewer' | 'employee' | 'library' | 'compliance' | 'suggestions' | 'audit' | 'notifications'>('creator');
 
   // Company admins author documents AND oversee approvals, so inside Document Version Control they can switch between the
   // HR author screen and the approver's screen. (Deciding on a version stays with the Approver role; admins see it read-only.)
@@ -257,7 +260,8 @@ export default function App() {
   const attention = useAttention(session.kind === 'ready' && !!currentUser);
   const notificationCount = attention.badge;
   const [readerVersion, setReaderVersion] = useState<DocumentVersion | null>(null);
-  const [employeeTab, setEmployeeTab] = useState<'acknowledgements' | 'all-documents'>('acknowledgements');
+  const [employeeTab, setEmployeeTab] = useState<'acknowledgements' | 'all-documents' | 'library'>('acknowledgements');
+  const [libraryFile, setLibraryFile] = useState<LibraryEntry | undefined>(undefined);
 
   // Pending compliance documents count for logged in Employee
   const employeePendingCount = useMemo(() => {
@@ -579,6 +583,17 @@ export default function App() {
     }
   };
 
+  const fileLibrary = (
+    <FileLibrary key={currentUser?.companyId} fileActions={(file, close) => (
+      <LibraryActions file={file}
+        canAuthor={currentUser?.role === UserRole.CREATOR && (!!currentUser.isCompanyAdmin || !!currentUser.perms?.includes('doc.create'))}
+        documents={documents}
+        onCreateDocument={() => { close(); setLibraryFile(file); setShowCreateDocModal(true); }}
+        onNewVersion={(doc) => { close(); setLibraryFile(file); handleOpenCreateVersion(doc); }}
+      />
+    )} />
+  );
+
   // "Open" on a Home card: go to the module, and to the section or tab inside it.
   const openDashboardTarget = (t: WidgetTarget) => {
     if (t.module === 'document-version-control') {
@@ -673,11 +688,11 @@ export default function App() {
             <div className="flex-1 min-w-0 overflow-y-auto">
               <div className="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
                 <div className="mb-5 inline-flex rounded-xl border border-slate-200 bg-white p-1 text-xs font-bold">
-                  {([['acknowledgements', `To acknowledge${employeePendingCount > 0 ? ` (${employeePendingCount})` : ''}`], ['all-documents', 'All documents']] as const).map(([k, label]) => (
+                  {([['acknowledgements', `To acknowledge${employeePendingCount > 0 ? ` (${employeePendingCount})` : ''}`], ['all-documents', 'All documents'], ['library', 'File Library']] as const).map(([k, label]) => (
                     <button key={k} type="button" onClick={() => setEmployeeTab(k)} className={`px-4 py-2 rounded-lg transition-colors ${employeeTab === k ? 'bg-[#6050D0] text-white' : 'text-slate-600 hover:bg-slate-50'}`}>{label}</button>
                   ))}
                 </div>
-                <EmployeePortalView
+                {employeeTab === 'library' ? fileLibrary : <EmployeePortalView
                   currentUser={currentUser}
                   documents={documents}
                   versions={versions}
@@ -685,7 +700,7 @@ export default function App() {
                   onOpenDocumentView={(ver) => setReaderVersion(ver)}
                   activeTab={employeeTab}
                   onTabChange={setEmployeeTab}
-                />
+                />}
               </div>
             </div>
           )}
@@ -733,7 +748,7 @@ export default function App() {
                 <HRHeader
                   currentUser={currentUser}
                   onLogout={handleLogout}
-                  activeTab={activeTab === 'compliance' || activeTab === 'audit' || activeTab === 'suggestions' ? activeTab : 'creator'}
+                  activeTab={activeTab === 'library' || activeTab === 'compliance' || activeTab === 'audit' || activeTab === 'suggestions' ? activeTab : 'creator'}
                   setActiveTab={(tab) => setActiveTab(tab)}
                   pendingComplianceCount={pendingComplianceCount}
                   suggestionsCount={activeSuggestions.length}
@@ -744,7 +759,7 @@ export default function App() {
                 <ApproverHeader
                   currentUser={currentUser}
                   onLogout={handleLogout}
-                  activeTab={activeTab === 'compliance' || activeTab === 'audit' || activeTab === 'suggestions' ? activeTab : 'reviewer'}
+                  activeTab={activeTab === 'library' || activeTab === 'compliance' || activeTab === 'audit' || activeTab === 'suggestions' ? activeTab : 'reviewer'}
                   setActiveTab={(tab) => setActiveTab(tab)}
                   pendingComplianceCount={pendingComplianceCount}
                   suggestionsCount={activeSuggestions.length}
@@ -801,9 +816,10 @@ export default function App() {
                     )}
 
                     {activeTab === 'audit' && <AuditLogView users={allUsers} />}
+                    {activeTab === 'library' && fileLibrary}
 
                     {(activeTab === 'creator' ||
-                      (activeTab !== 'compliance' && activeTab !== 'audit' && activeTab !== 'suggestions')) && (
+                      (activeTab !== 'library' && activeTab !== 'compliance' && activeTab !== 'audit' && activeTab !== 'suggestions')) && (
                       <CreatorDashboard
                         currentUser={currentUser}
                         documents={documents}
@@ -846,9 +862,10 @@ export default function App() {
                     )}
 
                     {activeTab === 'audit' && <AuditLogView users={allUsers} />}
+                    {activeTab === 'library' && fileLibrary}
 
                     {(activeTab === 'reviewer' ||
-                      (activeTab !== 'compliance' && activeTab !== 'audit' && activeTab !== 'suggestions')) && (
+                      (activeTab !== 'library' && activeTab !== 'compliance' && activeTab !== 'audit' && activeTab !== 'suggestions')) && (
                       <ReviewerDashboard
                         currentUser={currentUser}
                         documents={documents}
@@ -932,9 +949,11 @@ export default function App() {
       {showCreateDocModal && currentUser && (
         <CreateDocumentModal
           currentUser={currentUser}
-          onClose={() => setShowCreateDocModal(false)}
+          initialFile={libraryFile}
+          onClose={() => { setShowCreateDocModal(false); setLibraryFile(undefined); }}
           onSuccess={() => {
             setShowCreateDocModal(false);
+            setLibraryFile(undefined);
             refreshData();
           }}
         />
@@ -959,9 +978,11 @@ export default function App() {
           initialDocument={targetDocForVersion}
           documents={documents}
           versions={versions}
-          onClose={() => setShowCreateVerModal(false)}
+          initialFile={libraryFile}
+          onClose={() => { setShowCreateVerModal(false); setLibraryFile(undefined); }}
           onSuccess={() => {
             setShowCreateVerModal(false);
+            setLibraryFile(undefined);
             refreshData();
           }}
         />

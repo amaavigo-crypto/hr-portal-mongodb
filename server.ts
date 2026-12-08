@@ -39,6 +39,7 @@ import { generateCorporatePdfBlob } from './src/utils/pdfGenerator';
 import { generateCorporateDocxBlob } from './src/utils/documentStamper';
 import { fileHeaders, servingType, storedFile } from './api/_lib/storageFiles';
 import { sizedBodyParser } from './api/_lib/bodyLimits';
+import { openLibraryFile, routeLibrary, uploadToLibrary } from './api/_lib/libraryApi';
 
 // Permanent media & file upload directory on disk
 const UPLOADS_DIR = path.join(process.cwd(), 'data', 'uploads');
@@ -65,6 +66,7 @@ async function startServer() {
   // that are public by design (health, company signup, candidate upload links, cron, signed file URLs).
   // ----------------------------------------------------
   const PUBLIC_API = [
+    /^\/api\/library\/file\//, // signed links, revalidated by the Library router
     /^\/api\/health$/,
     /^\/api\/tenant\/signup$/,
     /^\/api\/onboarding\/(public-info|upload|submit|cron)$/,
@@ -580,6 +582,37 @@ async function startServer() {
       console.error('Error in /api/governance/check-re-review-reminders:', err);
       res.status(500).json({ error: err.message || 'Failed checking re-review reminders' });
     }
+  });
+
+  // File Library (folders, sharing, Trash). Rules and storage in api/_lib/libraryApi.ts.
+  app.post('/api/library/upload', async (req, res) => {
+    // The body is the file itself, sent as application/octet-stream so the JSON parsers above leave it unread.
+    if (!req.is('application/octet-stream')) return res.status(415).json({ success: false, error: 'Send the file as application/octet-stream.' });
+    const { status, json } = await uploadToLibrary({ headers: req.headers as Record<string, any>, query: req.query as Record<string, any>, body: req });
+    res.status(status).json(json);
+  });
+
+  app.get('/api/library/file/:id', async (req, res) => {
+    try {
+      const file = await openLibraryFile(req.params.id, req.query as Record<string, any>);
+      if (file.status !== 200) return res.status(file.status).json({ error: file.error });
+      const headers = fileHeaders(file.name);
+      if (req.query.download === '1') headers['Content-Disposition'] = 'attachment';
+      headers['Content-Disposition'] += `; filename*=UTF-8''${encodeURIComponent(file.name)}`;
+      headers['Cache-Control'] = 'private, no-store';
+      // sendFile handles range requests, so video can be scrubbed.
+      res.sendFile(path.basename(file.path), { root: path.dirname(file.path), headers, cacheControl: false }, (err) => {
+        if (err && !res.headersSent) res.status(404).json({ error: 'File not found.' });
+      });
+    } catch (err: any) {
+      console.error('[library] could not open a file:', err);
+      res.status(500).json({ error: 'The file could not be opened.' });
+    }
+  });
+
+  app.post('/api/library/:action', async (req, res) => {
+    const { status, json } = await routeLibrary({ method: req.method, action: req.params.action, body: req.body, headers: req.headers as Record<string, any> });
+    res.status(status).json(json);
   });
 
   // Storage Upload Endpoint (Handles Videos, PDFs, DOCXs & Large Media)

@@ -365,3 +365,7 @@ One list for HR to review, in Leave & Attendance > Flags (the old Exceptions scr
 - Stored in `leaveExceptions` (categories `FLAG_PAYROLL`, `FLAG_LATE`, `FLAG_LEAVE`); thresholds in `flagSettings/{companyId}` (server only). A reviewed flag stays quiet unless it gets worse or 90 days pass; a flag is closed automatically when a recalculation no longer finds it.
 - Who sees what: payroll flags need `payroll.view` (read) or `payroll.manage` (review); late and leave flags need `leave.report` (read) or `leave.manage` (review and thresholds). Employees and managers see nothing. No new Vercel function.
 - Tests: `npx tsx tests/anomaly.engine.test.ts`, `npx tsx tests/flags.api.test.ts`.
+
+## File Library
+
+Available in Document Version Control and My Policies. Private folders and files can be shared with a department or the company. Word, PDF, text, Markdown and video are supported, with search, previews and 30-day Trash. Authors can create documents and versions from Library files. The Express server stores bytes in `data/library` (override with `LIBRARY_DIR`); back this up separately. The default file limit is 100 MB (`LIBRARY_MAX_BYTES`); the reverse proxy must allow that size. Signed links expire after one hour. Files over 70 MB cannot be imported into documents. Persistent disk and Express are required; Vercel does not support Library uploads.

@@ -4,6 +4,25 @@ import { collection, defineSchema, oneOf, reqStr, stamps, tenant, Mixed } from '
 const VERSION_STATUS = ['DRAFT', 'IN_REVIEW', 'REVISION_REQUIRED', 'REJECTED', 'PUBLISHED', 'SUPERSEDED', 'ARCHIVED', 'WITHDRAWN', 'EXPIRED'] as const;
 
 export const documents = {
+  libraryEntries: collection(
+    'File Library folders and files. Server-only; file bytes are on disk in data/library/<companyId>/<id>.',
+    defineSchema({
+      id: String,
+      ...tenant,
+      ownerId: reqStr,
+      parentId: String,
+      kind: oneOf(['folder', 'file'], true),
+      name: reqStr,
+      access: oneOf(['private', 'company', 'department']),
+      departmentId: String,
+      createdAt: String,
+      size: Number,
+      sha256: String,
+      deletedAt: String,
+      deletedBy: String,
+      deletedWith: String,
+    }),
+  ),
   documents: collection(
     'Document master record (one per policy / SOP / form). The text and file of each revision live in `versions`.',
     defineSchema(

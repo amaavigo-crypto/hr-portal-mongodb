@@ -19,6 +19,9 @@ import { DocumentMaster, DocumentVersion, User, VersionStatus, VersionType } fro
 import { governanceEngine } from '../services/governance';
 import { parseUploadedFile, extractTextFromRawPdfStream, isRawPdfStream } from '../utils/fileParser';
 import { stripPolicyMetadataHeader, extractCleanBody, formatDDMMYYYY, calculateDynamicReReviewDate, parseAnyDate, DocumentHeaderTable } from '../utils/documentHeaderFooter';
+import { LibraryPicker } from './library/LibraryPicker';
+import { asText, isPlainText, libraryEntryToFile } from '../utils/libraryImport';
+import type { LibraryEntry } from '../services/libraryService';
 import { WysiwygDocumentEditor } from './WysiwygDocumentEditor';
 import { DocumentViewer } from './DocumentViewer';
 import { stampPdfWithHeaderFooter, stampDocxWithHeaderFooter } from '../utils/documentStamper';
@@ -28,6 +31,8 @@ interface CreateVersionModalProps {
   initialDocument?: DocumentMaster;
   documents: DocumentMaster[];
   versions: DocumentVersion[];
+  /** A Library file to start from. */
+  initialFile?: LibraryEntry;
   onClose: () => void;
   onSuccess: () => void;
 }
@@ -37,6 +42,7 @@ export const CreateVersionModal: React.FC<CreateVersionModalProps> = ({
   initialDocument,
   documents,
   versions,
+  initialFile,
   onClose,
   onSuccess,
 }) => {
@@ -197,18 +203,44 @@ export const CreateVersionModal: React.FC<CreateVersionModalProps> = ({
     }
   };
 
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
+    e.target.value = '';
+    if (file) void applyFile(file);
+  };
+
+  const [showLibrary, setShowLibrary] = useState(false);
+  const useLibraryFile = async (entry: LibraryEntry) => {
+    setShowLibrary(false);
+    setParsingFile(true);
+    setError('');
+    try {
+      await applyFile(await libraryEntryToFile(entry), true);
+    } catch (err: any) {
+      setParsingFile(false);
+      setError(err?.message || 'The Library file could not be used.');
+    }
+  };
+  // Declared after the reset above, which empties the content when the target document changes.
+  const startedFromLibrary = useRef(false);
+  useEffect(() => {
+    if (!initialFile || startedFromLibrary.current) return;
+    startedFromLibrary.current = true;
+    void useLibraryFile(initialFile);
+  }, [initialFile]);
+
+  async function applyFile(file: File, fromLibrary = false) {
 
     const lowerName = file.name.toLowerCase();
     const isAllowed =
       lowerName.endsWith(".docx") ||
       lowerName.endsWith(".doc") ||
+      lowerName.endsWith(".pdf") ||
+      (fromLibrary && isPlainText(lowerName)) ||
       file.type.startsWith("video/") ||
       Boolean(lowerName.match(/\.(mp4|webm|mov|m4v|mkv|avi|ogv)$/));
     if (!isAllowed) {
-      setError("Invalid file format. Supported upload formats: Word (.docx) and Video (.mp4, .webm, .mov, etc.).");
+      setError("Invalid file format. Supported upload formats: Word (.docx), PDF and Video (.mp4, .webm, .mov, etc.).");
       return;
     }
 
@@ -219,7 +251,18 @@ export const CreateVersionModal: React.FC<CreateVersionModalProps> = ({
 
     try {
       const parsed = await parseUploadedFile(file);
-      setRawContent(parsed.extractedText || '');
+      const text = parsed.extractedText || '';
+      setRawContent(fromLibrary ? asText(text) : text);
+      if (fromLibrary && isPlainText(lowerName)) {
+        // Text and Markdown become the document's own editable content rather than an attached file.
+        setFileName('');
+        setFileDataUrl('');
+        setMimeType('text/markdown');
+        setUploadStatus('');
+        setContentTab('editor');
+        setParsingFile(false);
+        return;
+      }
       let effectiveUrl = parsed.fileDataUrl || '';
       const effectiveMime =
         parsed.mimeType ||
@@ -286,7 +329,7 @@ export const CreateVersionModal: React.FC<CreateVersionModalProps> = ({
     } finally {
       setParsingFile(false);
     }
-  };
+  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -839,12 +882,20 @@ export const CreateVersionModal: React.FC<CreateVersionModalProps> = ({
                   </button>
                 )}
 
+                <button
+                  type="button"
+                  onClick={() => setShowLibrary(true)}
+                  className="cursor-pointer inline-flex items-center space-x-1.5 text-xs font-semibold text-slate-700 hover:text-slate-900 bg-white border border-slate-200 px-3 py-1.5 rounded-xl shadow-xs hover:bg-slate-50 transition-colors"
+                >
+                  From Library
+                </button>
+
                 <label className="cursor-pointer inline-flex items-center space-x-1.5 text-xs font-semibold text-slate-700 hover:text-slate-900 bg-white border border-slate-200 px-3 py-1.5 rounded-xl shadow-xs hover:bg-slate-50 transition-colors">
                   <UploadCloud className="w-3.5 h-3.5 text-[#6050D0]" />
                   <span>Upload File</span>
                   <input
                     type="file"
-                    accept=".docx,.doc,video/*,.mp4,.webm,.mov,.m4v,.mkv,.avi"
+                    accept=".docx,.doc,.pdf,video/*,.mp4,.webm,.mov,.m4v,.mkv,.avi"
                     onChange={handleFileUpload}
                     className="hidden"
                   />
@@ -959,6 +1010,7 @@ export const CreateVersionModal: React.FC<CreateVersionModalProps> = ({
             </button>
           </div>
         </form>
+      {showLibrary && <LibraryPicker onPick={(f) => void useLibraryFile(f)} onClose={() => setShowLibrary(false)} />}
       </div>
     </div>
   );

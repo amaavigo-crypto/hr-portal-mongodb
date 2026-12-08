@@ -1,12 +1,12 @@
 import React from 'react';
-import { FileText, ShieldCheck, MessageSquareText, History } from 'lucide-react';
+import { FileText, ShieldCheck, MessageSquareText, History, Library } from 'lucide-react';
 import { User } from '../types';
 
 interface HRHeaderProps {
   currentUser: User;
   onLogout: () => void;
-  activeTab: 'creator' | 'compliance' | 'suggestions' | 'audit';
-  setActiveTab: (tab: 'creator' | 'compliance' | 'suggestions' | 'audit') => void;
+  activeTab: 'creator' | 'library' | 'compliance' | 'suggestions' | 'audit';
+  setActiveTab: (tab: 'creator' | 'library' | 'compliance' | 'suggestions' | 'audit') => void;
   pendingComplianceCount?: number;
   suggestionsCount?: number;
   isSidebarOpen?: boolean;
@@ -22,6 +22,7 @@ type Tab = HRHeaderProps['activeTab'];
 export const HRHeader: React.FC<HRHeaderProps> = ({ activeTab, setActiveTab, suggestionsCount = 0 }) => {
   const tabs: { id: Tab; label: string; icon: React.ComponentType<{ className?: string }>; count?: number }[] = [
     { id: 'creator', label: 'Creator Studio', icon: FileText },
+    { id: 'library', label: 'Library', icon: Library },
     { id: 'compliance', label: 'Compliance Tracker', icon: ShieldCheck },
     { id: 'suggestions', label: 'Policy Requests', icon: MessageSquareText, count: suggestionsCount },
     { id: 'audit', label: 'Audit Trail', icon: History },

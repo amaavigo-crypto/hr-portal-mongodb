@@ -65,6 +65,8 @@ async function measureCompany(companyId: string): Promise<number> {
   // Document files kept on the server's disk (their sizes are noted when they are uploaded).
   const uploads = await db().collection('storageUploads').where('companyId', '==', companyId).get();
   uploads.docs.forEach((d: any) => { bytes += Number(d.data()?.sizeBytes || 0); });
+  const library = await db().collection('libraryEntries').where('companyId', '==', companyId).get();
+  library.docs.forEach((d: any) => { bytes += Number(d.data()?.size || 0); });
   return bytes;
 }
 
