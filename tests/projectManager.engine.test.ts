@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import { replacementOptions,projectSignals,dependencyProblem,validDate } from '../shared/projectManager.ts';
+const role={title:'Backend developer',skills:['Python']};
+const input={people:[{uid:'a',name:'Absent',active:true,title:'Backend developer'},{uid:'b',name:'Busy',active:true,title:'Backend developer'},{uid:'c',name:'Free',active:true,title:'Backend developer'},{uid:'d',name:'Other',active:true,title:'Backend developer'}],skills:['b','c','d'].map(uid=>({uid,status:'CONFIRMED',skills:[{name:'Python',level:3}]})),leaves:[{uid:'d',status:'APPROVED',from:'2026-12-08',to:'2026-12-12'}],allocations:[{uid:'b',status:'ACTIVE',from:'2026-12-08',to:'2026-12-12',pct:80}],tasks:[],exits:[],mappings:[]};
+const opts=replacementOptions(input,role,'a','2026-12-08','2026-12-12',50);
+assert.equal(opts[0].uid,'c');assert.equal(opts[0].feasible,true);
+assert.equal(opts.find(x=>x.uid==='b')?.feasible,false);
+assert.equal(opts.find(x=>x.uid==='d')?.feasible,false);
+assert.equal(replacementOptions({...input,tasks:[{id:'task',assigneeUid:'c',status:'TODO',startDate:'2026-12-09',dueDate:'2026-12-10'}]},role,'a','2026-12-08','2026-12-12',50).some(x=>x.feasible),false);
+assert.equal(validDate('2026-02-30'),false);
+assert.ok(dependencyProblem([{taskId:'a',dependsOn:'b'},{taskId:'b',dependsOn:'a'}],['a','b']));
+const signals=projectSignals([{id:'a',status:'TODO',dueDate:'2026-12-01'},{id:'b',status:'TODO'}],[{taskId:'b',dependsOn:'a'}],'2026-12-08','2026-12-10');
+assert.deepEqual(signals.overdue,['a']);assert.equal(signals.blocked.length,1);assert.equal(signals.readyToClose,false);
+assert.equal(projectSignals([{id:'a',status:'DONE'}],[],'2026-12-08','2026-12-10').readyToClose,true);
+console.log('Project manager engine ok');

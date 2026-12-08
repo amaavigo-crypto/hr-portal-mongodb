@@ -847,7 +847,7 @@ Indexes: `{ companyId: 1 }`, `{ companyId: 1, kind: 1 }`
 
 Extra rules by `kind`: `pip`
 
-Known `kind` values: `mapping`, `transfer`, `talentReview`, `pip`, `surveyResponse`, `surveyDone`, `survey`, `succession`, `retention`, `businessUnit`, `position`, `costCentre`, `hrbpAssignment`, `hrbpApproval`, `hrbpHistory`, `hrbpPolicy`, `hrbpRevision`, `hrbpEvent`, `recognition`, `wellness`, `trainingNeed`, `learningPath`, `learningAssign`, `okr`, `prob`, `promo`, `kpi`, `hcost`
+Known `kind` values: `mapping`, `transfer`, `talentReview`, `pip`, `surveyResponse`, `surveyDone`, `survey`, `succession`, `retention`, `businessUnit`, `position`, `costCentre`, `hrbpAssignment`, `hrbpApproval`, `hrbpHistory`, `hrbpPolicy`, `hrbpRevision`, `hrbpEvent`, `projectPlan`, `skillProfile`, `allocation`, `pmgrSettings`, `pmgrState`, `pmgrProposal`, `pmgrDaily`, `pmgrLease`, `pmgrGuard`, `recognition`, `wellness`, `trainingNeed`, `learningPath`, `learningAssign`, `okr`, `prob`, `promo`, `kpi`, `hcost`
 
 ## integrationSecrets
 

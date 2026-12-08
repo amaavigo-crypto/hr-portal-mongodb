@@ -1,0 +1,16 @@
+# AI Project Manager — supervised technology pilot
+
+This module lives inside HRBP in the existing portal. The original Project Planner remains the initial planning engine and is not rewritten. An approved plan must have a real Tasks board. A company administrator enables the Technology profile in HRBP > AI project manager; other profiles are not implemented.
+
+## Operating model
+- Native persistent Node server reviews enabled tenants on startup and every 15 minutes. A database lease limits overlapping reviews, with bounded expiry. Manual review is also available. No Redis infrastructure is required for this initial pilot.
+- The agent reads approved plans, live Tasks, leave, verified skills, allocations, employment availability and manual HRBP commitments. It saves daily snapshots, latest risk state, decisions, and rejection reasons. Explicit task dependencies are validated for cycles.
+- The deterministic engine detects overdue tasks, blocked dependencies, rework, missing baseline tasks, and completion readiness. The existing API-key AI helper produces advisory summaries from aggregate facts, with monthly caps, caching and rule fallback. It has no write tools and receives neither salaries nor leave reasons.
+- Coverage proposals compare skills, overlapping dates, capacity and open tasks. Candidates with existing overlapping or undated work are excluded from automatic execution until a human clears workload conflicts. Provisional and future leave are advisory only. Approved current leave can produce a temporary reallocation.
+- Applying a proposal needs HRBP and task management permissions or company admin. It checks current task/resource snapshots, then atomically updates eligible non-KPI task assignments, logs changes, and reserves replacement capacity. The original absent employee's baseline reservation remains (conservative planned capacity; not a claim of actual payroll cost). Return of untouched TODO tasks and closure require explicit approval; in-progress work requires a handover decision. Closing requires recorded task completion and human confirmation of acceptance, and ends active bookings.
+- MongoDB replica-set transactions are required for execution. Reviews do not silently change tasks. This pilot uses existing scheduler polling, not an immediate webhook event bus.
+
+## Limits and acceptance
+This is a supervised first implementation, not a fully autonomous manager. No domain packs other than technology, GitHub/Jira telemetry, vendor integration, automatic reprioritization of another project's tasks, budget forecasting, scope-change processing, quality acceptance integrations, RAG, full critical-path optimization, or autonomous client communication yet. Daily snapshots are not a complete event-sourced project history. Existing planner and manual task writers do not participate in the project-manager portfolio guard; newly inserted concurrent booking/task records can race an approval. Existing source data quality and production concurrency must be validated before expanding authority. The initial planner stays intact.
+
+Unchanged incident signatures suppress repeated rejected proposals; obsolete pending coverage proposals are superseded. Overdue unfinished tasks are treated as outstanding commitments.

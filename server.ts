@@ -13,6 +13,7 @@ import { reconcileHrbpAll } from './api/_lib/hrbpOrg';
 import { routeHiring } from './api/_lib/hiringRouter.js';
 import { routeApply } from './api/_lib/applicationsApi';
 import { routeHrbp, sweepScheduledHrbpTransfersAll } from './api/_lib/hrbpApi.js';
+import { sweepProjectManagers } from './api/_lib/projectManagerApi.js';
 import { routeTasks } from './api/_lib/taskApi.js';
 import { routeAssistant } from './api/_lib/assistantApi.js';
 import { routePm } from './api/_lib/pmApi.js';
@@ -908,6 +909,9 @@ async function startServer() {
     const runHrbpReconcile=()=>{reconcileHrbpAll().then(()=>sweepScheduledHrbpTransfersAll()).catch(()=>console.warn('[HRBP scheduler] reconciliation failed'));};
     setTimeout(runHrbpReconcile,7000);
     setInterval(runHrbpReconcile,30*60*1000);
+    const runProjectManagers=()=>sweepProjectManagers().catch(()=>console.warn('[project-manager scheduler] review failed'));
+    setTimeout(runProjectManagers,12000);
+    setInterval(runProjectManagers,15*60*1000);
 
     // Interview booking links: one reminder to the candidate, expiry, and telling HR. Only does anything when links exist.
     setInterval(() => {

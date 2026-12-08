@@ -10,6 +10,7 @@ import { Surveys } from './hrbp/Surveys';
 import { Okrs, Probation, Promotions, Quarterly } from './hrbp/TalentCycle';
 import { MyHrbp, MyLearning, Recognition, WellnessList } from './hrbp/SelfService';
 import { ProjectPlanner } from './hrbp/ProjectPlanner';
+import { ProjectManagerWorkspace } from './hrbp/ProjectManagerWorkspace';
 import { MySkills, TeamSkills } from './hrbp/Skills';
 import { TalentSuggest } from './hrbp/TalentSuggest';
 import { hrbpService } from '../services/hrbpService';
@@ -160,6 +161,7 @@ export const HrbpModule: React.FC<{ currentUser: User; users: User[] }> = ({ cur
           blank={{ type: 'EVENT', active: true }}
           row={(w) => ({ title: w.title, sub: `${w.type.toLowerCase()}${w.date ? ` - ${w.date}` : ''} - ${w.participantCount} joined`, pill: { text: w.active ? 'open' : 'closed', tone: w.active ? 'green' : 'slate' } })} />
       );
+      case 'manager': return <ProjectManagerWorkspace />;
       case 'planner': return <ProjectPlanner />;
       case 'skills': return <MySkills />;
       case 'teamSkills': return <TeamSkills />;

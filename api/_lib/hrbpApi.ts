@@ -33,6 +33,7 @@ import { wouldCycle } from '../../shared/lifecycleEngine.js';
 import { routeCycle } from './talentCycleApi.js';
 import { reconcileHrbp } from './hrbpOrg.js';
 import { routePlanner } from './projectPlannerApi.js';
+import { routeProjectManager } from './projectManagerApi.js';
 import { nineBoxLevel } from '../../shared/pmEngine.js';
 import {
   allocationSummary, allocationPeak, activeAllocations, certStatus, cleanAllocations, kpiAttainment, kpiStatus, nineBox, pipTransition, successionGap, surveyAggregate, validatePipPlan,
@@ -990,6 +991,8 @@ export async function routeHrbp(r: HrbpRequest): Promise<Result> {
   const cycle = await routeCycle(r);
   if (cycle) return cycle;
   // The AI project planner and skill profiles live in projectPlannerApi.ts.
+  const manager = await routeProjectManager(r);
+  if (manager) return manager;
   const planner = await routePlanner(r);
   if (planner) return planner;
   const route = ROUTES[r.action];

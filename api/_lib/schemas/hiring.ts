@@ -14,7 +14,7 @@ export const HIRING_KINDS = [
 
 export const HRBP_KINDS = [
   'mapping', 'transfer', 'talentReview', 'pip', 'surveyResponse', 'surveyDone', 'survey', 'succession', 'retention',
-  'businessUnit','position','costCentre','hrbpAssignment','hrbpApproval','hrbpHistory','hrbpPolicy','hrbpRevision','hrbpEvent','recognition', 'wellness', 'trainingNeed', 'learningPath', 'learningAssign', 'okr', 'prob', 'promo', 'kpi', 'hcost',
+  'businessUnit','position','costCentre','hrbpAssignment','hrbpApproval','hrbpHistory','hrbpPolicy','hrbpRevision','hrbpEvent','projectPlan','skillProfile','allocation','pmgrSettings','pmgrState','pmgrProposal','pmgrDaily','pmgrLease','pmgrGuard','recognition', 'wellness', 'trainingNeed', 'learningPath', 'learningAssign', 'okr', 'prob', 'promo', 'kpi', 'hcost',
 ] as const;
 
 export const hiring = {
