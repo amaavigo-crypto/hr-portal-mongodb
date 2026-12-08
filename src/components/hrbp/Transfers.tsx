@@ -41,7 +41,7 @@ export const Transfers: React.FC<{ users: User[] }> = ({ users }) => {
       </Panel>
 
       <Panel title="New transfer">
-        <p className="mb-3 text-xs text-slate-600">Fill in only what changes. It takes effect straight away, and the reporting line, business unit and org chart follow.</p>
+        <p className="mb-3 text-xs text-slate-600">Fill in the changes. In controlled HRBP, an independent reviewer must approve before the transfer takes effect. Otherwise it is applied immediately.</p>
         {note && <div className="mb-3"><Notice tone={note.tone}>{note.text}</Notice></div>}
         <div className="space-y-3">
           <label className={label}>Employee
@@ -75,7 +75,7 @@ export const Transfers: React.FC<{ users: User[] }> = ({ users }) => {
             await hrbpService.post('transfer-save', { ...f });
             setF({ employeeUid: '', department: '', businessUnit: '', managerUid: '', effectiveDate: today(), reason: '' });
             await list.reload();
-          }, 'Transfer recorded. The org chart is updated.')}>{busy ? 'Saving…' : 'Record transfer'}</button>
+          }, 'Transfer submitted. Check Approvals & history if controlled HRBP is enabled.')}>{busy ? 'Saving…' : 'Record transfer'}</button>
         </div>
       </Panel>
     </div>

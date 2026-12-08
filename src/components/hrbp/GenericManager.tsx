@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { allocationPeak, allocationSummary, type Allocation } from '../../../shared/hrbpEngine';
 import { hrbpService } from '../../services/hrbpService';
 import { User } from '../../types';
 import { Card, EmptyState, Field, Notice, btnGhost, btnPrimary, input, useRunner } from '../leave/ui';
@@ -9,6 +10,7 @@ export type FieldSpec =
   | { key: string; label: string; type: 'select'; options: string[] | { value: string; label: string }[]; wide?: boolean }
   | { key: string; label: string; type: 'person'; wide?: boolean }
   | { key: string; label: string; type: 'allocation'; wide?: boolean }
+  | {key:string;label:string;type:'master';source:string;display:string;wide?:boolean}
   /** One item per line. `parse` turns the text into what the server expects; `format` does the reverse. */
   | { key: string; label: string; type: 'lines'; hint?: string; parse: (t: string) => unknown; format: (v: any) => string; wide?: boolean };
 
@@ -50,10 +52,11 @@ export const GenericManager: React.FC<Props> = ({ title, subtitle, prefix, users
   const save = () => run(async () => {
     const body: Record<string, any> = { ...f, id: editing || undefined };
     for (const fl of fields) if (fl.type === 'lines') body[fl.key] = fl.parse(String(f[fl.key] || ''));
+    if(prefix==='map' && editing){const old=items.find(x=>x.id===editing);if(old){if(!f.businessUnitId)body.businessUnit=old.businessUnit;if(!f.costCentreId)body.costCentre=old.costCentre;}}
     await hrbpService.post(`${prefix}-save`, body);
     reset();
     await list.reload();
-  }, 'Saved.');
+  }, ['map','pos','cost','bu','rule'].includes(prefix)?'Submitted. In controlled mode, review Approvals & history before the change takes effect.':'Saved.');
 
   return (
     <div className="grid gap-4 lg:grid-cols-5">
@@ -88,6 +91,7 @@ export const GenericManager: React.FC<Props> = ({ title, subtitle, prefix, users
               <Field key={fl.key} label={fl.label} hint={'hint' in fl ? fl.hint : undefined}>
                 {fl.type === 'textarea' ? <textarea className={input} rows={3} value={f[fl.key] ?? ''} onChange={(e) => setF({ ...f, [fl.key]: e.target.value })} />
                   : fl.type === 'lines' ? <textarea className={input} rows={4} value={f[fl.key] ?? ''} onChange={(e) => setF({ ...f, [fl.key]: e.target.value })} />
+                  : fl.type === 'master' ? <MasterPicker source={fl.source} display={fl.display} value={f[fl.key]||''} onChange={v=>setF({...f,[fl.key]:v})}/>
                   : fl.type === 'allocation' ? <AllocationEditor value={Array.isArray(f[fl.key]) ? f[fl.key] : []} onChange={v => setF({ ...f, [fl.key]: v })} />
                   : fl.type === 'checkbox' ? <input type="checkbox" checked={!!f[fl.key]} onChange={(e) => setF({ ...f, [fl.key]: e.target.checked })} />
                   : fl.type === 'select' ? (
@@ -114,18 +118,22 @@ export const GenericManager: React.FC<Props> = ({ title, subtitle, prefix, users
   );
 };
 
-function AllocationEditor({ value, onChange }: { value: {client: string; percent: number; billable: boolean}[]; onChange: (v: {client: string; percent: number; billable: boolean}[]) => void }) {
-  const total = value.reduce((n, a) => n + (Number(a.percent) || 0), 0);
-  const billable = value.reduce((n, a) => n + (a.billable ? Number(a.percent) || 0 : 0), 0);
+function AllocationEditor({ value, onChange }: { value: Allocation[]; onChange: (v: Allocation[]) => void }) {
+  const {total,billablePercent:billable}=allocationSummary(value,false);
+  const peak=allocationPeak(value);
   const patch = (i: number, next: Partial<typeof value[number]>) => onChange(value.map((a, j) => j === i ? {...a, ...next} : a));
   return <div className="space-y-2">
     {value.map((a, i) => <div key={i} className="space-y-2 rounded-lg border border-slate-200 p-2">
+      <select className={input} aria-label="Allocation type" value={a.type||'CLIENT'} onChange={e=>patch(i,{type:e.target.value as Allocation['type']})}><option value="CLIENT">Client</option><option value="PROJECT">Project</option><option value="PRODUCT">Product</option><option value="INTERNAL">Internal</option></select>
+      <div className="grid grid-cols-2 gap-2"><label className="text-xs">Start date<input type="date" className={input} value={a.from||''} onChange={e=>patch(i,{from:e.target.value})}/></label><label className="text-xs">End date<input type="date" className={input} value={a.to||''} onChange={e=>patch(i,{to:e.target.value})}/></label></div>
       <input className={input} aria-label={`Project ${i+1}`} placeholder="Client or internal project" value={a.client} onChange={e => patch(i, {client: e.target.value})}/>
       <div className="flex items-center gap-2"><input className={input} type="number" min={1} max={100} aria-label="Allocation percent" value={a.percent} onChange={e => patch(i,{percent:Number(e.target.value)})}/>
       <label className="flex items-center gap-1 whitespace-nowrap text-xs"><input type="checkbox" checked={a.billable} onChange={e => patch(i,{billable:e.target.checked})}/>Billable</label>
       <button type="button" className={btnGhost} onClick={() => onChange(value.filter((_,j)=>i!==j))}>Remove</button></div>
     </div>)}
     <button type="button" className={btnGhost} onClick={() => onChange([...value,{client:'',percent:0,billable:false}])}>+ Add allocation</button>
-    <div className={`rounded-md p-2 text-xs font-semibold ${total>100?'bg-rose-50 text-rose-700':'bg-slate-50 text-slate-600'}`}>{total}% assigned · {billable}% billable {total>100?'· Reduce total to 100% or less':''}</div>
+    <div className={`rounded-md p-2 text-xs font-semibold ${peak>100?'bg-rose-50 text-rose-700':'bg-slate-50 text-slate-600'}`}>{total}% assigned today · {billable}% billable today · {peak}% peak overlap {peak>100?'· Reduce overlapping allocations to 100% or less':''}</div>
   </div>;
 }
+
+function MasterPicker({source,display,value,onChange}:{source:string;display:string;value:string;onChange:(v:string)=>void}){const list=useLoad(()=>hrbpService.get(source),[source]);return <><select className={input} value={value} onChange={e=>onChange(e.target.value)}><option value="">Choose</option>{(list.data?.items||[]).filter((x:any)=>x.active!==false&&x.status!=='CLOSED').map((x:any)=><option key={x.id} value={x.id}>{x[display]}{x.incumbentName?' · '+x.incumbentName:''}</option>)}</select><Loading error={list.error} loading={list.loading}/></>}

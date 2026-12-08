@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { User } from '../types';
 import { hasAnyPerm } from '../../shared/permissions';
 import { GenericManager, FieldSpec } from './hrbp/GenericManager';
+import { WorkforceWorkspace, GovernanceWorkspace } from './hrbp/WorkforceWorkspace';
 import { DashboardView, OrgView } from './hrbp/Views';
 import { Pips } from './hrbp/Pips';
 import { Transfers } from './hrbp/Transfers';
@@ -44,20 +45,23 @@ export const HrbpModule: React.FC<{ currentUser: User; users: User[] }> = ({ cur
 
   const Body = () => {
     switch (section) {
-      case 'dash': return <DashboardView />;
+      case 'dash': return <><WorkforceWorkspace /><DashboardView /></>;
+      case 'governance': return <GovernanceWorkspace />;
+      case 'workforce': return <WorkforceWorkspace />;
+      case 'rules': return <GenericManager key="rules" title="HRBP assignment rules" subtitle="Department and business unit rules override the unit default. Leave both empty for a company-wide rule." prefix="rule" users={users} allowDelete={false} blank={{active:true}} fields={[{key:'businessUnitId',label:'Business unit (optional)',type:'master',source:'bu-list',display:'name'},{key:'department',label:'Department (optional)',type:'text'},{key:'hrbpUid',label:'HRBP',type:'person'},{key:'active',label:'Active',type:'checkbox'}]} row={x=>({title:x.hrbpName,sub:x.department||'Company or business unit',pill:{text:x.active?'Active':'Inactive',tone:x.active?'green':'slate'}})} />;
       case 'org': return <OrgView />;
       case 'map': return (
-        <GenericManager key="map" title="People mapping" subtitle="Business unit, cost centre, client allocation, billable status and HRBP for every employee. Drafts made when someone joins or is confirmed show here until you complete them." prefix="map" users={users}
+        <GenericManager key="map" title="People mapping" subtitle="Business unit, cost centre, client allocation, billable status and HRBP for every employee. Drafts made when someone joins or is confirmed show here until you complete them." prefix="map" users={users} allowDelete={false}
           fields={[
-            { key: 'employeeUid', label: 'Employee', type: 'person' }, { key: 'businessUnit', label: 'Business unit', type: 'text' }, { key: 'costCentre', label: 'Cost centre', type: 'text' },
-            { key: 'hrbpUid', label: 'HR business partner', type: 'person' }, { key: 'employmentStatus', label: 'Employment status', type: 'select', options: ['PROBATION', 'CONFIRMED', 'NOTICE', 'CONTRACT'] },
+            { key: 'employeeUid', label: 'Employee', type: 'person' }, { key: 'businessUnitId', label: 'Business unit', type: 'master', source:'bu-list',display:'name' }, { key: 'costCentreId', label: 'Cost centre', type: 'master',source:'cost-list',display:'code' },
+            { key: 'hrbpUid', label: 'HR business partner', type: 'person' }, { key: 'employmentStatus', label: 'Employment status', type: 'select', options: ['PROBATION', 'CONFIRMED', 'NOTICE', 'CONTRACT', 'EXITED'] },
             { key: 'billable', label: 'Available for billable work when unassigned', type: 'checkbox' }, { key: 'clientAllocation', label: 'Project / client allocations', type: 'allocation', wide: true },
           ] as FieldSpec[]}
           blank={{ employmentStatus: 'CONFIRMED', clientAllocation: [], billable: false }}
           row={(m) => ({ title: m.employeeName, sub: `${m.businessUnit || 'No business unit'}${m.costCentre ? ` - ${m.costCentre}` : ''} - HRBP: ${m.hrbpName || 'none'}${m.clientAllocation?.length ? ` - ${m.clientAllocation.map((a: any) => `${a.client} ${a.percent}%`).join(', ')}` : ''}`, pill: m.draft ? { text: 'needs completing', tone: 'amber' } : { text: m.billablePercent === undefined ? (m.billable ? 'Legacy billable' : 'Non-billable') : `${m.billablePercent}% billable`, tone: m.billable ? 'green' : 'slate' } })} />
       );
       case 'bunits': return (
-        <GenericManager key="bunits" title="Business units" subtitle="The head and default HRBP of each unit. A mapping saved without an HRBP gets its unit's default." prefix="bu" users={users}
+        <GenericManager key="bunits" title="Business units" subtitle="The head and default HRBP of each unit. A mapping saved without an HRBP gets its unit's default." prefix="bu" users={users} allowDelete={false}
           fields={[
             { key: 'name', label: 'Name', type: 'text' }, { key: 'headUid', label: 'Head of the unit', type: 'person' },
             { key: 'defaultHrbpUid', label: 'Default HR business partner', type: 'person' }, { key: 'description', label: 'Description', type: 'textarea' },
@@ -73,7 +77,7 @@ export const HrbpModule: React.FC<{ currentUser: User; users: User[] }> = ({ cur
         <GenericManager key="pos" title="Positions" subtitle="Roles in the organisation, filled or vacant. Vacant ones show as dashed boxes on the org chart." prefix="pos" users={users} allowDelete={false}
           fields={[
             { key: 'title', label: 'Position', type: 'text' }, { key: 'department', label: 'Department', type: 'text' }, { key: 'businessUnit', label: 'Business unit', type: 'text' },
-            { key: 'reportsToUid', label: 'Reports to', type: 'person' }, { key: 'status', label: 'Status', type: 'select', options: ['VACANT', 'FILLED', 'APPROVED_VACANCY', 'ON_HOLD', 'PLANNED', 'CLOSED'] },
+            { key:'reportsToPositionId',label:'Reports to position',type:'master',source:'pos-list',display:'title' }, { key: 'reportsToUid', label: 'Legacy reporting manager', type: 'person' }, {key:'grade',label:'Grade / level',type:'text'},{key:'criticalReason',label:'Criticality reason',type:'textarea'}, { key: 'status', label: 'Status', type: 'select', options: ['VACANT', 'FILLED', 'APPROVED_VACANCY', 'ON_HOLD', 'PLANNED', 'CLOSED'] },
             { key: 'incumbentUid', label: 'Person in the role (if filled)', type: 'person' }, { key: 'critical', label: 'Critical role', type: 'checkbox' },
             { key: 'requisitionRef', label: 'Hiring requisition (optional)', type: 'text', hint: 'The requisition number, if one is open.' }, { key: 'notes', label: 'Notes', type: 'textarea' },
           ] as FieldSpec[]}

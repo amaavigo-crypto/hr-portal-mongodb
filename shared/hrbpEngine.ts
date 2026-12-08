@@ -85,7 +85,12 @@ export function certStatus(expiresOn: string | undefined, today: string, warnDay
 
 // ------------------------------------------------------------------ client allocation
 
-export interface Allocation { client: string; percent: number; billable?: boolean }
+export interface Allocation { client: string; percent: number; billable?: boolean; type?: 'CLIENT'|'PROJECT'|'PRODUCT'|'INTERNAL'; from?:string; to?:string }
+export const allocationDay=()=>new Date(Date.now()+5.5*3600000).toISOString().slice(0,10);
+const validDay=(s:string)=>/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s+'T00:00:00Z'))&&new Date(s+'T00:00:00Z').toISOString().slice(0,10)===s;
+export const activeAllocations=(rows:Allocation[],day=allocationDay())=>rows.filter(x=>(!x.from||x.from<=day)&&(!x.to||x.to>=day));
+/** Peak overlap: starts are inclusive, as are end dates. Every maximum occurs at a start. */
+export function allocationPeak(rows:Allocation[]):number{const days=new Set(['0001-01-01',...rows.map(x=>x.from||'0001-01-01')]);return Math.max(0,...Array.from(days,d=>activeAllocations(rows,d).reduce((n,x)=>n+x.percent,0)));}
 export function cleanAllocations(raw: unknown): { value?: Allocation[]; error?: string } {
   if (raw === undefined || raw === null) return { value: [] };
   if (!Array.isArray(raw)) return { error: 'Allocations must be a list.' };
@@ -96,11 +101,16 @@ export function cleanAllocations(raw: unknown): { value?: Allocation[]; error?: 
     if (!client) return { error: 'Every allocation needs a client name.' };
     if (!Number.isFinite(percent) || percent <= 0 || percent > 100) return { error: `Allocation for ${client} must be between 1 and 100 percent.` };
     if (a.billable !== undefined && typeof a.billable !== 'boolean') return { error: 'Billability must be true or false.' };
-    out.push({ client, percent: Math.round(percent), ...(typeof a.billable === 'boolean' ? { billable: a.billable } : {}) });
+    const from=String(a.from||''),to=String(a.to||''),type=a.type;
+    if((from&&!validDay(from))||(to&&!validDay(to))||(from&&to&&from>to))return {error:'Invalid allocation date range.'};
+    if(type&&!['CLIENT','PROJECT','PRODUCT','INTERNAL'].includes(type))return {error:'Invalid allocation type.'};
+    if(Math.round(percent)<1)return {error:'Allocation percentage must be at least 1.'};
+    out.push({client,percent:Math.round(percent),...(typeof a.billable==='boolean'?{billable:a.billable}:{}),...(from?{from}:{}),...(to?{to}:{}),...(type?{type}:{})});
   }
   return { value: out };
 }
-export function allocationSummary(allocs: Allocation[], billable: boolean): { total: number; billablePercent: number; state: 'OVER' | 'FULL' | 'PARTIAL' | 'BENCH' | 'NON_BILLABLE' } {
+export function allocationSummary(allocs: Allocation[], billable: boolean, day=allocationDay()): { total: number; billablePercent: number; state: 'OVER' | 'FULL' | 'PARTIAL' | 'BENCH' | 'NON_BILLABLE' } {
+  allocs=activeAllocations(allocs,day);
   const total = allocs.reduce((a, x) => a + x.percent, 0);
   const billablePercent = allocs.reduce((a, x) => a + ((x.billable ?? billable) ? x.percent : 0), 0);
   return { total, billablePercent, state: total > 100 ? 'OVER' : billablePercent === 100 ? 'FULL' : billablePercent > 0 ? 'PARTIAL' : total === 0 && billable ? 'BENCH' : 'NON_BILLABLE' };

@@ -66,7 +66,7 @@ async function main() {
   assert.equal(res.summary.bench, 1, 'Bilal is billable with nothing allocated');
   assert.equal(res.clients.find((c: any) => c.client === 'Acme').fte, 0.6);
   const org = (await call(HRBP, 'GET', 'org')).json;
-  assert.equal(org.units.find((u: any) => u.name === 'Delivery').people, 2);
+  assert.equal(org.units.find((u: any) => u.name.toLowerCase() === 'delivery').people, 2);
   assert.equal(org.unmapped, 5, 'u_hrbp, u_boss, u_d, u_e, u_f have no mapping; inactive and other-company people are not counted');
   assert.equal(org.hrbpLoad['Hema HRBP'], 1);
   const hc = (await call(HRBP, 'GET', 'headcount')).json;
@@ -205,7 +205,7 @@ async function main() {
   // ---- dashboard
   const dash = (await call(VIEWER, 'GET', 'dash')).json;
   assert.equal(dash.headcount.headcount, 8);
-  assert.equal(dash.resource.over, 1);
+  assert.equal(dash.resource.over, 0, 'overallocated mapping is rejected');
   assert.equal(dash.kpi.green, 1);
   assert.equal(dash.pip.draft, 1);
   assert.equal(dash.certs.expired, 1);
@@ -217,8 +217,45 @@ async function main() {
   assert.equal((await call(OTHER, 'GET', 'map-list')).json.items.length, 0);
   assert.equal((await call(OTHER, 'GET', 'dash')).json.headcount.headcount, 1);
   assert.equal((await call(OTHER, 'POST', 'bu-delete', { id: bu.json.item.id })).status, 404);
-  assert.equal((await call(HRBP, 'POST', 'bu-delete', { id: bu.json.item.id })).status, 200);
+  assert.equal((await call(HRBP, 'POST', 'bu-delete', { id: bu.json.item.id })).status, 409, 'master history is retained');
 
+  // Controlled HRBP: no self-approval, no write before approval, tenant isolation.
+  const admin={authorization:'Bearer '+Buffer.from(JSON.stringify({uid:'u_boss',email:'boss@acme.com',cid:CID,cs:'ACTIVE',adm:true,perms:[]})).toString('base64')};
+  const reviewer=tok('u_d',['hrbp.manage','hrbp.approve']);
+  assert.equal((await call(HRBP,'POST','governance-enable')).status,403);
+  const workforce=await call(HRBP,'GET','workforce');
+  assert.equal(workforce.status,200,JSON.stringify(workforce.json));
+  assert.equal(workforce.json.rows.find((r:any)=>r.uid==='u_a').targetAchievement,95);
+  assert.equal((await call(VIEWER,'GET','workforce')).json.rows.length,0,'leadership view does not expose individual performance');
+  assert.equal((await call(HRBP,'GET','workforce')).json.salaryCosts,null,'no payroll permission');
+  assert.equal((await call(admin,'POST','governance-enable')).status,200);
+  const proposal=await call(HRBP,'POST','pos-save',{title:'New controlled position',status:'VACANT'});
+  assert.equal(proposal.status,200,JSON.stringify(proposal.json));
+  assert.equal(proposal.json.pending,true);
+  assert.ok(!(await call(HRBP,'GET','pos-list')).json.items.some((x:any)=>x.title==='New controlled position'));
+  assert.equal((await call(HRBP,'POST','governance-decide',{id:proposal.json.requestId,decision:'APPROVE'})).status,403);
+  assert.equal((await call(reviewer,'POST','governance-decide',{id:proposal.json.requestId,decision:'APPROVE'})).status,200);
+  assert.ok((await call(HRBP,'GET','pos-list')).json.items.some((x:any)=>x.title==='New controlled position'));
+  assert.equal((await call(reviewer,'POST','governance-decide',{id:proposal.json.requestId,decision:'APPROVE'})).status,409);
+  assert.ok((await call(HRBP,'GET','governance-view')).json.history.length>0);
+  const transfer=await call(HRBP,'POST','transfer-save',{employeeUid:'u_a',managerUid:'u_boss',reason:'New reporting line'});
+  assert.equal(transfer.status,200,JSON.stringify(transfer.json));
+  assert.equal(transfer.json.pending,true);
+  assert.equal((await call(reviewer,'POST','governance-decide',{id:transfer.json.requestId,decision:'APPROVE'})).status,200);
+  assert.ok((await call(HRBP,'GET','transfer-list')).json.items.some((x:any)=>x.reason==='New reporting line'));
+  // Completed exit releases the slot, preserves it for replacement, and is idempotent.
+  const occupied=await call(HRBP,'POST','pos-save',{title:'Exit test slot',status:'FILLED',incumbentUid:'u_c'});
+  assert.equal(occupied.status,200);
+  const accepted=await call(reviewer,'POST','governance-decide',{id:occupied.json.requestId,decision:'APPROVE'});
+  assert.equal(accepted.status,200);
+  fdb.seed('lifecycleExits','exit-c',{companyId:CID,uid:'u_c',status:'COMPLETED',lastWorkingDay:'2020-01-01'});
+  const reconciliation=await call(HRBP,'POST','governance-reconcile');
+  assert.equal(reconciliation.status,200);
+  assert.equal(reconciliation.json.result.released,1);
+  const released=(await call(HRBP,'GET','pos-list')).json.items.find((x:any)=>x.title==='Exit test slot');
+  assert.equal(released.status,'VACANT');
+  assert.equal(released.reviewRequired,true);
+  assert.equal((await call(HRBP,'POST','governance-reconcile')).json.result.released,0);
   console.log('hrbp api ok');
 }
 main().catch((e) => { console.error(e); process.exit(1); });

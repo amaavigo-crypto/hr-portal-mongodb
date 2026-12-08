@@ -9,6 +9,7 @@ import { defaultEmailProvider } from './src/services/email';
 import { routeEmail } from './api/_lib/emailGate';
 import { runFollowUpsAll } from './api/_lib/followUpApi';
 import { sweepBookings } from './api/_lib/bookingApi';
+import { reconcileHrbpAll } from './api/_lib/hrbpOrg';
 import { routeHiring } from './api/_lib/hiringRouter.js';
 import { routeApply } from './api/_lib/applicationsApi';
 import { routeHrbp } from './api/_lib/hrbpApi.js';
@@ -904,6 +905,9 @@ async function startServer() {
     };
     setTimeout(runPayrollCalendar, 5000);
     setInterval(runPayrollCalendar, 30 * 60 * 1000);
+    const runHrbpReconcile=()=>{reconcileHrbpAll().catch(()=>console.warn('[HRBP scheduler] reconciliation failed'));};
+    setTimeout(runHrbpReconcile,7000);
+    setInterval(runHrbpReconcile,30*60*1000);
 
     // Interview booking links: one reminder to the candidate, expiry, and telling HR. Only does anything when links exist.
     setInterval(() => {

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { allocationSummary, certStatus, cleanAllocations, daysBetween, kpiAttainment, kpiStatus, nineBox, pipTransition, successionGap, surveyAggregate, validatePipPlan } from '../shared/hrbpEngine.ts';
+import { allocationPeak, allocationSummary, certStatus, cleanAllocations, daysBetween, kpiAttainment, kpiStatus, nineBox, pipTransition, successionGap, surveyAggregate, validatePipPlan } from '../shared/hrbpEngine.ts';
 
 assert.equal(nineBox(3, 3)!.label, 'Star');
 assert.equal(nineBox(1, 1)!.label, 'Underperformer');
@@ -85,3 +85,9 @@ console.log('hrbp engine ok');
 assert.equal(allocationSummary([{client:'Customer',percent:75,billable:true},{client:'Internal',percent:25,billable:false}], true).billablePercent,75);
 assert.equal(allocationSummary([{client:'Internal',percent:100,billable:false}], false).state,'NON_BILLABLE');
 assert.equal(allocationSummary([{client:'Internal',percent:60,billable:false},{client:'Other',percent:50,billable:false}], false).state,'OVER');
+
+const dated=[{client:'A',percent:100,from:'2026-01-01',to:'2026-01-31'},{client:'B',percent:100,from:'2026-02-01',to:'2026-02-28'}];
+assert.equal(allocationPeak(dated),100);
+assert.equal(allocationPeak([...dated,{client:'C',percent:1,from:'2026-01-31',to:'2026-02-01'}]),101);
+assert.equal(allocationSummary(dated,true,'2026-01-31').total,100);
+assert.ok(cleanAllocations([{client:'A',percent:100,from:'2026-02-30'}]).error);

@@ -42,6 +42,7 @@ export const PERMISSIONS: PermissionDef[] = [
 
   // HR Business Partner (manage = run the HRBP modules; view = leadership dashboard only)
   { key: 'hrbp.manage', label: 'Run HR Business Partner modules: org structure, talent review, PIPs, engagement, learning, succession', group: 'HRBP' },
+  { key: 'hrbp.approve', label: 'Independently approve HRBP structural proposals (requires HRBP management)', group: 'HRBP' },
   { key: 'hrbp.view', label: 'View the HR Business Partner leadership dashboard', group: 'HRBP' },
 
   // Performance Management (everyone sees their own; managers see their team automatically)
