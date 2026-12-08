@@ -1,83 +1,66 @@
 import React, { useEffect, useState } from 'react';
 import { User } from '../types';
 import { hasAnyPerm } from '../../shared/permissions';
-import { pmService } from '../services/pmService';
-import { pmHrNav, pmNav, pmNavItems, type HrTab, type Section } from './pm/pmNav';
-import { Home, type Go } from './pm/Home';
-import { Mine } from './pm/Mine';
-import { Team, TargetsScreen } from './pm/Team';
-import { ReviewScreen } from './pm/ReviewScreen';
-import { SopCheckScreen } from './pm/SopCheck';
-import { Setup } from './pm/Setup';
-import { Exceptions, Plans, Reports, Reviews } from './pm/Hr';
-import { Tabs } from './pm/common';
 import { ToastProvider } from './leave/ui';
+import { useLoad } from './common/loadUi';
+import { GoCtx, perf, perfNav, perfNavItems, type Go, type PerfSection } from './perf/kit';
+import { Summary } from './perf/Summary';
+import { GoalDetail, Goals } from './perf/Goals';
+import { Feedback } from './perf/Feedback';
+import { OneOnOne } from './perf/OneOnOne';
+import { ReviewForm, Reviews } from './perf/Reviews';
+import { Pips } from './perf/Pips';
+import { Cycles } from './perf/Cycles';
+import { Calibration } from './perf/Calibration';
+import { Increments } from './perf/Increments';
 
 /**
- * Performance Management.
- * Everyone lands on "To do". "Me" is your own goals and reviews, "Team" is for managers, "HR" holds setup, targets, reviews and reports.
+ * Performance (Keka-style): goals → check-ins → feedback and 1:1s → review cycle → calibration → increment or PIP.
+ * Server: api/_lib/perfApi.ts (/api/pm/perf-*). The earlier module is kept, unused, in PerformanceModuleLegacy.tsx.
  */
 export const PerformanceModule: React.FC<{ currentUser: User; users: User[] }> = ({ currentUser }) => {
-  const admin = !!currentUser.isCompanyAdmin;
-  const hr = admin || hasAnyPerm(currentUser.perms, ['pm.manage']);
-  const approver = admin || hasAnyPerm(currentUser.perms, ['pm.approve']);
-  const [flags, setFlags] = useState<{ manager: boolean; reports: boolean; todo: number }>({ manager: false, reports: false, todo: 0 });
-  useEffect(() => {
-    pmService.get('home').then((h) => setFlags({
-      // Probation reviews and SOP checks also live under Team.
-      manager: !!h.isManager || (h.todo || []).some((t: any) => t.who === 'team'),
-      reports: !!h.canReports, todo: (h.todo || []).length,
-    })).catch(() => {});
-  }, []);
-  const reports = flags.reports || hasAnyPerm(currentUser.perms, ['pm.view']);
-  const items = pmNavItems({ hr, approver, manager: flags.manager, reports }, flags.todo);
-  const { section: chosen } = pmNav.useNav();
+  const hr = !!currentUser.isCompanyAdmin || hasAnyPerm(currentUser.perms, ['pm.manage']);
+  const approver = !!currentUser.isCompanyAdmin || hasAnyPerm(currentUser.perms, ['pm.approve']);
+  const home = useLoad(() => perf.get('home'), []);
+  const flags = home.data?.flags || { isHr: hr, isApprover: approver, isManager: false, isBp: false };
+  const items = perfNavItems(flags, home.data?.todo?.length || 0);
+  const { section: chosen } = perfNav.useNav();
   const itemsKey = items.map((i) => `${i.key}${i.badge || ''}`).join(',');
-  useEffect(() => { pmNav.publish(items); }, [itemsKey]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => () => pmNav.publish([]), []);
-  const section = pmNav.resolve(chosen, items) as Section;
+  useEffect(() => { perfNav.publish(items); }, [itemsKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => perfNav.publish([]), []);
+  const section = perfNav.resolve(chosen, items) as PerfSection;
 
-  const hrTabs: { key: HrTab; label: string }[] = [
-    { key: 'setup', label: 'Setup' },
-    ...(hr ? [{ key: 'plans' as const, label: 'Targets' }] : []),
-    { key: 'reviews', label: 'Reviews & compare' },
-    { key: 'exceptions', label: 'Needs attention' },
-    ...(reports || hr || approver ? [{ key: 'reports' as const, label: 'Reports' }] : []),
-  ];
-  const { section: hrChosen } = pmHrNav.useNav();
-  const hrTab = (hrTabs.some((t) => t.key === hrChosen) ? hrChosen : 'reviews') as HrTab;
-
-  // A review, targets form or SOP check opens on top of the current section; picking a section closes it.
-  const [open, setOpen] = useState<{ kind: 'review' | 'targets' | 'sopcheck'; id: string } | null>(null);
-  useEffect(() => { setOpen(null); }, [section, hrTab]);
-  const go: Go = { review: (id) => setOpen({ kind: 'review', id }), targets: (id) => setOpen({ kind: 'targets', id }), sopcheck: (id) => setOpen({ kind: 'sopcheck', id }) };
-  const back = () => setOpen(null);
+  // A goal or a review opens on top of the current section; picking a section closes it.
+  const [open, setOpen] = useState<{ kind: 'goal' | 'review'; id: string } | null>(null);
+  useEffect(() => { setOpen(null); if (section === 'summary') home.reload(); }, [section]); // eslint-disable-line react-hooks/exhaustive-deps
+  const go: Go = {
+    goal: (id) => setOpen({ kind: 'goal', id }),
+    review: (id) => setOpen({ kind: 'review', id }),
+    section: (s) => { setOpen(null); perfNav.setSection(s); },
+    back: () => { setOpen(null); if (section === 'summary') home.reload(); },
+  };
 
   const body = () => {
-    if (open?.kind === 'review') return <ReviewScreen id={open.id} back={back} />;
-    if (open?.kind === 'targets') return <TargetsScreen id={open.id} back={back} />;
-    if (open?.kind === 'sopcheck') return <SopCheckScreen id={open.id} back={back} />;
+    if (open?.kind === 'goal') return <GoalDetail id={open.id} />;
+    if (open?.kind === 'review') return <ReviewForm id={open.id} />;
     switch (section) {
-      case 'home': return <Home go={go} />;
-      case 'mine': return <Mine openReview={go.review} />;
-      case 'team': return <Team go={go} />;
-      case 'reports': return <Reports hr={false} />;
-      case 'hr': return (
-        <>
-          <Tabs value={hrTab} onChange={(k) => pmHrNav.setSection(k)} items={hrTabs} />
-          {hrTab === 'setup' && <Setup />}
-          {hrTab === 'plans' && <Plans go={go} />}
-          {hrTab === 'reviews' && <Reviews go={go} hr={hr} approver={approver} />}
-          {hrTab === 'exceptions' && <Exceptions hr={hr} approver={approver} />}
-          {hrTab === 'reports' && <Reports hr={hr} />}
-        </>
-      );
+      case 'summary': return <Summary data={home.data} error={home.error} loading={home.loading} />;
+      case 'goals': return <Goals />;
+      case 'feedback': return <Feedback />;
+      case 'meetings': return <OneOnOne />;
+      case 'reviews': return <Reviews />;
+      case 'pips': return <Pips />;
+      case 'cycles': return <Cycles />;
+      case 'calibration': return <Calibration />;
+      case 'increments': return <Increments />;
       default: return null;
     }
   };
   return (
     <ToastProvider>
-      <div className="flex-1 overflow-auto p-4 md:p-6 max-w-6xl w-full mx-auto">{body()}</div>
+      <GoCtx.Provider value={go}>
+        <div className="flex-1 overflow-auto p-4 md:p-6 max-w-7xl w-full mx-auto">{body()}</div>
+      </GoCtx.Provider>
     </ToastProvider>
   );
 };

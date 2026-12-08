@@ -50,7 +50,7 @@ import { payrollNav } from './payroll/payrollNav';
 import { peopleNav } from './lifecycle/peopleNav';
 import { hrbpNav } from './hrbp/hrbpNav';
 import { wellbeingNav } from './wellbeing/wellbeingNav';
-import { pmNav } from './pm/pmNav';
+import { perfNav } from './perf/kit';
 import { taskNav } from './tasks/taskNav';
 import { employeeNav } from './employee/employeeNav';
 import {
@@ -205,7 +205,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
   const leaveState = useLeaveNav();
   const payrollState = payrollNav.useNav();
   const peopleState = peopleNav.useNav();
-  const pmState = pmNav.useNav();
+  const pmState = perfNav.useNav();
   const taskState = taskNav.useNav();
   const hrbpState = hrbpNav.useNav();
   const wellbeingState = wellbeingNav.useNav();
@@ -225,7 +225,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
     }
     else if (activeModule === 'payroll') page = labelOf(payrollNav, payrollState);
     else if (activeModule === 'people') page = labelOf(peopleNav, peopleState);
-    else if (activeModule === 'performance') page = labelOf(pmNav, pmState);
+    else if (activeModule === 'performance') page = labelOf(perfNav, pmState);
     else if (activeModule === 'tasks') page = labelOf(taskNav, taskState);
     else if (activeModule === 'hrbp') page = labelOf(hrbpNav, hrbpState);
     else if (activeModule === 'wellbeing') page = labelOf(wellbeingNav, wellbeingState);
@@ -713,7 +713,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
                   )}
                   </div>
                   {m.key === 'performance' && activeModule === 'performance' && isPmExpanded && (
-                    <ModuleSubNav nav={pmNav} label="Performance sections" variant="sidebar" idPrefix="nav-submodule-performance" onNavigate={() => setIsMobileSidebarOpen(false)} />
+                    <ModuleSubNav nav={perfNav} label="Performance sections" variant="sidebar" idPrefix="nav-submodule-performance" onNavigate={() => setIsMobileSidebarOpen(false)} />
                   )}
                   {m.key === 'tasks' && activeModule === 'tasks' && isTaskExpanded && (
                     <ModuleSubNav nav={taskNav} label="Tasks sections" variant="sidebar" idPrefix="nav-submodule-tasks" onNavigate={() => setIsMobileSidebarOpen(false)} />

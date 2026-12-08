@@ -34,6 +34,7 @@ import { routeCycle } from './talentCycleApi.js';
 import { reconcileHrbp } from './hrbpOrg.js';
 import { routePlanner } from './projectPlannerApi.js';
 import { routeProjectManager } from './projectManagerApi.js';
+import { routeBp } from './bpApi.js';
 import { nineBoxLevel } from '../../shared/pmEngine.js';
 import {
   allocationSummary, allocationPeak, activeAllocations, certStatus, cleanAllocations, kpiAttainment, kpiStatus, nineBox, pipTransition, successionGap, surveyAggregate, validatePipPlan,
@@ -987,6 +988,9 @@ for (const [prefix, spec] of Object.entries(SPECS)) {
 export async function routeHrbp(r: HrbpRequest): Promise<Result> {
   const gated = await featureGate(r.headers, 'hrbp');
   if (gated) return gated;
+  // Business Partners (roles, scopes, approval routing, the partner's inbox) live in bpApi.ts.
+  const bp = await routeBp(r);
+  if (bp) return bp;
   // Probation, OKRs, promotions and the quarterly review round live in talentCycleApi.ts.
   const cycle = await routeCycle(r);
   if (cycle) return cycle;

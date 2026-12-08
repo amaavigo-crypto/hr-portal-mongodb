@@ -17,6 +17,7 @@ import { hrbpService } from '../services/hrbpService';
 import { hrbpNav, hrbpNavItems, type Section } from './hrbp/hrbpNav';
 import { useLoad } from './common/loadUi';
 import { Card, Field, Notice, btnPrimary, input, useRunner } from './hrbp/ui';
+import { BpInbox, BpMine, BpRoles, BpRouting, BpScopes } from './bp/BusinessPartners';
 
 const RISK = ['LOW', 'MEDIUM', 'HIGH'];
 const riskTone = (r: string) => (r === 'HIGH' ? 'red' : r === 'MEDIUM' ? 'amber' : 'green') as 'red' | 'amber' | 'green';
@@ -36,7 +37,10 @@ const succFormat = (v: any[]) => (v || []).map((s) => `${s.employeeName} | ${s.r
 export const HrbpModule: React.FC<{ currentUser: User; users: User[] }> = ({ currentUser, users }) => {
   const manage = !!currentUser.isCompanyAdmin || hasAnyPerm(currentUser.perms, ['hrbp.manage']);
   const view = manage || hasAnyPerm(currentUser.perms, ['hrbp.view']);
-  const items = hrbpNavItems(view, manage);
+  // Business Partner flags (is this person someone's partner?) come from the server.
+  const bpMeta = useLoad(() => hrbpService.get('bp-meta'), []);
+  const items = hrbpNavItems(view, manage, !!bpMeta.data?.isBp);
+  const [bpRole, setBpRole] = useState('');
   const { section: chosen } = hrbpNav.useNav();
   // The sections live in the app sidebar (like Payroll and Employee); this page publishes which ones this person may open.
   const itemsKey = items.map((i) => i.key).join(',');
@@ -47,6 +51,11 @@ export const HrbpModule: React.FC<{ currentUser: User; users: User[] }> = ({ cur
 
   const Body = () => {
     switch (section) {
+      case 'bpMine': return <BpMine canLookup={view} />;
+      case 'bpInbox': return <BpInbox />;
+      case 'bpRoles': return <BpRoles manage={manage} openScopes={(id) => { setBpRole(id); hrbpNav.setSection('bpScopes'); }} />;
+      case 'bpScopes': return <BpScopes manage={manage} roleId={bpRole} setRoleId={setBpRole} />;
+      case 'bpRouting': return <BpRouting manage={manage} />;
       case 'dash': return <><WorkforceWorkspace /><DashboardView /></>;
       case 'governance': return <GovernanceWorkspace />;
       case 'workforce': return <WorkforceWorkspace />;
@@ -176,12 +185,12 @@ export const HrbpModule: React.FC<{ currentUser: User; users: User[] }> = ({ cur
   return (
     <div className={`flex-1 min-w-0 overflow-y-auto ${section==='planner'?'':'bg-slate-50/70'}`}>
       <div className="mx-auto w-full max-w-7xl space-y-5 p-4 md:p-6">
-        <div className="rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-sm">
+        {!section.startsWith('bp') && <div className="rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-sm">
           <div className="text-xs font-semibold uppercase tracking-widest text-orange-600">People &amp; business</div>
           <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-900">{section==='planner'?'HR Business Partner':currentSection?.label||'HR Business Partner'}</h1>
           <p className="mt-1 text-sm text-slate-500">{section==='planner'?'Organisation, talent, performance governance, engagement, learning and succession.':'HR Business Partner / '+(currentSection?.group||'Workspace')}</p>
-        </div>
-        <div className="min-w-0"><Body /></div>
+        </div>}
+        <div className="min-w-0">{Body()}</div>
       </div>
     </div>
   );

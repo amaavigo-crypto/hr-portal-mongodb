@@ -28,6 +28,18 @@ export const people = {
   pmAnnual: collection('Saved year record of one person.', defineSchema({ ...tenant, uid: String, year: String })),
   pmItems: collection('Older single-collection performance records, kept for existing data.', defineSchema({ ...tenant })),
 
+  perfGoals: collection('Performance goals (individual / department / company): target, weight, key results, alignment to a parent goal.', defineSchema({ id: String, ...tenant, scope: oneOf(['INDIVIDUAL', 'DEPARTMENT', 'COMPANY']), ownerUid: String, timeframe: String, parentId: String, weight: Number, keyResults: [Mixed], createdAt: String }, [[{ companyId: 1, ownerUid: 1 }], [{ companyId: 1, timeframe: 1 }]])),
+  perfCheckins: collection('Progress updates on a goal or one of its key results.', defineSchema({ id: String, ...tenant, goalId: String, value: Number, at: String }, [[{ companyId: 1, goalId: 1 }]])),
+  perfFeedback: collection('Praise (public), private feedback, internal notes and feedback requests.', defineSchema({ id: String, ...tenant, kind: oneOf(['PRAISE', 'FEEDBACK', 'NOTE', 'REQUEST']), fromUid: String, toUid: String, aboutUid: String, at: String })),
+  perfMeetings: collection('1:1 meetings between a manager and a report: agenda, shared notes, private notes per person, action items.', defineSchema({ id: String, ...tenant, managerUid: String, employeeUid: String, date: String, status: oneOf(['UPCOMING', 'DONE', 'CANCELLED']), agenda: [Mixed], actions: [Mixed] }, [[{ companyId: 1, employeeUid: 1 }]])),
+  perfCycles: collection('Review cycles: reviewers, form sections and weights, competencies, questions, deadlines, increment rules.', defineSchema({ id: String, ...tenant, name: String, status: oneOf(['DRAFT', 'LAUNCHED', 'CALIBRATION', 'FINALISED', 'RELEASED']), createdAt: String })),
+  perfReviews: collection('One review per employee per cycle: self, manager and peer input, score, calibration, increment.', defineSchema({ id: String, ...tenant, cycleId: String, uid: String, managerUid: String, stage: oneOf(['SELF', 'MANAGER', 'CALIBRATION', 'DONE']), peerUids: [String] }, [[{ companyId: 1, cycleId: 1 }], [{ companyId: 1, uid: 1 }]])),
+  perfPips: collection('Performance improvement plans with tasks, check-ins and an approval chain.', defineSchema({ id: String, ...tenant, uid: String, status: oneOf(['PENDING', 'ACTIVE', 'EXTENDED', 'PASSED', 'FAILED', 'CANCELLED', 'REJECTED']), tasks: [Mixed], approvals: [Mixed] }, [[{ companyId: 1, uid: 1 }]])),
+
+  bpRoles: collection('Business Partner roles (HRBP Default, Finance BP ...) and what each may do.', defineSchema({ id: String, ...tenant, name: String, perms: [String], system: Boolean })),
+  bpScopes: collection('Business Partner scopes: rules on department / designation / location / business unit, with one partner each.', defineSchema({ id: String, ...tenant, roleId: String, bpUid: String, conditions: [Mixed] }, [[{ companyId: 1, roleId: 1 }]])),
+  bpSettings: collection('Business Partner approval routing and email triggers per company. Document id = companyId.', defineSchema({ id: String, companyId: String, routes: Mixed, triggers: [Mixed] })),
+
   taskProjects: collection('Company-wide task projects.', defineSchema({ id: String, ...tenant, name: String })),
   taskItems: collection('Tasks: assignee, reviewer, status (TODO, IN_PROGRESS, IN_REVIEW, REWORK, DONE), checklist, attachments.', defineSchema({ id: String, ...tenant, status: oneOf(['TODO', 'IN_PROGRESS', 'IN_REVIEW', 'REWORK', 'DONE']), priority: oneOf(['URGENT', 'HIGH', 'NORMAL', 'LOW']), checklist: [Mixed] })),
   taskLog: collection('Comments and activity trail of tasks.', defineSchema({ ...tenant, taskId: String, at: String })),

@@ -359,7 +359,7 @@ const LibraryDialog: React.FC<{
     else if (dialog.kind === 'rename') rename(dialog.entry.id, name);
     else if (dialog.kind === 'share') share(dialog.entry.id, access, access === 'department' ? departmentId : undefined);
     else if (dialog.kind === 'move') move(dialog.ids, target || null);
-    else purge(dialog.ids);
+    else if (dialog.kind === 'purge') purge(dialog.ids);
   };
   const field = 'w-full h-11 border border-slate-300 rounded-xl px-3 text-sm bg-white';
 

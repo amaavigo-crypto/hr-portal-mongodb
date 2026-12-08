@@ -13,6 +13,7 @@ import { WORK_ROUTES, checkinReminders, generateCheckins, runFeed } from './pmWo
 import { REVIEW_ROUTES, autoOpen, releaseHeld, reviewDaily, sopChecksFor, visible } from './pmReviews.js';
 import { GROWTH_ROUTES, growthReminders, withLearning } from './pmGrowth.js';
 import { EXTRA_PM_ROUTES, autoAnnual, probationGenerate } from './pmExtra.js';
+import { routePerf, perfDaily } from './perfApi.js';
 import {
   active, fail, frameworkOf, get, hasReports, list, load, loadSystem, managerOf, ok, reportsOf, settingsOf,
   type C, type Result, type Route,
@@ -205,9 +206,15 @@ export async function routePm(r: PmRequest): Promise<Result> {
     if (!secret || auth !== `Bearer ${secret}`) return fail(401, 'Not allowed.');
     const snap = await adminDb().collection('companies').where('status', '==', 'ACTIVE').get();
     const results: Record<string, any> = {};
-    for (const d of snap.docs) { try { results[d.id] = await runDaily(d.id); } catch (e: any) { results[d.id] = { error: e?.message || 'failed' }; } }
+    for (const d of snap.docs) {
+      try { results[d.id] = await runDaily(d.id); } catch (e: any) { results[d.id] = { error: e?.message || 'failed' }; }
+      // The Keka-style Performance module (perfApi.ts) and Business Partner triggers run in the same daily job.
+      try { results[d.id] = { ...(results[d.id] || {}), perf: await perfDaily(d.id, await loadSystem(d.id)) }; } catch (e: any) { results[d.id] = { ...(results[d.id] || {}), perf: { error: e?.message || 'failed' } }; }
+    }
     return ok({ companies: snap.size, results });
   }
+  // The Keka-style Performance module (goals, feedback, 1:1s, review cycles, calibration, increments, PIP).
+  if (r.action.startsWith('perf-')) return routePerf(r);
   const gated = await featureGate(r.headers, 'performance');
   if (gated) return gated;
   const route = ROUTES[r.action];

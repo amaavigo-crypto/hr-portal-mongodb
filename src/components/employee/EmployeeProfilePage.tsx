@@ -6,6 +6,7 @@ import { lifecycleService } from '../../services/lifecycleService';
 import { Avatar } from '../home/parts';
 import { Drawer, Field, Notice, btnGhost, btnPrimary, input, niceDate, useRunner } from '../leave/ui';
 import { toNameCase } from '../../../shared/nameCase';
+import { BpProfileFields } from '../bp/BusinessPartners';
 
 type Mgr = { uid: string; name: string; empId: string } | null;
 interface Profile {
@@ -163,7 +164,7 @@ export const EmployeeProfilePage: React.FC<{ uid?: string }> = ({ uid }) => {
             </div>
           )}
           {tab === 'joining' && <Grid><Item label="Date Of Joining" value={niceDate(p.joinDate)} /><Item label="Confirmation Date" value={niceDate(p.confirmationDate)} /><Item label="Status" value={p.active ? 'Active' : 'Inactive'} /></Grid>}
-          {tab === 'org' && <Grid><Item label="Department" value={p.department} /><Item label="Designation" value={p.title} /><Item label="Company Email" value={p.email} /><Item label="Reporting Manager" value={mgrText(p.reportingManager)} /><Item label="Approving Manager" value={mgrText(p.approvingManager)} /></Grid>}
+          {tab === 'org' && <><Grid><Item label="Department" value={p.department} /><Item label="Designation" value={p.title} /><Item label="Company Email" value={p.email} /><Item label="Reporting Manager" value={mgrText(p.reportingManager)} /><Item label="Approving Manager" value={mgrText(p.approvingManager)} /></Grid><BpProfileFields uid={p.uid} /></>}
           {tab === 'separation' && (p.exitStatus
             ? <Grid><Item label="Status" value={EXIT_LABEL[p.exitStatus] || p.exitStatus} /><Item label="Reason" value={p.exitReason} /><Item label="Resignation Date" value={niceDate(p.resignationDate)} /><Item label="Last Working Day" value={niceDate(p.lastWorkingDay)} /></Grid>
             : <p className="text-xs text-slate-500">No separation has been declared.</p>)}

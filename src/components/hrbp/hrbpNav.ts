@@ -3,7 +3,8 @@ import { createModuleNav, NavItem } from '../moduleNav';
 export type Section =
   | 'dash' | 'org' | 'map' | 'talent' | 'kpi' | 'pip' | 'retention' | 'succ' | 'needs' | 'paths' | 'certs' | 'surveysAdmin' | 'wellAdmin'
   | 'pos' | 'transfer' | 'bunits' | 'cost' | 'probation' | 'okr' | 'promo' | 'quarterly' | 'me' | 'learning' | 'pulse' | 'recog' | 'well'
-  | 'manager' | 'planner' | 'skills' | 'teamSkills' | 'governance' | 'workforce' | 'rules';
+  | 'manager' | 'planner' | 'skills' | 'teamSkills' | 'governance' | 'workforce' | 'rules'
+  | 'bpMine' | 'bpInbox' | 'bpRoles' | 'bpScopes' | 'bpRouting';
 
 type Entry = { key: Section; label: string };
 
@@ -18,13 +19,30 @@ const MANAGE: Entry[] = [
   { key: 'certs', label: 'Certificates' }, { key: 'surveysAdmin', label: 'Survey admin' }, { key: 'wellAdmin', label: 'Wellness admin' },
 ];
 
-const ALL_KEYS: string[] = [...VIEW, ...MANAGE, ...CYCLE, { key: 'quarterly', label: '' }, ...SELF].map((e) => e.key);
+const BP_KEYS: Section[] = ['bpMine', 'bpInbox', 'bpRoles', 'bpScopes', 'bpRouting'];
+const ALL_KEYS: string[] = [...BP_KEYS, ...[...VIEW, ...MANAGE, ...CYCLE, { key: 'quarterly' as Section, label: '' }, ...SELF].map((e) => e.key)];
 
 /** Sections of the HR Business Partner module. Each `group` is a collapsible dropdown in the app sidebar. */
-export const hrbpNav = createModuleNav('amaavigo_hrbp_tab', ALL_KEYS, 'dash', {});
+export const hrbpNav = createModuleNav('amaavigo_hrbp_tab', ALL_KEYS, 'bpMine', {});
 
-/** What this person may open. People without leadership access start on "My HRBP", so "For everyone" comes first for them. */
-export const hrbpNavItems = (view: boolean, manage: boolean): NavItem[] => {
+/**
+ * What this person may open (Keka-style, Dec 2026): Business Partners plus the AI project manager and planner.
+ * The older HRBP sections (mapping, positions, talent review, KPIs, surveys ...) are no longer in the menu; their screens, APIs and data
+ * are kept (payroll, talent cycle and the AI tools read them). legacyHrbpNavItems below still lists them.
+ */
+export const hrbpNavItems = (view: boolean, manage: boolean, isBp = false): NavItem[] => [
+  { key: 'bpMine', label: 'My business partners', group: 'For everyone' },
+  ...(isBp ? [{ key: 'bpInbox', label: 'My partner inbox', group: 'For everyone' }] : []),
+  ...(view ? [
+    { key: 'bpRoles', label: 'Business Partner roles', group: 'Business Partners' },
+    { key: 'bpScopes', label: 'Scopes & permissions', group: 'Business Partners' },
+    { key: 'bpRouting', label: 'Approval routing', group: 'Business Partners' },
+  ] : []),
+  ...(manage ? [{ key: 'manager', label: 'AI project manager', group: 'AI tools' }, { key: 'planner', label: 'AI project planner', group: 'AI tools' }] : []),
+];
+
+/** The menu before December 2026, kept for reference. */
+export const legacyHrbpNavItems = (view: boolean, manage: boolean): NavItem[] => {
   const tag = (group: string, list: Entry[]): NavItem[] => list.map((e) => ({ key: e.key, label: e.label, group }));
   const everyone = tag('For everyone', SELF);
   if (!view) return [...everyone, ...tag('Probation & growth', CYCLE)];
