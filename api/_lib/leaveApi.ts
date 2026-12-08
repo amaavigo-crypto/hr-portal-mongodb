@@ -1877,7 +1877,7 @@ export async function runLeaveCron(): Promise<Result> {
 
 // ------------------------------------------------------------------ router
 
-export async function routeLeave(r: LeaveRequestIn): Promise<Result> {
+async function routeLeaveInner(r: LeaveRequestIn): Promise<Result> {
   try {
     const body = r.body && typeof r.body === 'object' ? r.body : {};
     if (r.action === 'cron') {
@@ -2013,3 +2013,11 @@ export async function routeLeave(r: LeaveRequestIn): Promise<Result> {
   }
 }
 
+
+export async function routeLeave(r: LeaveRequestIn): Promise<Result> {
+  const result=await routeLeaveInner(r);
+  if(result.status===200&&r.method==='POST'&&['apply','decide','cancel','hr-create','hr-cancel','request-cancel','decide-cancel'].includes(r.action)){
+    try{const {requireActiveTenant}=await import('./authContext.js');const ctx=await requireActiveTenant(r.headers);if(ctx.companyId)await (await import('./projectManagerApi.js')).queueProjectManagerReview(ctx.companyId,'leave:'+r.action);}catch{/* normal request has already completed */}
+  }
+  return result;
+}

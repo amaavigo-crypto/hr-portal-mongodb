@@ -24,7 +24,12 @@ seed('leaveRequests','leave-a',{uid:'a',status:'APPROVED',from:day,to,reason:'pr
 async function main(){
  assert.equal((await call(token('a'),'GET','manager-view')).status,403);
  assert.equal((await call(hr,'POST','manager-configure',{enabled:true,profile:'TECHNOLOGY'})).status,403);
+ assert.equal((await call(admin,'POST','manager-configure',{enabled:true,profile:'INVALID'})).status,400);
  assert.equal((await call(admin,'POST','manager-configure',{enabled:true,profile:'TECHNOLOGY'})).status,200);
+ assert.equal((await call(admin,'POST','manager-configure',{enabled:true,profile:'MARKETING',routineReminders:true})).status,200);
+ assert.equal((await call(hr,'GET','manager-view')).json.profile.id,'MARKETING');
+ assert.equal((await call(hr,'GET','manager-view')).json.routineReminders,true);
+ assert.equal((await call(admin,'POST','manager-configure',{enabled:true,profile:'TECHNOLOGY',routineReminders:false})).status,200);
  const first=await call(hr,'POST','manager-review');assert.equal(first.status,200,JSON.stringify(first.json));
  let view=(await call(hr,'GET','manager-view')).json;
  const proposal=view.proposals.find((x:any)=>x.actionType==='COVERAGE');
@@ -41,6 +46,18 @@ async function main(){
  assert.equal((await call(reviewer,'POST','manager-decide',{id:proposal.id,decision:'APPROVE'})).status,409);
  const allocations=await fdb.collection('hrbpItems').where('companyId','==',cid).where('kind','==','allocation').get();
  assert.equal(allocations.docs.filter(d=>d.data()?.coverageProposalId===proposal.id).length,1);
+ const controls=await call(reviewer,'POST','manager-project-controls',{planId:'plan',remaining:{task:2},flexibleTasks:[]});
+ assert.equal(controls.status,200,JSON.stringify(controls.json));
+ assert.equal((await call(reviewer,'POST','manager-project-controls',{planId:'plan',remaining:{task:2},flexibleTasks:[],spent:100,earnedPercent:50})).status,403);
+ const scope=await call(reviewer,'POST','manager-scope-add',{planId:'plan',title:'Extra work',description:'New integration',days:3});
+ assert.equal(scope.status,200);
+ assert.equal((await call(reviewer,'POST','manager-scope-decide',{planId:'plan',id:scope.json.id,decision:'APPROVED',reason:'Reviewed'})).status,403);
+ const independent=token('hr',['hrbp.manage','task.manage']);
+ assert.equal((await call(independent,'POST','manager-scope-decide',{planId:'plan',id:scope.json.id,decision:'APPROVED',reason:'Reviewed'})).status,200);
+ const sig={planId:'plan',source:'GITHUB',severity:'HIGH',externalId:'build-1',summary:'Build failed'};
+ const signal=await call(reviewer,'POST','manager-signal',sig);assert.equal(signal.status,200);
+ assert.equal((await call(reviewer,'POST','manager-signal',sig)).json.duplicate,true);
+ assert.equal((await call(reviewer,'POST','manager-signal-resolve',{planId:'plan',id:signal.json.id,reason:'Fixed'})).status,200);
  await fdb.collection('taskItems').doc('task').update({status:'DONE'});
  assert.equal((await call(hr,'POST','manager-review')).status,200);
  view=(await call(hr,'GET','manager-view')).json;

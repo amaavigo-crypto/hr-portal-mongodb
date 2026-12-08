@@ -912,6 +912,7 @@ async function startServer() {
     const runProjectManagers=()=>sweepProjectManagers().catch(()=>console.warn('[project-manager scheduler] review failed'));
     setTimeout(runProjectManagers,12000);
     setInterval(runProjectManagers,15*60*1000);
+    setInterval(()=>sweepProjectManagers(true).catch(()=>console.warn('[project-manager scheduler] event review failed')),60*1000);
 
     // Interview booking links: one reminder to the candidate, expiry, and telling HR. Only does anything when links exist.
     setInterval(() => {

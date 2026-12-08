@@ -498,7 +498,9 @@ export async function routeTasks(r: TaskRequest): Promise<Result> {
     if (!ctx.companyId) return fail(403, 'Open this as a company user.');
     const c = await loadT(ctx);
     const body = r.body && typeof r.body === 'object' ? r.body : {};
-    return await route.run(c, body, r.query || {});
+    const result=await route.run(c, body, r.query || {});
+    if(result.status===200&&['save','move','delete','project-save','project-archive'].includes(r.action))await (await import('./projectManagerApi.js')).queueProjectManagerReview(c.cid,'task:'+r.action);
+    return result;
   } catch (err: any) {
     const known = authErrorResponse(err);
     if (known) return { status: known.status, json: known.json };

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { replacementOptions,projectSignals,dependencyProblem,validDate } from '../shared/projectManager.ts';
+import { replacementOptions,projectSignals,dependencyProblem,validDate,recoveryForecast,budgetForecast } from '../shared/projectManager.ts';
 const role={title:'Backend developer',skills:['Python']};
 const input={people:[{uid:'a',name:'Absent',active:true,title:'Backend developer'},{uid:'b',name:'Busy',active:true,title:'Backend developer'},{uid:'c',name:'Free',active:true,title:'Backend developer'},{uid:'d',name:'Other',active:true,title:'Backend developer'}],skills:['b','c','d'].map(uid=>({uid,status:'CONFIRMED',skills:[{name:'Python',level:3}]})),leaves:[{uid:'d',status:'APPROVED',from:'2026-12-08',to:'2026-12-12'}],allocations:[{uid:'b',status:'ACTIVE',from:'2026-12-08',to:'2026-12-12',pct:80}],tasks:[],exits:[],mappings:[]};
 const opts=replacementOptions(input,role,'a','2026-12-08','2026-12-12',50);
@@ -13,3 +13,15 @@ const signals=projectSignals([{id:'a',status:'TODO',dueDate:'2026-12-01'},{id:'b
 assert.deepEqual(signals.overdue,['a']);assert.equal(signals.blocked.length,1);assert.equal(signals.readyToClose,false);
 assert.equal(projectSignals([{id:'a',status:'DONE'}],[],'2026-12-08','2026-12-10').readyToClose,true);
 console.log('Project manager engine ok');
+
+const flexTask={id:'flex',title:'Internal cleanup',projectId:'other',planId:'other-plan',assigneeUid:'c',status:'TODO',priority:'LOW',startDate:'2026-12-08',dueDate:'2026-12-22'};
+const flexInput={...input,tasks:[flexTask],allocations:[...input.allocations,{uid:'c',planId:'other-plan',status:'ACTIVE',from:'2026-12-08',to:'2026-12-22',pct:40}],flexibleTasks:{flex:2}};
+const flexOption=replacementOptions(flexInput,role,'a','2026-12-08','2026-12-12',50).find(x=>x.uid==='c')!;
+assert.equal(flexOption.feasible,true);assert.equal(flexOption.shifts?.[0].newStart,'2026-12-13');
+assert.equal(replacementOptions({...flexInput,dependencies:[{taskId:'flex',dependsOn:'other'}]},role,'a','2026-12-08','2026-12-12',50).find(x=>x.uid==='c')?.feasible,false);
+assert.equal(replacementOptions({...flexInput,tasks:[flexTask,{id:'future',assigneeUid:'c',status:'TODO',startDate:'2026-12-14'}]},role,'a','2026-12-08','2026-12-12',50).find(x=>x.uid==='c')?.feasible,false);
+const forecast=recoveryForecast([{id:'a',status:'TODO'},{id:'b',status:'TODO'}],[{taskId:'b',dependsOn:'a'}],{a:3,b:4},'2026-12-08','2026-12-11');
+assert.equal(forecast.known,true);assert.equal(forecast.criticalDays,7);assert.equal(forecast.minimumShortfall,3);
+assert.equal(recoveryForecast([{id:'a',status:'TODO'}],[],{},'2026-12-08','2026-12-11').known,false);
+assert.equal(budgetForecast(500000,400000,60).estimate,666666.67);
+assert.equal(budgetForecast(500000,400000,0).known,false);
