@@ -1,133 +1,120 @@
 import React, { useEffect, useState } from 'react';
-import { RefreshCw, Briefcase, Users, CalendarDays, FileCheck, Plus } from 'lucide-react';
+import { ArrowRight, Briefcase, Users, CalendarDays, FileCheck, Plus, Clock, Funnel, Search, CheckCircle2, ChevronRight, AlertCircle, ClipboardList, Download, RefreshCw, UserCheck } from 'lucide-react';
 import { User, Requisition } from '../../../types';
 import { subscribeToRequisitions } from '../../../services/requisitionService';
 import { pipelineService } from '../../../services/pipelineService';
+import { offerService, dashService } from '../../../services/hiringExtraService';
 import { flowService } from '../../../services/flowService';
-import { can, needsMyAction } from '../../../utils/requisitionPermissions';
+import { can, needsMyAction, STATUS_LABEL } from '../../../utils/requisitionPermissions';
 import { useLoad } from '../../common/loadUi';
 import { ToastProvider } from '../../leave/ui';
 import { FlowTasks } from '../../hiringflow/FlowTasks';
 import { flowNav } from '../../hiringflow/flowNav';
 import { stageOf, STAGES } from '../PipelineBoard';
-import { upcomingInterviews, awaitingMyFeedback } from './homeData';
+import { upcomingInterviews, awaitingMyFeedback, queueHiringJobIntent } from './homeData';
 import type { HiringAccess, HiringModuleId } from './hiringNav';
 
 const at = (iso: string) => new Date(iso).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+const initials=(s:string)=>String(s||'?').trim().split(/\s+/).slice(0,2).map(x=>x.charAt(0).toUpperCase()).join('');
 /** Where a task's "Open ..." button lands. */
 export const TAB_KEY = 'amaavigo_hiring_open_tab';
+const StageIcons=[FileCheck,Search,Users,ClipboardList,CheckCircle2];
+const dash='—';
 
-const Stat: React.FC<{ label: string; value: number | string; hint?: string; onClick: () => void }> = ({ label, value, hint, onClick }) => (
-  <button type="button" onClick={onClick} className="hx-card cursor-pointer p-4 text-left hover:border-[#4C3EB0]">
-    <span className="hx-icon mb-3">{label === 'Open roles' ? <Briefcase size={20}/> : label === 'Active candidates' ? <Users size={20}/> : label === 'Interviews' ? <CalendarDays size={20}/> : <FileCheck size={20}/>}</span><span className="block text-[13px] text-[#5c626d]">{label}</span>
-    <span className="mt-1.5 block text-[30px] font-semibold leading-none tracking-tight tabular-nums text-[#16181d]">{value}</span>
-    <span className="mt-1.5 block min-h-4 text-xs text-[#5c626d]">{hint}</span>
-  </button>
-);
+const Stat:React.FC<{label:string;value:React.ReactNode;hint:string;icon:React.ComponentType<{size?:number}>;onClick:()=>void}>=({label,value,hint,icon:Icon,onClick})=><button type="button" onClick={onClick} className="hx-card hx-stat flex min-w-0 items-center gap-3 p-4 text-left"><span className="hx-icon !h-11 !w-11"><Icon size={22}/></span><span className="min-w-0 flex-1"><span className="block text-xs font-semibold text-slate-700">{label}</span><span className="mt-1 block text-[26px] leading-8 font-bold tracking-tight tabular-nums text-slate-950">{value}</span><span className="mt-0.5 block text-[11px] leading-4 text-slate-500">{hint}</span></span></button>;
 
-const Row: React.FC<{ title: string; detail: string; action: string; onClick: () => void }> = ({ title, detail, action, onClick }) => (
-  <li className="flex items-center gap-4 border-b border-[#eef0f2] py-3.5">
-    <div className="min-w-0 flex-1"><div className="text-sm font-semibold text-[#16181d]">{title}</div><div className="mt-0.5 truncate text-[13px] text-[#5c626d]">{detail}</div></div>
-    <button type="button" onClick={onClick} className="h-8 shrink-0 cursor-pointer rounded-md border border-[#dfe1e5] px-3.5 text-[13px] font-semibold text-[#16181d] hover:border-[#4C3EB0]">{action}</button>
-  </li>
-);
+const Heading:React.FC<{title:string;subtitle:string;icon:React.ComponentType<{size?:number}>;action?:React.ReactNode}>=({title,subtitle,icon:Icon,action})=><div className="mb-4 flex flex-wrap items-start justify-between gap-2"><div className="flex min-w-0 items-start gap-2.5"><span className="mt-0.5 text-[#6533cc]"><Icon size={21}/></span><div><h2 className="text-base font-semibold text-slate-950">{title}</h2><p className="mt-0.5 text-xs text-slate-500">{subtitle}</p></div></div>{action}</div>;
+const TextLink:React.FC<{children:React.ReactNode;onClick:()=>void}>=({children,onClick})=><button type="button" className="hx-link" onClick={onClick}>{children}<ArrowRight size={14}/></button>;
+const Attention:React.FC<{title:string;subtitle:string;count:number|string;icon:React.ComponentType<{size?:number}>;tone?:'amber'|'rose'|'purple';onClick:()=>void}>=({title,subtitle,count,icon:Icon,tone='purple',onClick})=><button type="button" onClick={onClick} className="hx-attention flex w-full items-center gap-3 border-b border-slate-100 py-3 text-left last:border-0"><span className={`hx-icon !h-9 !w-9 ${tone==='amber'?'!bg-amber-50 !text-amber-700':tone==='rose'?'!bg-rose-50 !text-rose-700':''}`}><Icon size={18}/></span><span className="min-w-0 flex-1"><span className="block text-[13px] font-semibold text-slate-900">{title}</span><span className="block text-xs text-slate-500">{subtitle}</span></span><span className={`rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ${tone==='amber'?'bg-amber-50 text-amber-800':tone==='rose'?'bg-rose-50 text-rose-700':'bg-[#efebfc] text-[#6533cc]'}`}>{count}</span><ChevronRight size={15} aria-hidden className="shrink-0 text-slate-400"/></button>;
 
-const HomeBody: React.FC<{ currentUser: User; access: HiringAccess; onNavigate: (m: HiringModuleId) => void }> = ({ currentUser, access, onNavigate }) => {
-  const [reqs, setReqs] = useState<Requisition[] | null>(null);
-  const seeJobs = access.talent || access.canRequest;
-  useEffect(() => {
-    if (!seeJobs) return undefined;
-    try { return subscribeToRequisitions(setReqs); } catch { return undefined; }
-  }, [seeJobs]);
-  const board = useLoad(() => (access.talent ? pipelineService.board() : Promise.resolve(null)), [access.talent]);
-  const interviews = useLoad(() => pipelineService.interviews(), []);
-  const flow = useLoad(() => (access.manageFlows ? flowService.state() : Promise.resolve(null)), [access.manageFlows]);
-
-  const openTab = (tab: string) => {
-    try { sessionStorage.setItem(TAB_KEY, tab); } catch { /* the screen opens on its first view */ }
-    if (tab === 'interviews' && !access.manageFlows) onNavigate('my-hiring');
-    else if (!access.talent) onNavigate('my-hiring');
-    else if (tab === 'interviews') onNavigate('talent-acquisition-interviews');
-    else onNavigate(tab === 'joining' ? 'talent-acquisition-onboarding' : 'talent-acquisition-pipeline');
+const HomeBody:React.FC<{currentUser:User;access:HiringAccess;onNavigate:(m:HiringModuleId)=>void}>=({currentUser,access,onNavigate})=>{
+  const [reqs,setReqs]=useState<Requisition[]|null>(null);
+  const [period,setPeriod]=useState(0);
+  const seeJobs=access.talent||access.canRequest;
+  useEffect(()=>{if(!seeJobs)return;try{return subscribeToRequisitions(setReqs);}catch{return;}},[seeJobs]);
+  const board=useLoad(()=>access.talent?pipelineService.board():Promise.resolve(null),[access.talent]);
+  const interviews=useLoad(()=>pipelineService.interviews(),[]);
+  const flow=useLoad(()=>access.manageFlows?flowService.state():Promise.resolve(null),[access.manageFlows]);
+  const offers=useLoad(()=>access.talent?offerService.list():Promise.resolve(null),[access.talent]);
+  const metrics=useLoad(()=>access.talent?dashService.dashboard():Promise.resolve(null),[access.talent]);
+  const openTab=(tab:string)=>{
+    // Keep legacy task and candidate deep links, but route the interview workspace directly.
+    if(tab==='interviews'){onNavigate(access.talent?'talent-acquisition-interviews':'my-hiring');return;}
+    try{sessionStorage.setItem(TAB_KEY,tab);}catch{/* no storage */}
+    if(!access.talent)onNavigate('my-hiring');
+    else onNavigate(tab==='joining'?'talent-acquisition-onboarding':'talent-acquisition-pipeline');
+  };
+  const openJobs=()=>onNavigate('talent-acquisition-requisitions');
+  const openJob=(r:Requisition)=>{queueHiringJobIntent({kind:'open',id:r.id});openJobs();};
+  const createJob=()=>{queueHiringJobIntent({kind:'create'});openJobs();};
+  const visible=(reqs||[]).filter(r=>can(currentUser,'view',r));
+  const jobs=visible.filter(r=>r.status==='JOB_OPEN').sort((a,b)=>String(b.updatedAt||b.createdAt).localeCompare(String(a.updatedAt||a.createdAt)));
+  const myReqs=visible.filter(r=>needsMyAction(currentUser,r));
+  const rows:any[]|null=board.data?.rows||null;
+  const active=rows?rows.filter(r=>{const s=stageOf(r.status);return s!==null&&s<4;}).length:null;
+  const now=Date.now();
+  const periodRows=rows?.filter(r=>!period||(Number.isFinite(Date.parse(r.createdAt))&&Date.parse(r.createdAt)>=now-period*86400000&&Date.parse(r.createdAt)<=now))||[];
+  const inStage=(i:number)=>periodRows.filter(r=>stageOf(r.status)===i).length;
+  const items:any[]=interviews.data?.items||[];
+  const upcoming=upcomingInterviews(items,now);
+  const mine=awaitingMyFeedback(items,now);
+  const pending=interviews.data?.manager?items.filter(i=>i.status!=='CANCELLED'&&Date.parse(i.startIso)<=now&&((i.pending||[]).length>0||(i.iAmOnPanel&&!i.iSubmitted))):mine;
+  const pendingOffers=offers.data?.items?offers.data.items.filter((o:any)=>o.status==='PENDING_FOUNDER').length:null;
+  const avg=metrics.data?.dashboard?.timeToHire?.averageDays;
+  const stuck=flow.data?.counts?.STUCK||0;
+  const refresh=()=>{void interviews.reload();if(access.talent){void board.reload();void offers.reload();void metrics.reload();}if(access.manageFlows)void flow.reload();};
+  const exportJobs=()=>{
+    const cell=(v:unknown)=>{let str=String(v??'');if(/^[\s]*[=+@-]/.test(str))str="'"+str;return '"'+str.replace(/"/g,'""')+'"';};
+    const lines=[['Job','Department','Openings','Hiring manager','Status'],...jobs.map(r=>[r.positionTitle,r.departmentName,r.vacancies,r.reportingManager?.name||r.requestedBy?.name||'',STATUS_LABEL[r.status]])];
+    const url=URL.createObjectURL(new Blob([lines.map(row=>row.map(cell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));
+    const a=document.createElement('a');a.href=url;a.download='open-jobs.csv';a.click();URL.revokeObjectURL(url);
   };
 
-  const rows: any[] | null = (board.data as any)?.rows || null;
-  const inStage = (i: number) => (rows || []).filter((r) => stageOf(r.status) === i).length;
-  const active = rows ? rows.filter((r) => { const s = stageOf(r.status); return s !== null && s < 4; }).length : null;
-  const visibleReqs = (reqs || []).filter((r) => can(currentUser, 'view', r));
-  const myReqs = visibleReqs.filter((r) => needsMyAction(currentUser, r));
-  const items: any[] = (interviews.data as any)?.items || [];
-  const upcoming = upcomingInterviews(items, Date.now());
-  const feedback = awaitingMyFeedback(items, Date.now());
-  const stuck = (flow.data as any)?.counts?.STUCK || 0;
-  const max = Math.max(1, ...STAGES.map((_, i) => inStage(i)));
-  const dash = '—';
-
-  return (
-    <div className="px-4 pb-10 pt-6 sm:px-8">
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-semibold text-slate-900">Your hiring today</h2><p className="text-sm text-slate-500">Prioritise actions and keep every candidate moving.</p></div><div className="flex gap-2">{seeJobs && <button className="hx-primary" onClick={() => onNavigate('talent-acquisition-requisitions')}><Briefcase size={16}/> View jobs</button>}{access.talent && <button className="hx-secondary" onClick={() => onNavigate('talent-acquisition-applications')}><Plus size={16}/> Add candidate</button>}</div></div>
-      <section aria-label="Summary" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {seeJobs && <Stat label="Open roles" value={reqs ? visibleReqs.filter((r) => r.status === 'JOB_OPEN').length : dash} hint={myReqs.length ? `${myReqs.length} need${myReqs.length === 1 ? 's' : ''} your action` : ''} onClick={() => onNavigate('talent-acquisition-requisitions')} />}
-        {access.talent && <Stat label="Active candidates" value={active ?? dash} hint={board.error ? 'Could not load' : ''} onClick={() => onNavigate('talent-acquisition-pipeline')} />}
-        <Stat label="Interviews" value={interviews.data ? upcoming.length : dash} hint={interviews.error ? 'Could not load' : 'Next 7 days'} onClick={() => openTab('interviews')} />
-        {access.talent && <Stat label="At offer stage" value={rows ? inStage(3) : dash} onClick={() => openTab('offers')} />}
-      </section>
-
-      <div className="mt-7 flex flex-wrap gap-x-12 gap-y-8">
-        <div className="min-w-0 flex-[999_1_460px] space-y-8">
-          {
-            <section className="hx-card p-5">
-              <h2 className="text-base font-semibold text-[#16181d]">Needs your attention</h2>
-              <ul>
-                {!feedback.length && !myReqs.length && <li className="py-4 text-sm text-slate-500">No personal approvals or interview feedback waiting.</li>}
-                {feedback.map((i) => <Row key={i.id} title="Give interview feedback" detail={`${i.candidateName} · ${i.round}`} action="Add feedback" onClick={() => { try { sessionStorage.setItem(TAB_KEY, 'interviews'); } catch { /* first view */ } onNavigate('my-hiring'); }} />)}
-                {myReqs.slice(0, 5).map((r) => <Row key={r.id} title="Hiring request needs you" detail={`${r.positionTitle} · ${r.departmentName}`} action="Review" onClick={() => onNavigate('talent-acquisition-requisitions')} />)}
-              </ul>
-            </section>
-          }
-          <section className="hx-card p-5"><FlowTasks onOpenTab={openTab} onChanged={() => { flow.reload(); board.reload(); }} /></section>
-          {access.talent && (
-            <section className="hx-card p-5">
-              <div className="mb-2 flex items-center justify-between">
-                <h2 className="text-base font-semibold text-[#16181d]">Pipeline</h2>
-                <button type="button" onClick={() => onNavigate('talent-acquisition-pipeline')} className="cursor-pointer text-[13px] font-semibold text-[#3F3393] hover:underline">View candidates</button>
-              </div>
-              {board.error ? <p className="text-sm text-rose-700" role="alert">{board.error}</p> : STAGES.map((s, i) => (
-                <div key={s} className="grid grid-cols-[96px_minmax(0,1fr)_36px] items-center gap-3 py-1.5 text-[13px]">
-                  <span className="text-[#555b66]">{s}</span>
-                  <span className="h-1.5 rounded bg-[#eef0f2]"><span className="block h-1.5 rounded bg-[#4C3EB0]" style={{ width: `${(inStage(i) / max) * 100}%` }} /></span>
-                  <b className="text-right font-semibold tabular-nums">{rows ? inStage(i) : dash}</b>
-                </div>
-              ))}
-            </section>
-          )}
-        </div>
-        <aside className="min-w-0 flex-[1_1_260px] space-y-8">
-          <section className="hx-card p-5">
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-semibold text-[#16181d]">Upcoming interviews</h2>
-              <button type="button" aria-label="Refresh interviews" onClick={() => { interviews.reload(); board.reload(); flow.reload(); }} className="cursor-pointer rounded-md p-1.5 text-[#5c626d] hover:bg-[#f1f2f4]"><RefreshCw className="h-4 w-4" /></button>
-            </div>
-            {interviews.error ? <p className="mt-2 text-sm text-rose-700" role="alert">{interviews.error}</p>
-              : upcoming.length === 0 ? <p className="mt-2 text-[13px] text-[#5c626d]">{interviews.loading ? 'Loading…' : 'No interviews in the next 7 days.'}</p>
-              : <ul>{upcoming.slice(0, 6).map((i) => (
-                <li key={i.id} className="border-b border-[#eef0f2] py-3">
-                  <div className="text-sm font-medium text-[#16181d]">{i.candidateName}</div>
-                  <div className="mt-0.5 text-xs text-[#5c626d]">{at(i.startIso)} · {i.round}</div>
-                </li>))}</ul>}
-          </section>
-          {stuck > 0 && (
-            <section className="rounded-[10px] bg-[#fdeceb] p-4">
-              <h2 className="text-sm font-semibold text-[#16181d]">{stuck} applicant{stuck === 1 ? ' is' : 's are'} stuck</h2>
-              <p className="mt-1 text-[13px] text-[#382F75]">The hiring flow needs HR to move them on.</p>
-              <button type="button" onClick={() => { flowNav.setSection('runs'); onNavigate('hiring-automation'); }} className="mt-3 h-8 cursor-pointer rounded-md border border-[#f3c1bc] bg-white px-3.5 text-[13px] font-semibold text-[#b42318]">Review</button>
-            </section>
-          )}
-        </aside>
+  return <div className="hx-dashboard px-4 pb-8 pt-5 sm:px-6">
+    <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+      <div><h1 className="text-[26px] font-bold leading-tight tracking-tight text-slate-950">Hiring Overview</h1><p className="mt-1 text-sm text-slate-500">Track hiring progress, manage your pipeline and take the next best actions.</p></div>
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" className="hx-secondary" aria-label="Refresh hiring dashboard" onClick={refresh}><RefreshCw size={15}/></button>
+        {seeJobs&&<button type="button" className="hx-secondary disabled:opacity-50" disabled={!jobs.length} onClick={exportJobs}><Download size={16}/> Export</button>}
+        {can(currentUser,'create')&&<button type="button" className="hx-primary" onClick={createJob}><Plus size={18}/> Create job</button>}
+        {!can(currentUser,'create')&&seeJobs&&<button type="button" className="hx-primary" onClick={openJobs}>View jobs</button>}
+        {access.talent&&<button type="button" className="hx-secondary" onClick={()=>onNavigate('talent-acquisition-applications')}><UserCheck size={16}/> Add candidate</button>}
       </div>
     </div>
-  );
-};
 
-/** Hiring Home: what is waiting for this person, and how hiring is going. */
-export const HiringHome: React.FC<React.ComponentProps<typeof HomeBody>> = (p) => <ToastProvider><HomeBody {...p} /></ToastProvider>;
+    <section aria-label="Hiring summary" className="hx-kpis mb-4">
+      {seeJobs&&<Stat label="Open roles" value={reqs?jobs.length:dash} hint="Published jobs" icon={Briefcase} onClick={openJobs}/>}
+      {access.talent&&<Stat label="Active candidates" value={active??dash} hint={board.error?'Unavailable':'Across current stages'} icon={Users} onClick={()=>onNavigate('talent-acquisition-pipeline')}/>}
+      <Stat label="Interviews this week" value={interviews.data?upcoming.length:dash} hint="Next 7 days" icon={CalendarDays} onClick={()=>openTab('interviews')}/>
+      {access.talent&&<Stat label="Offers pending" value={pendingOffers??dash} hint={offers.error?'Unavailable':'Awaiting founder approval'} icon={FileCheck} onClick={()=>openTab('offers')}/>}
+      {access.talent&&<Stat label="Time to hire" value={typeof avg==='number'&&Number.isFinite(avg)?<>{avg}<span className="ml-1 text-xs font-medium">days</span></>:dash} hint={metrics.error?'Unavailable':'Average from hiring reports'} icon={Clock} onClick={()=>onNavigate('talent-acquisition-overview')}/>}
+    </section>
+
+    <div className={`grid items-stretch gap-4 ${access.talent?'xl:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]':''}`}>
+      {access.talent&&<section className="hx-card min-w-0 p-4">
+        <Heading title="Hiring pipeline" subtitle="Candidates at each current stage" icon={Funnel} action={<select aria-label="Application date range" value={period} onChange={e=>setPeriod(Number(e.target.value))} className="hx-select"><option value={0}>All time</option><option value={7}>Last 7 days</option><option value={30}>Last 30 days</option><option value={90}>Last 90 days</option></select>}/>
+        {board.error?<p className="text-sm text-rose-700" role="alert">{board.error}</p>:<div className="flex items-stretch gap-1.5 overflow-x-auto pb-1">{STAGES.map((name,i)=>{const Icon=StageIcons[i];return <React.Fragment key={name}><button type="button" onClick={()=>onNavigate('talent-acquisition-pipeline')} className={`hx-funnel-stage min-w-[96px] flex-1 rounded-xl p-3 text-center ${i===4?'hx-funnel-joined':''}`}><Icon size={21}/><span className="mt-2 block text-xs font-semibold text-slate-800">{name}</span><span className="mt-1 block text-2xl font-bold tabular-nums text-slate-950">{rows?inStage(i):dash}</span></button>{i<STAGES.length-1&&<ChevronRight className="self-center shrink-0 text-slate-400" size={16}/>}</React.Fragment>})}</div>}
+        <div className="mt-3 flex justify-end"><TextLink onClick={()=>onNavigate('talent-acquisition-pipeline')}>View candidates</TextLink></div>
+      </section>}
+      <section className="hx-card min-w-0 p-4">
+        <Heading title="Today & upcoming interviews" subtitle="Scheduled in the next 7 days" icon={CalendarDays} action={<TextLink onClick={()=>openTab('interviews')}>View all</TextLink>}/>
+        {interviews.error?<p role="alert" className="text-sm text-rose-700">{interviews.error}</p>:upcoming.length===0?<p className="py-5 text-sm text-slate-500">{interviews.loading?'Loading interviews…':'No upcoming interviews.'}</p>:<div>{upcoming.slice(0,4).map(i=><button key={i.id} type="button" className="hx-attention flex w-full items-center gap-3 border-b border-slate-100 py-2.5 text-left last:border-0" onClick={()=>{try{sessionStorage.setItem('amaavigo_open_interview',i.id);}catch{/* no storage */}openTab('interviews');}}><span className="hx-avatar">{initials(i.candidateName)}</span><span className="min-w-0 flex-1"><span className="block truncate text-[13px] font-semibold text-slate-900">{i.candidateName}</span><span className="block truncate text-xs text-slate-500">{i.positionTitle||i.round}</span></span><span className="text-right text-xs text-slate-600">{at(i.startIso)}</span></button>)}</div>}
+      </section>
+      {seeJobs&&<section className="hx-card min-w-0 p-4">
+        <Heading title="Open jobs" subtitle="Published positions and hiring managers" icon={Briefcase} action={<TextLink onClick={openJobs}>View all jobs</TextLink>}/>
+        <div className="overflow-x-auto"><table className="hx-job-table w-full min-w-[450px] text-left text-xs"><thead><tr><th>Role</th><th>Department</th><th>Openings</th><th>Hiring manager</th><th>Next action</th></tr></thead><tbody>{jobs.slice(0,5).map(r=><tr key={r.id}><td><button type="button" className="font-semibold text-[#5928c5] hover:underline text-left" onClick={()=>openJob(r)}>{r.positionTitle}</button></td><td>{r.departmentName||dash}</td><td className="tabular-nums">{r.vacancies}</td><td>{r.reportingManager?.name||r.requestedBy?.name||dash}</td><td><button type="button" className="font-medium text-[#5928c5] hover:underline whitespace-nowrap" onClick={()=>openJob(r)}>View job</button></td></tr>)}</tbody></table></div>
+        {!jobs.length&&<p className="py-5 text-center text-sm text-slate-500">{reqs?'No published jobs to show.':'Loading jobs…'}</p>}
+      </section>}
+      <section className="hx-card min-w-0 p-4">
+        <Heading title="Needs attention" subtitle="Actions that keep recruitment moving" icon={AlertCircle}/>
+        {seeJobs&&<Attention title="Hiring requests needing you" subtitle="Review or approve your assigned requests" count={reqs?myReqs.length:dash} icon={ClipboardList} tone="rose" onClick={()=>myReqs.length===1?openJob(myReqs[0]):openJobs()}/>}
+        <Attention title="Scorecards awaiting feedback" subtitle={interviews.data?.manager?'Interviews with outstanding feedback':'Your pending interview feedback'} count={interviews.data?pending.length:dash} icon={CalendarDays} onClick={()=>openTab('interviews')}/>
+        {access.talent&&<Attention title="Offers awaiting approval" subtitle="Review compensation and offer documents" count={pendingOffers??dash} icon={FileCheck} tone="amber" onClick={()=>openTab('offers')}/>}
+        {access.manageFlows&&stuck>0&&<Attention title="Applicants needing attention" subtitle="Resolve blocked automation steps" count={stuck} icon={AlertCircle} tone="rose" onClick={()=>{flowNav.setSection('runs');onNavigate('hiring-automation');}}/>}
+      </section>
+    </div>
+    <div className="hx-insights mt-4 flex flex-wrap items-center gap-3 rounded-xl p-4"><span className="hx-icon"><ClipboardList size={20}/></span><div className="min-w-0 flex-1"><h3 className="text-sm font-semibold text-slate-950">Hiring insights</h3><p className="text-xs text-slate-600">{access.talent&&rows?`${active??0} active candidates across ${reqs?jobs.length:'your'} published jobs. Review outstanding actions to keep things moving.`:'Keep approvals and interview feedback up to date.'}</p></div>{access.talent&&<TextLink onClick={()=>onNavigate('talent-acquisition-overview')}>Hiring reports</TextLink>}<TextLink onClick={()=>onNavigate('my-hiring')}>My referrals & interviews</TextLink></div>
+    <section className="hx-card mt-4 p-4"><FlowTasks onOpenTab={openTab} onChanged={()=>{void flow.reload();void board.reload();}}/></section>
+  </div>;
+};
+export const HiringHome:React.FC<React.ComponentProps<typeof HomeBody>>=p=><ToastProvider><HomeBody {...p}/></ToastProvider>;

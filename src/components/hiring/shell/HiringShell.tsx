@@ -20,7 +20,7 @@ export const HiringShell: React.FC<{active:string;access:HiringAccess;onNavigate
     </div>
     <div className="flex min-w-0 flex-1 flex-col">
       {current!=='talent-hiring' && <header className="px-4 pb-2 pt-6 sm:px-7"><h1 className="text-2xl font-semibold tracking-tight text-slate-950">{label}</h1><p className="mt-1 text-sm text-slate-500">{descriptions[selected]}</p></header>}
-      {tab&&tab.pages.length>1&&<div className="px-4 pt-3 sm:px-7"><Segmented label={tab.label+' views'} value={current as HiringModuleId} onChange={onNavigate} options={tab.pages.map(p=>({value:p.module,label:p.label}))}/></div>}
+      {current!=='talent-hiring'&&tab&&tab.pages.length>1&&<div className="px-4 pt-3 sm:px-7"><Segmented label={tab.label+' views'} value={current as HiringModuleId} onChange={onNavigate} options={tab.pages.map(p=>({value:p.module,label:p.label}))}/></div>}
       <div className="flex min-w-0 flex-1 flex-col">{children}</div>
     </div>
   </div>;

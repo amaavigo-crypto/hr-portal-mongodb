@@ -9,6 +9,7 @@ import { HiringBudgetsModal } from './HiringBudgetsModal';
 import { hasPerm } from '../../shared/permissions';
 import { RequisitionDetailPanel } from './RequisitionDetailPanel';
 import { Avatar } from './home/parts';
+import { consumeHiringJobIntent, type HiringJobIntent } from './hiring/shell/homeData';
 
 interface Props {
   currentUser: User;
@@ -46,7 +47,7 @@ const TILE = {
 export const RequisitionsModule: React.FC<Props> = ({ currentUser, users, embedded = false }) => {
   const [all, setAll] = useState<Requisition[]>([]);
   const [loaded, setLoaded] = useState(false);
-  const [filter, setFilter] = useState<Filter>('MINE');
+  const [filter, setFilter] = useState<Filter>('ALL');
   const [search, setSearch] = useState('');
   const [dept, setDept] = useState('');
   const [loc, setLoc] = useState('');
@@ -54,6 +55,8 @@ export const RequisitionsModule: React.FC<Props> = ({ currentUser, users, embedd
   const [status, setStatus] = useState('');
   const [page, setPage] = useState(1);
   const [showNew, setShowNew] = useState(false);
+  const [intent,setIntent]=useState<HiringJobIntent|null>(null);
+  useEffect(()=>{ if(!embedded)setIntent(consumeHiringJobIntent()); },[embedded]);
   const [showBudgets, setShowBudgets] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const [avgDays, setAvgDays] = useState<number | null>(null);
@@ -74,6 +77,13 @@ export const RequisitionsModule: React.FC<Props> = ({ currentUser, users, embedd
   // Only show what this user is allowed to see
   const visible = useMemo(() => all.filter((r) => can(currentUser, 'view', r)), [all, currentUser]);
   const myActionCount = useMemo(() => visible.filter((r) => needsMyAction(currentUser, r)).length, [visible, currentUser]);
+  useEffect(()=>{
+    if(!intent)return;
+    if(intent.kind==='create'){if(can(currentUser,'create'))setShowNew(true);setIntent(null);return;}
+    if(!loaded)return;
+    if(visible.some(r=>r.id===intent.id)){setFilter('ALL');setOpenId(intent.id);}
+    setIntent(null);
+  },[intent,loaded,visible,currentUser]);
 
   useEffect(() => {
     // Default to "all" when nothing needs the user's attention
