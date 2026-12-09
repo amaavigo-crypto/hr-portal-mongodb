@@ -10,12 +10,19 @@ const Board: React.FC = () => {
   const { run, busy, note } = useRunner();
   const rows: any[] = b.data?.rows || [];
   const kit: string[] = b.data?.kit?.items || [];
+  const [q,setQ]=useState('');
+  const [status,setStatus]=useState('all');
+  const [selected,setSelected]=useState<string|null>(null);
+  const shown=rows.filter(r=>(status==='all'||r.offerStatus===status)&&String(r.candidateName+' '+r.designation).toLowerCase().includes(q.toLowerCase()));
   return (
     <div className="space-y-3">
       {note && <Notice tone={note.tone}>{note.text}</Notice>}
       <Loading error={b.error} loading={b.loading} />
       {!b.loading && rows.length === 0 && <EmptyState title="Nobody joining yet" text="People appear here once they accept an offer." />}
-      {rows.map((r) => (
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{[{label:'Accepted & joined',value:rows.length},{label:'Pre-joining',value:rows.filter(r=>r.offerStatus==='ACCEPTED').length},{label:'Documents pending',value:rows.filter(r=>r.docsUploaded<r.docsRequired).length},{label:'Joined',value:rows.filter(r=>r.offerStatus==='JOINED').length}].map(s=><div className="hx-card p-4" key={s.label}><p className="text-sm text-slate-500">{s.label}</p><p className="mt-1 text-2xl font-semibold">{b.data?s.value:'—'}</p></div>)}</div>
+      <div className="hx-card flex flex-wrap gap-2 p-3"><input className={input+' flex-1'} placeholder="Search joiner or role" aria-label="Search joiners" value={q} onChange={e=>setQ(e.target.value)}/><select className={input} aria-label="Joining status" value={status} onChange={e=>setStatus(e.target.value)}><option value="all">All statuses</option><option value="ACCEPTED">Pre-joining</option><option value="JOINED">Joined</option></select></div>
+      <div className="hx-card overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b border-slate-200 text-xs text-slate-500"><th className="p-3">New joiner</th><th>Role</th><th>Joining date</th><th>Documents</th><th>Welcome kit</th><th>Status</th><th className="p-3">Action</th></tr></thead><tbody>{shown.map(r=><tr key={r.offerId} className="border-b border-slate-100 last:border-0"><td className="p-3 font-semibold">{r.candidateName}</td><td>{r.designation}</td><td>{r.joiningDate}</td><td>{r.docsUploaded}/{r.docsRequired}</td><td>{r.kit.done}/{r.kit.total}</td><td><Pill tone={r.offerStatus==='JOINED'?'green':'blue'}>{r.offerStatus==='JOINED'?'Joined':'Accepted'}</Pill></td><td className="p-3"><button className="hx-secondary" onClick={()=>setSelected(s=>s===r.offerId?null:r.offerId)}>{selected===r.offerId?'Close':'View checklist'}</button></td></tr>)}</tbody></table>{shown.length===0&&rows.length>0&&<p className="p-4 text-sm text-slate-500">No matching joiners.</p>}</div>
+      {shown.filter(r=>r.offerId===selected).map((r) => (
         <Card key={r.offerId} title={`${r.candidateName} - ${r.designation}`} subtitle={`Joining ${r.joiningDate}${r.employeeId ? ` - ${r.employeeId}` : ''}`} right={<Pill tone={r.offerStatus === 'JOINED' ? 'green' : 'blue'}>{r.offerStatus === 'JOINED' ? 'Joined' : 'Accepted'}</Pill>}>
           {r.onboardingError && <Notice tone="warn">Onboarding did not start automatically: {r.onboardingError}</Notice>}
           {r.offerStatus === 'ACCEPTED' && !r.onboardingId && (

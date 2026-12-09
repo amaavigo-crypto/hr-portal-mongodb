@@ -80,7 +80,7 @@ export const HiringPipelineModule: React.FC<Props> = ({ currentUser, users, show
         {tab === 'offers' && <OffersTab canApprove={founder} />}
         {tab === 'ai' && <AiTab />}
       </div>
-      {openId && <CandidateDrawer id={openId} users={users} onClose={() => setOpenId(null)} onChanged={data.reload} />}
+      {openId && <CandidateDrawer id={openId} users={users} canApproveOffers={founder} onClose={() => setOpenId(null)} onChanged={data.reload} />}
     </div>
   );
 };

@@ -6,6 +6,7 @@ import { User } from '../../types';
 import { CandidateAi } from './AiTab';
 import { Card, EmptyState, Field, Notice, btnGhost, btnPrimary, input, useRunner } from '../leave/ui';
 import { Loading, Pill, useLoad } from '../common/loadUi';
+import { OffersTab } from './OffersTab';
 import { FeedbackPanel } from './InterviewsTab';
 import { OutsiderEditor, SlotEditor, type Outsider } from './BookingParts';
 import { BookingLinks } from './BookingLinks';
@@ -33,10 +34,10 @@ const ScoreBlock: React.FC<{ score: any }> = ({ score }) => (
   </div>
 );
 
-type PanelTab = 'overview' | 'screening' | 'interviews';
-const PANEL_TABS: [PanelTab, string][] = [['overview', 'Overview'], ['screening', 'Screening and tests'], ['interviews', 'Interviews']];
+type PanelTab = 'overview' | 'screening' | 'interviews' | 'offer';
+const PANEL_TABS: [PanelTab, string][] = [['overview', 'Overview'], ['screening', 'Screening and tests'], ['interviews', 'Interviews'], ['offer', 'Offer']];
 
-export const CandidateDrawer: React.FC<{ id: string; users: User[]; onClose: () => void; onChanged: () => void }> = ({ id, users, onClose, onChanged }) => {
+export const CandidateDrawer: React.FC<{ id: string; users: User[]; canApproveOffers?: boolean; onClose: () => void; onChanged: () => void }> = ({ id, users, canApproveOffers = false, onClose, onChanged }) => {
   const d = useLoad(() => pipelineService.candidate(id), [id]);
   const { run, busy, note } = useRunner();
   const a = d.data?.application;
@@ -108,7 +109,7 @@ export const CandidateDrawer: React.FC<{ id: string; users: User[]; onClose: () 
                   ))}
                 </ol>
               )}
-              <div className="-mb-px mt-3 flex gap-6" role="tablist" aria-label="Candidate sections">
+              <div className="-mb-px mt-3 flex gap-4 overflow-x-auto" role="tablist" aria-label="Candidate sections">
                 {PANEL_TABS.map(([k, label]) => (
                   <button key={k} type="button" role="tab" aria-selected={view === k} onClick={() => setView(k)} className={`h-10 cursor-pointer border-b-2 text-[13px] ${view === k ? 'border-[#4C3EB0] font-semibold text-[#16181d]' : 'border-transparent font-medium text-[#5c626d] hover:text-[#16181d]'}`}>{label}</button>
                 ))}
@@ -127,6 +128,7 @@ export const CandidateDrawer: React.FC<{ id: string; users: User[]; onClose: () 
       {note && <Notice tone={note.tone}>{note.text}</Notice>}
       {a && d.data && (
         <div className="space-y-4">
+          {view === 'offer' && <OffersTab key={id} applicationId={id} canApprove={canApproveOffers} />}
           {view === 'overview' && (
             <>
               {next && <div className="rounded-lg bg-[#F1EFFC] px-4 py-3"><p className="text-xs font-semibold text-[#3F3393]">Next step</p><p className="text-sm text-[#16181d]">{next.text} <span className="text-[#5c626d]">· {next.sub}</span></p></div>}

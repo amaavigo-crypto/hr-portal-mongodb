@@ -123,18 +123,18 @@ const Templates: React.FC = () => {
 };
 
 /** Offers: raise from a candidate, founder approval, offer pack, send, status, hiring costs and wording. */
-export const OffersTab: React.FC<{ canApprove: boolean }> = ({ canApprove }) => {
+export const OffersTab: React.FC<{ canApprove: boolean; applicationId?: string }> = ({ canApprove, applicationId }) => {
   const list = useLoad(() => offerService.list(), []);
   const board = useLoad(() => pipelineService.board(), []);
   const { run, busy, note } = useRunner();
   const [open, setOpen] = useState<string | null>(null);
-  const [f, setF] = useState({ applicationId: '', recommendedCtcLpa: '', joiningDate: '', probationMonths: '3', justification: '' });
+  const [f, setF] = useState({ applicationId: applicationId || '', recommendedCtcLpa: '', joiningDate: '', probationMonths: '3', justification: '' });
   const [err, setErr] = useState('');
-  const items: any[] = list.data?.items || [];
-  const cands: any[] = (board.data?.rows || []).filter((r: any) => !items.some((o) => o.applicationId === r.id && !['REJECTED', 'DECLINED', 'GHOSTED', 'EXPIRED', 'WITHDRAWN'].includes(o.status)));
+  const items: any[] = (list.data?.items || []).filter((o: any) => !applicationId || o.applicationId === applicationId);
+  const cands: any[] = (board.data?.rows || []).filter((r: any) => (!applicationId || r.id === applicationId) && !items.some((o) => o.applicationId === r.id && !['REJECTED', 'DECLINED', 'GHOSTED', 'EXPIRED', 'WITHDRAWN'].includes(o.status)));
   return (
     <div className="space-y-4">
-      <Card title="New offer" subtitle="Pick a candidate, enter the salary you recommend and the joining date. It goes to the founder before anything is sent.">
+      {(!applicationId || cands.length > 0) && <Card title="New offer" subtitle="Pick a candidate, enter the salary you recommend and the joining date. It goes to the founder before anything is sent.">
         {note && <Notice tone={note.tone}>{note.text}</Notice>}
         {err && <Notice tone="error">{err}</Notice>}
         <div className="grid gap-2 sm:grid-cols-5">
@@ -145,7 +145,7 @@ export const OffersTab: React.FC<{ canApprove: boolean }> = ({ canApprove }) => 
         </div>
         <input className={`${input} mt-2`} placeholder="Reason, needed if the CTC is above the job's budget band" value={f.justification} onChange={(e) => setF({ ...f, justification: e.target.value })} />
         <button className={`${btnPrimary} mt-2`} disabled={busy || !f.applicationId || !f.recommendedCtcLpa || !f.joiningDate} onClick={() => { setErr(''); run(async () => { try { const r = await offerService.create(f); setF({ ...f, applicationId: '', recommendedCtcLpa: '', justification: '' }); await list.reload(); setOpen(r.item.id); } catch (e: any) { setErr(e?.message || 'Could not create the offer.'); } }); }}>Create offer</button>
-      </Card>
+      </Card>}
       <Loading error={list.error} loading={list.loading} />
       {!list.loading && items.length === 0 && <EmptyState title="No offers yet" text="Create one above for a candidate who has cleared the interviews." />}
       <div className="grid gap-2">{items.map((o) => (
@@ -154,8 +154,7 @@ export const OffersTab: React.FC<{ canApprove: boolean }> = ({ canApprove }) => 
           <Pill tone={tone(o.status)}>{LABEL[o.status] || o.status}</Pill>
         </button>
       ))}</div>
-      <Costs />
-      <Templates />
+      {!applicationId && <><Costs /><Templates /></>}
       {open && <OfferDrawer id={open} canApprove={canApprove} onClose={() => setOpen(null)} onChanged={list.reload} />}
     </div>
   );

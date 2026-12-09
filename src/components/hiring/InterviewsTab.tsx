@@ -112,7 +112,7 @@ export const InterviewBrief: React.FC<{ interviewId: string }> = ({ interviewId 
 };
 
 /** Interviews: HR sees all; an interviewer sees the ones they are on and can open the scorecard. */
-export const InterviewsTab: React.FC = () => {
+export const InterviewsTab: React.FC<{ onChanged?: () => void }> = ({ onChanged }) => {
   const list = useLoad(() => pipelineService.interviews(), []);
   const [open, setOpen] = useState<string | null>(null);
   const [details, setDetails] = useState<string | null>(null);
@@ -131,6 +131,10 @@ export const InterviewsTab: React.FC = () => {
   const { run, busy, note } = useRunner();
   const items: any[] = list.data?.items || [];
   const manager = !!list.data?.manager;
+  const [filter, setFilter] = useState('all');
+  const [query, setQuery] = useState('');
+  const shown = items.filter(i => (i.id === focus || ((filter === 'all' || i.status === filter) && (!query || String(i.candidateName+' '+i.positionTitle+' '+i.round).toLowerCase().includes(query.toLowerCase())))));
+  const refresh = async () => { await list.reload(); onChanged?.(); };
 
   return (
     <div className="space-y-4">
@@ -138,7 +142,9 @@ export const InterviewsTab: React.FC = () => {
       <Loading error={list.error} loading={list.loading} />
       {missing && <Notice tone="warn">That interview is not in your list. You may have been taken off it, or you are signed in with a different account.</Notice>}
       {!list.loading && items.length === 0 && <EmptyState title="No interviews" text={manager ? 'Schedule one from a candidate.' : 'Interviews you are asked to take will show here.'} />}
-      {items.map((i) => (
+      <div className="flex flex-wrap gap-2"><input className="h-9 min-w-[200px] flex-1 rounded-lg border border-slate-200 px-3 text-sm" aria-label="Search interviews" placeholder="Search candidate or role" value={query} onChange={e=>setQuery(e.target.value)}/><select className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-sm" aria-label="Interview status" value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">All statuses</option><option value="SCHEDULED">Scheduled</option><option value="COMPLETED">Completed</option><option value="CANCELLED">Cancelled</option></select></div>
+      {shown.length===0 && items.length>0 && <p className="text-sm text-slate-500">No interviews match these filters.</p>}
+      {shown.map((i) => (
         <div key={i.id} ref={i.id === focus ? focusRef : undefined}>
         <Card className={i.id === focus ? 'ring-2 ring-[#6050D0]/50' : ''} title={`${i.round}: ${i.candidateName}`} subtitle={`${i.positionTitle} - ${when(i.startIso)} - ${i.mode}${i.location ? ` - ${i.location}` : ''}`}
           right={<Pill tone={i.status === 'COMPLETED' ? 'green' : i.status === 'CANCELLED' ? 'slate' : 'blue'}>{i.status.toLowerCase()}</Pill>}>
@@ -152,13 +158,13 @@ export const InterviewsTab: React.FC = () => {
           <div className="mt-2 flex flex-wrap gap-2">
             {(i.iAmOnPanel || i.iAmGuest || manager) && i.status !== 'CANCELLED' && <button className={btnGhost} onClick={() => setOpen(open === i.id ? null : i.id)}>{open === i.id ? 'Hide' : (i.iAmOnPanel || i.iAmGuest) && !i.iSubmitted ? 'Give feedback' : 'View feedback'}</button>}
             {(i.iAmOnPanel || i.iAmGuest || manager) && i.status !== 'CANCELLED' && <button className={btnGhost} aria-expanded={details === i.id} onClick={() => setDetails(details === i.id ? null : i.id)}>{details === i.id ? 'Hide resume and job' : 'Resume and job details'}</button>}
-            {manager && i.status === 'SCHEDULED' && <button className={btnGhost} disabled={busy} onClick={() => run(async () => { await pipelineService.cancel(i.id, ''); await list.reload(); }, 'Interview cancelled and everyone notified.')}>Cancel</button>}
+            {manager && i.status === 'SCHEDULED' && <button className={btnGhost} disabled={busy} onClick={() => run(async () => { await pipelineService.cancel(i.id, ''); await refresh(); }, 'Interview cancelled and everyone notified.')}>Cancel</button>}
           </div>
           {manager && i.status !== 'CANCELLED' && i.status !== 'COMPLETED' && (i.pending || []).length > 0 && (i.panel as any[]).length > 1 && (
-            <SkipInterviewer interview={i} onDone={list.reload} />
+            <SkipInterviewer interview={i} onDone={refresh} />
           )}
           {details === i.id && <div className="mt-3"><InterviewBrief interviewId={i.id} /></div>}
-          {open === i.id && <div className="mt-3"><FeedbackPanel interviewId={i.id} manager={manager} onChanged={list.reload} /></div>}
+          {open === i.id && <div className="mt-3"><FeedbackPanel interviewId={i.id} manager={manager} onChanged={refresh} /></div>}
         </Card>
         </div>
       ))}
