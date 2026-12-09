@@ -56,7 +56,7 @@ export const RequisitionsModule: React.FC<Props> = ({ currentUser, users, embedd
   const [page, setPage] = useState(1);
   const [showNew, setShowNew] = useState(false);
   const [intent,setIntent]=useState<HiringJobIntent|null>(null);
-  useEffect(()=>{ if(!embedded)setIntent(consumeHiringJobIntent()); },[embedded]);
+  useEffect(()=>{ if(!embedded){const next=consumeHiringJobIntent();if(next)setIntent(next);} },[embedded]);
   const [showBudgets, setShowBudgets] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const [avgDays, setAvgDays] = useState<number | null>(null);
@@ -80,6 +80,7 @@ export const RequisitionsModule: React.FC<Props> = ({ currentUser, users, embedd
   useEffect(()=>{
     if(!intent)return;
     if(intent.kind==='create'){if(can(currentUser,'create'))setShowNew(true);setIntent(null);return;}
+    if(intent.kind==='review'){if(loaded){setFilter('MINE');setIntent(null);}return;}
     if(!loaded)return;
     if(visible.some(r=>r.id===intent.id)){setFilter('ALL');setOpenId(intent.id);}
     setIntent(null);
@@ -109,7 +110,7 @@ export const RequisitionsModule: React.FC<Props> = ({ currentUser, users, embedd
   const cur = Math.min(page, pages);
   const shown = rows.slice((cur - 1) * PAGE, cur * PAGE);
   const change = (fn: () => void) => { fn(); setPage(1); };
-  const openReq = openId ? all.find((r) => r.id === openId) || null : null;
+  const openReq = openId ? visible.find((r) => r.id === openId) || null : null;
 
   // "vs last month": how many of this kind were raised this calendar month against last month.
   const now = new Date();

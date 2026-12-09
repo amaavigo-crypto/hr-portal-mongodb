@@ -13,7 +13,7 @@ export const awaitingMyFeedback = <T extends HomeInterview>(items: T[], nowMs: n
 
 /** A one-shot navigation request. Job permissions are rechecked by the receiving page. */
 const JOB_INTENT='amaavigo_hiring_job_intent';
-export type HiringJobIntent = {kind:'create'} | {kind:'open';id:string};
+export type HiringJobIntent = {kind:'create'} | {kind:'review'} | {kind:'open';id:string};
 export function queueHiringJobIntent(intent:HiringJobIntent) {
   try { sessionStorage.setItem(JOB_INTENT,JSON.stringify(intent)); } catch { /* jobs can still be opened manually */ }
 }
@@ -23,6 +23,7 @@ export function consumeHiringJobIntent(): HiringJobIntent | null {
     if(!raw)return null;
     const v=JSON.parse(raw);
     if(v?.kind==='create')return {kind:'create'};
+    if(v?.kind==='review')return {kind:'review'};
     if(v?.kind==='open'&&typeof v.id==='string'&&v.id)return {kind:'open',id:v.id};
   } catch { /* invalid or inaccessible session storage */ }
   return null;

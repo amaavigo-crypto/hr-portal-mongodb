@@ -47,6 +47,7 @@ const HomeBody:React.FC<{currentUser:User;access:HiringAccess;onNavigate:(m:Hiri
   const openJobs=()=>onNavigate('talent-acquisition-requisitions');
   const openJob=(r:Requisition)=>{queueHiringJobIntent({kind:'open',id:r.id});openJobs();};
   const createJob=()=>{queueHiringJobIntent({kind:'create'});openJobs();};
+  const reviewJobs=()=>{queueHiringJobIntent({kind:'review'});openJobs();};
   const visible=(reqs||[]).filter(r=>can(currentUser,'view',r));
   const jobs=visible.filter(r=>r.status==='JOB_OPEN').sort((a,b)=>String(b.updatedAt||b.createdAt).localeCompare(String(a.updatedAt||a.createdAt)));
   const myReqs=visible.filter(r=>needsMyAction(currentUser,r));
@@ -83,7 +84,7 @@ const HomeBody:React.FC<{currentUser:User;access:HiringAccess;onNavigate:(m:Hiri
     </div>
 
     <section aria-label="Hiring summary" className="hx-kpis mb-4">
-      {seeJobs&&<Stat label="Open roles" value={reqs?jobs.length:dash} hint="Published jobs" icon={Briefcase} onClick={openJobs}/>}
+      {seeJobs&&<Stat label="Open jobs" value={reqs?jobs.length:dash} hint="Published jobs" icon={Briefcase} onClick={openJobs}/>}
       {access.talent&&<Stat label="Active candidates" value={active??dash} hint={board.error?'Unavailable':'Across current stages'} icon={Users} onClick={()=>onNavigate('talent-acquisition-pipeline')}/>}
       <Stat label="Interviews this week" value={interviews.data?upcoming.length:dash} hint="Next 7 days" icon={CalendarDays} onClick={()=>openTab('interviews')}/>
       {access.talent&&<Stat label="Offers pending" value={pendingOffers??dash} hint={offers.error?'Unavailable':'Awaiting founder approval'} icon={FileCheck} onClick={()=>openTab('offers')}/>}
@@ -93,7 +94,7 @@ const HomeBody:React.FC<{currentUser:User;access:HiringAccess;onNavigate:(m:Hiri
     <div className={`grid items-stretch gap-4 ${access.talent?'xl:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]':''}`}>
       {access.talent&&<section className="hx-card min-w-0 p-4">
         <Heading title="Hiring pipeline" subtitle="Candidates at each current stage" icon={Funnel} action={<select aria-label="Application date range" value={period} onChange={e=>setPeriod(Number(e.target.value))} className="hx-select"><option value={0}>All time</option><option value={7}>Last 7 days</option><option value={30}>Last 30 days</option><option value={90}>Last 90 days</option></select>}/>
-        {board.error?<p className="text-sm text-rose-700" role="alert">{board.error}</p>:<div className="flex items-stretch gap-1.5 overflow-x-auto pb-1">{STAGES.map((name,i)=>{const Icon=StageIcons[i];return <React.Fragment key={name}><button type="button" onClick={()=>onNavigate('talent-acquisition-pipeline')} className={`hx-funnel-stage min-w-[96px] flex-1 rounded-xl p-3 text-center ${i===4?'hx-funnel-joined':''}`}><Icon size={21}/><span className="mt-2 block text-xs font-semibold text-slate-800">{name}</span><span className="mt-1 block text-2xl font-bold tabular-nums text-slate-950">{rows?inStage(i):dash}</span></button>{i<STAGES.length-1&&<ChevronRight className="self-center shrink-0 text-slate-400" size={16}/>}</React.Fragment>})}</div>}
+        {board.error?<p className="text-sm text-rose-700" role="alert">{board.error}</p>:<div className="flex items-stretch gap-1.5 overflow-x-auto pb-1">{STAGES.map((name,i)=>{const Icon=StageIcons[i];return <React.Fragment key={name}><button type="button" onClick={()=>onNavigate('talent-acquisition-pipeline')} className={`hx-funnel-stage min-w-[96px] flex-1 rounded-xl p-3 text-center ${i===4?'hx-funnel-joined':''}`}><Icon size={21}/><span className="mt-2 block text-xs font-semibold text-slate-800">{i===4?'Joining / joined':name}</span><span className="mt-1 block text-2xl font-bold tabular-nums text-slate-950">{rows?inStage(i):dash}</span></button>{i<STAGES.length-1&&<ChevronRight className="self-center shrink-0 text-slate-400" size={16}/>}</React.Fragment>})}</div>}
         <div className="mt-3 flex justify-end"><TextLink onClick={()=>onNavigate('talent-acquisition-pipeline')}>View candidates</TextLink></div>
       </section>}
       <section className="hx-card min-w-0 p-4">
@@ -107,13 +108,13 @@ const HomeBody:React.FC<{currentUser:User;access:HiringAccess;onNavigate:(m:Hiri
       </section>}
       <section className="hx-card min-w-0 p-4">
         <Heading title="Needs attention" subtitle="Actions that keep recruitment moving" icon={AlertCircle}/>
-        {seeJobs&&<Attention title="Hiring requests needing you" subtitle="Review or approve your assigned requests" count={reqs?myReqs.length:dash} icon={ClipboardList} tone="rose" onClick={()=>myReqs.length===1?openJob(myReqs[0]):openJobs()}/>}
+        {seeJobs&&<Attention title="Hiring requests needing you" subtitle="Review or approve your assigned requests" count={reqs?myReqs.length:dash} icon={ClipboardList} tone="rose" onClick={()=>myReqs.length===1?openJob(myReqs[0]):reviewJobs()}/>}
         <Attention title="Scorecards awaiting feedback" subtitle={interviews.data?.manager?'Interviews with outstanding feedback':'Your pending interview feedback'} count={interviews.data?pending.length:dash} icon={CalendarDays} onClick={()=>openTab('interviews')}/>
         {access.talent&&<Attention title="Offers awaiting approval" subtitle="Review compensation and offer documents" count={pendingOffers??dash} icon={FileCheck} tone="amber" onClick={()=>openTab('offers')}/>}
         {access.manageFlows&&stuck>0&&<Attention title="Applicants needing attention" subtitle="Resolve blocked automation steps" count={stuck} icon={AlertCircle} tone="rose" onClick={()=>{flowNav.setSection('runs');onNavigate('hiring-automation');}}/>}
       </section>
     </div>
-    <div className="hx-insights mt-4 flex flex-wrap items-center gap-3 rounded-xl p-4"><span className="hx-icon"><ClipboardList size={20}/></span><div className="min-w-0 flex-1"><h3 className="text-sm font-semibold text-slate-950">Hiring insights</h3><p className="text-xs text-slate-600">{access.talent&&rows?`${active??0} active candidates across ${reqs?jobs.length:'your'} published jobs. Review outstanding actions to keep things moving.`:'Keep approvals and interview feedback up to date.'}</p></div>{access.talent&&<TextLink onClick={()=>onNavigate('talent-acquisition-overview')}>Hiring reports</TextLink>}<TextLink onClick={()=>onNavigate('my-hiring')}>My referrals & interviews</TextLink></div>
+    <div className="hx-insights mt-4 flex flex-wrap items-center gap-3 rounded-xl p-4"><span className="hx-icon"><ClipboardList size={20}/></span><div className="min-w-0 flex-1"><h3 className="text-sm font-semibold text-slate-950">Hiring insights</h3><p className="text-xs text-slate-600">{access.talent&&rows?`${active??0} active candidates${reqs?' · '+jobs.length+' published jobs':''}. Review outstanding actions to keep things moving.`:'Keep approvals and interview feedback up to date.'}</p></div>{access.talent&&<TextLink onClick={()=>onNavigate('talent-acquisition-overview')}>Hiring reports</TextLink>}<TextLink onClick={()=>onNavigate('my-hiring')}>My referrals & interviews</TextLink></div>
     <section className="hx-card mt-4 p-4"><FlowTasks onOpenTab={openTab} onChanged={()=>{void flow.reload();void board.reload();}}/></section>
   </div>;
 };

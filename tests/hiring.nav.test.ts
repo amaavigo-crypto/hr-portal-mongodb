@@ -36,3 +36,23 @@ assert.deepEqual(upcomingInterviews(list, now).map((i) => i.id), ['soon', 'later
 assert.deepEqual(awaitingMyFeedback(list, now).map((i) => i.id), ['owed']);
 
 console.log('hiring navigation tests passed');
+
+// Dashboard-to-jobs navigation consumes only a valid, one-shot request.
+import {queueHiringJobIntent,consumeHiringJobIntent} from '../src/components/hiring/shell/homeData.ts';
+const jobIntentStorage = new Map<string,string>();
+const previousSessionStorage=Object.getOwnPropertyDescriptor(globalThis,'sessionStorage');
+Object.defineProperty(globalThis,'sessionStorage',{configurable:true,value:{setItem:(k:string,v:string)=>jobIntentStorage.set(k,v),getItem:(k:string)=>jobIntentStorage.get(k)??null,removeItem:(k:string)=>jobIntentStorage.delete(k)}});
+try {
+  queueHiringJobIntent({kind:'create'});
+  assert.deepEqual(consumeHiringJobIntent(),{kind:'create'});
+  assert.equal(consumeHiringJobIntent(),null);
+  queueHiringJobIntent({kind:'open',id:'req-1'});
+  assert.deepEqual(consumeHiringJobIntent(),{kind:'open',id:'req-1'});
+  queueHiringJobIntent({kind:'review'});
+  assert.deepEqual(consumeHiringJobIntent(),{kind:'review'});
+  sessionStorage.setItem('amaavigo_hiring_job_intent','{"kind":"open"}');
+  assert.equal(consumeHiringJobIntent(),null);
+} finally {
+  if(previousSessionStorage)Object.defineProperty(globalThis,'sessionStorage',previousSessionStorage);
+  else Reflect.deleteProperty(globalThis,'sessionStorage');
+}
