@@ -44,7 +44,7 @@ import { useLeaveNav, resolveSection as resolveLeaveSection } from './leave/leav
 import { NavBadge } from './NavBadge';
 import { sumOf, useNavBadges } from '../services/navBadges';
 import { ModuleSubNav } from './moduleNav';
-import { FLOW_MANAGE_PERMS, hiringPageLabel, hiringTabs, isHiringModule } from './hiring/shell/hiringNav';
+import { FLOW_MANAGE_PERMS, hiringPageLabel, hiringTabs, isHiringModule, tabOfModule } from './hiring/shell/hiringNav';
 import { OrgSwitcher } from './OrgSwitcher';
 import { payrollNav } from './payroll/payrollNav';
 import { peopleNav } from './lifecycle/peopleNav';
@@ -142,6 +142,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
   // where the Ask HR button sits in the desktop and small-screen top bars
   const [askHrSlot, setAskHrSlot] = useState<HTMLElement | null>(null);
   const [askHrMobileSlot, setAskHrMobileSlot] = useState<HTMLElement | null>(null);
+  const [isHiringExpanded, setIsHiringExpanded] = useState(true);
   const [isLeaveExpanded, setIsLeaveExpanded] = useState<boolean>(true);
   const [isPayrollExpanded, setIsPayrollExpanded] = useState<boolean>(true);
   const [isPeopleExpanded, setIsPeopleExpanded] = useState<boolean>(true);
@@ -435,6 +436,26 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
                 ]).filter((n) => n.show && inPlan(n.id)).map((n) => {
                   const active = n.id === 'talent-hiring' ? isHiringModule(activeModule) : activeModule === n.id;
                   const Icon = n.icon;
+                  if (n.id === 'talent-hiring') {
+                    const expanded = active && isHiringExpanded;
+                    const sections = hiringTabs(hiringAccess).filter(t => inPlan(t.pages[0].module));
+                    const selected = tabOfModule(activeModule);
+                    const sectionIcons = { home: LayoutDashboard, jobs: Briefcase, candidates: Users, interviews: CalendarDays, onboarding: UserCheck, automation: Settings2 };
+                    return <div key={n.id}>
+                      <button id="nav-module-talent-hiring" type="button" aria-expanded={expanded} aria-controls="nav-hiring-sections" onClick={() => {
+                        if (active) setIsHiringExpanded(v => !v);
+                        else { setIsHiringExpanded(true); onSelectModule('talent-hiring'); }
+                      }} className={`w-full px-2.5 py-2 rounded-xl border flex items-center justify-between text-left transition-all cursor-pointer ${active ? 'bg-gradient-to-r from-[#5f4fcf] to-[#7566dd] border-transparent shadow-md shadow-black/20' : 'bg-transparent border-transparent hover:bg-white/10'}`}>
+                        <span className="flex items-center gap-2.5 min-w-0"><span className={`w-6 h-6 flex items-center justify-center shrink-0 ${active ? 'text-white' : 'text-slate-300'}`}><Briefcase className="w-[15px] h-[15px]" /></span><span className="text-[12px] font-medium text-white">Hiring</span></span>
+                        {expanded ? <ChevronDown className="h-4 w-4 text-white/80" /> : <ChevronRight className="h-4 w-4 text-slate-400" />}
+                      </button>
+                      {expanded && <div id="nav-hiring-sections" role="navigation" aria-label="Hiring sections" className="pl-4 pr-1 pt-1 space-y-1">{sections.map(t => {
+                        const on = selected === t.key;
+                        const SectionIcon = sectionIcons[t.key];
+                        return <button key={t.key} id={`nav-submodule-hiring-${t.key}`} type="button" aria-current={on ? 'page' : undefined} onClick={() => { onSelectModule(t.pages[0].module); setIsMobileSidebarOpen(false); }} className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${on ? 'bg-white/15 text-white font-bold' : 'text-slate-300 hover:text-white hover:bg-white/10'}`}><span className={`w-1.5 h-1.5 rounded-full shrink-0 ${on ? 'bg-white' : 'bg-white/30'}`} /><SectionIcon className={`w-3.5 h-3.5 shrink-0 ${on ? 'text-white' : 'text-slate-400'}`} /><span className="truncate">{t.label}</span></button>;
+                      })}</div>}
+                    </div>;
+                  }
                   return (
                     <button
                       key={n.id}
