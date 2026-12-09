@@ -73,6 +73,7 @@ export type HRAgentModule =
   | 'talent-acquisition-requisitions'
   | 'talent-acquisition-applications'
   | 'talent-acquisition-pipeline'
+  | 'talent-acquisition-interviews'
   | 'talent-acquisition-onboarding'
   | 'talent-acquisition-careers'
   | 'my-hiring'
@@ -168,6 +169,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
         activeModule === 'talent-acquisition-requisitions' ||
         activeModule === 'talent-acquisition-applications' ||
         activeModule === 'talent-acquisition-pipeline' ||
+        activeModule === 'talent-acquisition-interviews' ||
         activeModule === 'talent-acquisition-onboarding' ||
         activeModule === 'talent-acquisition-careers') &&
       !hasTalentAccess &&

@@ -66,6 +66,7 @@ const AuditTrailModule = lazyPage(() => import('./components/AuditTrailModule').
 const TalentAcquisitionOverview = lazyPage(() => import('./components/TalentAcquisitionOverview').then((m) => m.TalentAcquisitionOverview));
 const RequisitionsModule = lazyPage(() => import('./components/RequisitionsModule').then((m) => m.RequisitionsModule));
 const OnboardingModule = lazyPage(() => import('./components/OnboardingModule').then((m) => m.OnboardingModule));
+const HiringInterviewsWorkspace = lazyPage(() => import('./components/hiring/shell/HiringInterviewsWorkspace').then(m => m.HiringInterviewsWorkspace));
 const HiringPipelineModule = lazyPage(() => import('./components/HiringPipelineModule').then((m) => m.HiringPipelineModule));
 const CareersAdmin = lazyPage(() => import('./components/hiring/CareersAdmin').then((m) => m.CareersAdmin));
 const MyHiringModule = lazyPage(() => import('./components/MyHiringModule').then((m) => m.MyHiringModule));
@@ -127,6 +128,7 @@ export default function App() {
       module === 'talent-acquisition-requisitions' ||
       module === 'talent-acquisition-applications' ||
       module === 'talent-acquisition-pipeline' ||
+      module === 'talent-acquisition-interviews' ||
       module === 'talent-acquisition-onboarding' ||
       module === 'talent-acquisition-careers';
     const hasTalent = hasModulePermission(currentUser, 'talent-acquisition');
@@ -911,6 +913,7 @@ export default function App() {
                 {(m === 'talent-acquisition-pipeline' || m === 'talent-acquisition-applications') && (access.talent ? (
                   <HiringPipelineModule currentUser={currentUser} users={allUsers} showApplications={m === 'talent-acquisition-applications'} onShowApplications={(on) => handleSelectHRAgentModule(on ? 'talent-acquisition-applications' : 'talent-acquisition-pipeline')} />
                 ) : home)}
+                {m === 'talent-acquisition-interviews' && (access.talent ? <HiringInterviewsWorkspace onCandidates={() => handleSelectHRAgentModule('talent-acquisition-pipeline')} /> : home)}
                 {m === 'talent-acquisition-onboarding' && (access.talent ? <HiringOnboarding currentUser={currentUser} /> : home)}
                 {m === 'talent-acquisition-careers' && (access.talent && access.manageFlows ? <CareersAdmin /> : home)}
                 {m === 'my-hiring' && <MyHiringModule key={hiringOpenKey} currentUser={currentUser} />}

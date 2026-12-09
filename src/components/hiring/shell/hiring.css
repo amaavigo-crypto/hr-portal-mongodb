@@ -30,3 +30,20 @@
 @media (prefers-reduced-motion: no-preference) {
   .hx button, .hx a { transition: background-color .15s ease, border-color .15s ease, color .15s ease; }
 }
+
+/* Hiring-only workspace. */
+.hx-workspace { background:#f7f7fb; color:#171827; }
+.hx .hx-card { background:white; border:1px solid #e2e3ed; border-radius:12px; }
+.hx .hx-icon { display:inline-flex; width:38px; height:38px; border-radius:10px; align-items:center; justify-content:center; background:#eeebfc; color:#4c3eb0; flex-shrink:0; }
+.hx .hx-nav-active { background:#eeeafb; color:#3f3393; }
+.hx .hx-primary,.hx .hx-secondary { display:inline-flex; align-items:center; justify-content:center; gap:8px; min-height:36px; padding:8px 14px; border-radius:8px; font-size:13px; font-weight:600; cursor:pointer; }
+.hx .hx-primary { background:#4c3eb0; color:white; border:1px solid #4c3eb0; }
+.hx .hx-secondary { background:white; color:#3f3393; border:1px solid #d9d5ed; }
+.hx .hx-primary:hover { background:#3f3393; }
+.hx .hx-secondary:hover { background:#f4f2fc; }
+.hx :is(button,a,input,select,textarea,summary):focus-visible { outline:2px solid #6352cd; outline-offset:2px; }
+.hx .hx-stage { background:#f0f1f5; border-color:#e2e3eb; border-top:3px solid #8b90a1; }
+.hx .hx-stage-1 { background:#eff4fb; border-top-color:#4676ba; }
+.hx .hx-stage-2 { background:#f4f0fc; border-top-color:#7855ce; }
+.hx .hx-stage-3 { background:#fbf5eb; border-top-color:#b27a25; }
+.hx .hx-stage-4 { background:#edf7f0; border-top-color:#27864b; }

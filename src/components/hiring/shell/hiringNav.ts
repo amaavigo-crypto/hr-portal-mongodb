@@ -6,7 +6,7 @@
 export type HiringModuleId =
   | 'talent-hiring' | 'talent-acquisition' | 'talent-acquisition-overview' | 'my-hiring'
   | 'talent-acquisition-requisitions' | 'talent-acquisition-applications' | 'talent-acquisition-pipeline'
-  | 'talent-acquisition-onboarding' | 'talent-acquisition-careers' | 'hiring-automation';
+  | 'talent-acquisition-interviews' | 'talent-acquisition-onboarding' | 'talent-acquisition-careers' | 'hiring-automation';
 
 export interface HiringAccess {
   /** Has the Talent Acquisition module. */
@@ -17,7 +17,7 @@ export interface HiringAccess {
   manageFlows: boolean;
 }
 
-export type HiringTabKey = 'home' | 'jobs' | 'candidates' | 'onboarding' | 'automation';
+export type HiringTabKey = 'home' | 'jobs' | 'candidates' | 'interviews' | 'onboarding' | 'automation';
 export interface HiringPage { module: HiringModuleId; label: string }
 export interface HiringTab { key: HiringTabKey; label: string; pages: HiringPage[] }
 
@@ -29,24 +29,27 @@ export const isHiringModule = (m: string): m is HiringModuleId =>
 export function hiringTabs(a: HiringAccess): HiringTab[] {
   const tabs: HiringTab[] = [
     {
-      key: 'home', label: 'Home', pages: [
-        { module: 'talent-hiring', label: 'Needs you' },
+      key: 'home', label: 'Overview', pages: [
+        { module: 'talent-hiring', label: 'Overview' },
         ...(a.talent ? [{ module: 'talent-acquisition-overview' as const, label: 'Reports' }] : []),
         { module: 'my-hiring', label: 'Referrals & interviews' },
       ],
     },
-    { key: 'jobs', label: 'Jobs', pages: a.talent || a.canRequest ? [{ module: 'talent-acquisition-requisitions', label: a.talent ? 'Requisitions' : 'Hiring requests' }, ...(a.manageFlows && a.talent ? [{ module: 'talent-acquisition-careers' as const, label: 'Careers page' }] : [])] : [] },
+    { key: 'jobs', label: 'Jobs', pages: a.talent || a.canRequest ? [{ module: 'talent-acquisition-requisitions', label: a.talent ? 'Requisitions' : 'Hiring requests' }] : [] },
     // Applications is a view inside the candidate screen, next to the board and list.
     { key: 'candidates', label: 'Candidates', pages: a.talent ? [{ module: 'talent-acquisition-pipeline', label: 'Candidates' }] : [] },
+    { key: 'interviews', label: 'Interviews', pages: a.talent ? [{ module: 'talent-acquisition-interviews', label: 'Interviews' }] : [] },
     { key: 'onboarding', label: 'Onboarding', pages: a.talent ? [{ module: 'talent-acquisition-onboarding', label: 'Onboarding' }] : [] },
-    { key: 'automation', label: 'Automation', pages: a.manageFlows ? [{ module: 'hiring-automation', label: 'Automation' }] : [] },
+    { key: 'automation', label: 'Hiring settings', pages: a.manageFlows ? [{ module: 'hiring-automation', label: 'Automation' }, ...(a.talent ? [{ module: 'talent-acquisition-careers' as const, label: 'Careers page' }] : [])] : [] },
   ];
   return tabs.filter((t) => t.pages.length > 0);
 }
 
 /** The tab a screen belongs to. */
 export function tabOfModule(m: string): HiringTabKey {
-  if (m === 'talent-acquisition-requisitions' || m === 'talent-acquisition-careers') return 'jobs';
+  if (m === 'talent-acquisition-requisitions') return 'jobs';
+  if (m === 'talent-acquisition-interviews') return 'interviews';
+  if (m === 'talent-acquisition-careers') return 'automation';
   if (m === 'talent-acquisition-pipeline' || m === 'talent-acquisition-applications') return 'candidates';
   if (m === 'talent-acquisition-onboarding') return 'onboarding';
   if (m === 'hiring-automation') return 'automation';

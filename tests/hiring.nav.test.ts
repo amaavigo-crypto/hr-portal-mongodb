@@ -9,14 +9,14 @@ const pages = (a: Parameters<typeof hiringTabs>[0]) => hiringTabs(a).flatMap((t)
 assert.deepEqual(keys({ talent: false, canRequest: false, manageFlows: false }), ['home'], 'every employee gets Home');
 assert.deepEqual(pages({ talent: false, canRequest: false, manageFlows: false }), ['talent-hiring', 'my-hiring'], 'tasks, referrals and interviews stay open to everyone');
 assert.deepEqual(keys({ talent: false, canRequest: true, manageFlows: false }), ['home', 'jobs'], 'a department head also gets Jobs');
-assert.deepEqual(keys({ talent: true, canRequest: true, manageFlows: true }), ['home', 'jobs', 'candidates', 'onboarding', 'automation']);
-assert.deepEqual(keys({ talent: true, canRequest: false, manageFlows: false }), ['home', 'jobs', 'candidates', 'onboarding'], 'no Automation without the right to manage flows');
+assert.deepEqual(keys({ talent: true, canRequest: true, manageFlows: true }), ['home', 'jobs', 'candidates', 'interviews', 'onboarding', 'automation']);
+assert.deepEqual(keys({ talent: true, canRequest: false, manageFlows: false }), ['home', 'jobs', 'candidates', 'interviews', 'onboarding'], 'no Automation without the right to manage flows');
 assert.ok(!pages({ talent: false, canRequest: true, manageFlows: false }).includes('talent-acquisition-overview'), 'reports need the Talent module');
 
 // ---- every old screen still has a home
 for (const [m, t] of [['talent-hiring', 'home'], ['talent-acquisition', 'home'], ['talent-acquisition-overview', 'home'], ['my-hiring', 'home'],
   ['talent-acquisition-requisitions', 'jobs'], ['talent-acquisition-pipeline', 'candidates'], ['talent-acquisition-applications', 'candidates'],
-  ['talent-acquisition-onboarding', 'onboarding'], ['hiring-automation', 'automation']] as const) {
+  ['talent-acquisition-interviews', 'interviews'], ['talent-acquisition-careers', 'automation'], ['talent-acquisition-onboarding', 'onboarding'], ['hiring-automation', 'automation']] as const) {
   assert.ok(isHiringModule(m), m);
   assert.equal(tabOfModule(m), t, m);
 }
