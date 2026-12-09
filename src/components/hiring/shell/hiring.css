@@ -47,3 +47,15 @@
 .hx .hx-stage-2 { background:#f4f0fc; border-top-color:#7855ce; }
 .hx .hx-stage-3 { background:#fbf5eb; border-top-color:#b27a25; }
 .hx .hx-stage-4 { background:#edf7f0; border-top-color:#27864b; }
+
+/* factoHR-inspired horizontal module navigation, scoped to Hiring. */
+.hx-workspace { background:#f5f5fb; }
+.hx .hx-topnav { border-bottom:1px solid #e7e3f0; box-shadow:0 2px 5px #24174408; }
+.hx .hx-top-tab { display:inline-flex; align-items:center; justify-content:center; gap:8px; flex-shrink:0; min-height:49px; padding:0 17px; border-bottom:3px solid transparent; color:#53546b; font-size:13px; font-weight:500; white-space:nowrap; cursor:pointer; }
+.hx .hx-top-tab:hover { background:#f7f4ff; color:#5928c5; }
+.hx .hx-top-tab-active { border-bottom-color:#6635d4; color:#5526bd; font-weight:700; }
+.hx .hx-card { border-color:#e7e5f0; box-shadow:0 2px 8px #21143c08; }
+.hx .hx-icon { background:#efebfc; color:#6533cc; }
+.hx .hx-primary { background:#6533cc; border-color:#6533cc; }
+.hx .hx-primary:hover { background:#5425b7; }
+@media(max-width:639px){.hx .hx-top-tab{padding:0 12px;min-height:44px;font-size:12px;}}
