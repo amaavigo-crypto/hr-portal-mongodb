@@ -109,9 +109,9 @@ export const RequisitionsModule: React.FC<Props> = ({ currentUser, users, embedd
     return pm > 0 ? Math.round(((cm - pm) / pm) * 100) : null;
   };
   const tiles: { label: string; value: React.ReactNode; tone: keyof typeof TILE; Icon: React.FC<{ className?: string }>; trend?: number | null }[] = [
-    { label: 'Open Requisitions', value: count('OPEN'), tone: 'purple', Icon: Briefcase, trend: trendFor(visible.filter((r) => GROUP[r.status] === 'OPEN')) },
+    { label: 'Open jobs', value: count('OPEN'), tone: 'purple', Icon: Briefcase, trend: trendFor(visible.filter((r) => GROUP[r.status] === 'OPEN')) },
     { label: 'In Progress Hiring', value: count('PROGRESS'), tone: 'blue', Icon: Layers, trend: trendFor(visible.filter((r) => GROUP[r.status] === 'PROGRESS')) },
-    { label: 'Total Requisitions', value: visible.length, tone: 'green', Icon: FileText, trend: trendFor(visible) },
+    { label: 'Total jobs', value: visible.length, tone: 'green', Icon: FileText, trend: trendFor(visible) },
     ...(avgDays !== null ? [{ label: 'Avg. Time to Hire', value: <>{avgDays} <span className="text-xl">days</span></>, tone: 'orange' as const, Icon: Clock }] : []),
   ];
 
@@ -125,7 +125,7 @@ export const RequisitionsModule: React.FC<Props> = ({ currentUser, users, embedd
 
   const tabs: { key: Filter; label: string; count: number }[] = [
     { key: 'MINE', label: 'Needs my action', count: myActionCount },
-    { key: 'ALL', label: 'All Requisitions', count: visible.length },
+    { key: 'ALL', label: 'All jobs', count: visible.length },
     { key: 'OPEN', label: 'Open', count: count('OPEN') },
     { key: 'PROGRESS', label: 'In Progress', count: count('PROGRESS') },
     { key: 'CLOSED', label: 'Closed', count: count('CLOSED') },
@@ -142,7 +142,7 @@ export const RequisitionsModule: React.FC<Props> = ({ currentUser, users, embedd
         <div className="flex flex-wrap items-center gap-2">
           {!embedded && hasPerm(currentUser.perms, 'hiring.budget.manage') && <button onClick={() => setShowBudgets(true)} className="inline-flex h-11 cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-800 hover:border-[#4f46e5]"><Wallet className="h-4 w-4" />Budgets</button>}
           {!embedded && <button onClick={exportCsv} disabled={rows.length === 0} className="inline-flex h-11 cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-800 hover:border-[#4f46e5] disabled:opacity-50"><Download className="h-4 w-4" />Export</button>}
-          {can(currentUser, 'create') && <button onClick={() => setShowNew(true)} className="inline-flex h-11 cursor-pointer items-center gap-2 rounded-xl bg-[#4f46e5] px-5 text-sm font-bold text-white shadow-sm hover:bg-[#4338ca]"><Plus className="h-4 w-4" />Create Requisition</button>}
+          {can(currentUser, 'create') && <button onClick={() => setShowNew(true)} className="inline-flex h-11 cursor-pointer items-center gap-2 rounded-xl bg-[#4f46e5] px-5 text-sm font-bold text-white shadow-sm hover:bg-[#4338ca]"><Plus className="h-4 w-4" />Create job</button>}
         </div>
       </div>
 

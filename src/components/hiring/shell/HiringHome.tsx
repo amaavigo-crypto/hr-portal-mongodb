@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { RefreshCw, Briefcase, Users, CalendarDays, FileCheck, Plus } from 'lucide-react';
 import { User, Requisition } from '../../../types';
 import { subscribeToRequisitions } from '../../../services/requisitionService';
 import { pipelineService } from '../../../services/pipelineService';
@@ -18,8 +18,8 @@ const at = (iso: string) => new Date(iso).toLocaleString('en-IN', { timeZone: 'A
 export const TAB_KEY = 'amaavigo_hiring_open_tab';
 
 const Stat: React.FC<{ label: string; value: number | string; hint?: string; onClick: () => void }> = ({ label, value, hint, onClick }) => (
-  <button type="button" onClick={onClick} className="cursor-pointer border-[#e8e9ec] py-1 pr-6 text-left sm:border-l sm:pl-6 sm:first:border-l-0 sm:first:pl-0">
-    <span className="block text-[13px] text-[#5c626d]">{label}</span>
+  <button type="button" onClick={onClick} className="hx-card cursor-pointer p-4 text-left hover:border-[#4C3EB0]">
+    <span className="hx-icon mb-3">{label === 'Open roles' ? <Briefcase size={20}/> : label === 'Active candidates' ? <Users size={20}/> : label === 'Interviews' ? <CalendarDays size={20}/> : <FileCheck size={20}/>}</span><span className="block text-[13px] text-[#5c626d]">{label}</span>
     <span className="mt-1.5 block text-[30px] font-semibold leading-none tracking-tight tabular-nums text-[#16181d]">{value}</span>
     <span className="mt-1.5 block min-h-4 text-xs text-[#5c626d]">{hint}</span>
   </button>
@@ -47,6 +47,7 @@ const HomeBody: React.FC<{ currentUser: User; access: HiringAccess; onNavigate: 
     try { sessionStorage.setItem(TAB_KEY, tab); } catch { /* the screen opens on its first view */ }
     if (tab === 'interviews' && !access.manageFlows) onNavigate('my-hiring');
     else if (!access.talent) onNavigate('my-hiring');
+    else if (tab === 'interviews') onNavigate('talent-acquisition-interviews');
     else onNavigate(tab === 'joining' ? 'talent-acquisition-onboarding' : 'talent-acquisition-pipeline');
   };
 
@@ -64,27 +65,29 @@ const HomeBody: React.FC<{ currentUser: User; access: HiringAccess; onNavigate: 
 
   return (
     <div className="px-4 pb-10 pt-6 sm:px-8">
-      <section aria-label="Summary" className="grid grid-cols-2 gap-y-5 border-b border-[#e8e9ec] pb-6 sm:grid-cols-4">
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-semibold text-slate-900">Your hiring today</h2><p className="text-sm text-slate-500">Prioritise actions and keep every candidate moving.</p></div><div className="flex gap-2">{seeJobs && <button className="hx-primary" onClick={() => onNavigate('talent-acquisition-requisitions')}><Briefcase size={16}/> View jobs</button>}{access.talent && <button className="hx-secondary" onClick={() => onNavigate('talent-acquisition-applications')}><Plus size={16}/> Add candidate</button>}</div></div>
+      <section aria-label="Summary" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {seeJobs && <Stat label="Open roles" value={reqs ? visibleReqs.filter((r) => r.status === 'JOB_OPEN').length : dash} hint={myReqs.length ? `${myReqs.length} need${myReqs.length === 1 ? 's' : ''} your action` : ''} onClick={() => onNavigate('talent-acquisition-requisitions')} />}
         {access.talent && <Stat label="Active candidates" value={active ?? dash} hint={board.error ? 'Could not load' : ''} onClick={() => onNavigate('talent-acquisition-pipeline')} />}
-        <Stat label="Interviews" value={interviews.data ? upcoming.length : dash} hint={interviews.error ? 'Could not load' : 'Next 7 days'} onClick={() => onNavigate('my-hiring')} />
+        <Stat label="Interviews" value={interviews.data ? upcoming.length : dash} hint={interviews.error ? 'Could not load' : 'Next 7 days'} onClick={() => openTab('interviews')} />
         {access.talent && <Stat label="At offer stage" value={rows ? inStage(3) : dash} onClick={() => openTab('offers')} />}
       </section>
 
       <div className="mt-7 flex flex-wrap gap-x-12 gap-y-8">
         <div className="min-w-0 flex-[999_1_460px] space-y-8">
-          {(feedback.length > 0 || myReqs.length > 0) && (
-            <section>
-              <h2 className="text-base font-semibold text-[#16181d]">Waiting on you</h2>
+          {
+            <section className="hx-card p-5">
+              <h2 className="text-base font-semibold text-[#16181d]">Needs your attention</h2>
               <ul>
+                {!feedback.length && !myReqs.length && <li className="py-4 text-sm text-slate-500">No personal approvals or interview feedback waiting.</li>}
                 {feedback.map((i) => <Row key={i.id} title="Give interview feedback" detail={`${i.candidateName} · ${i.round}`} action="Add feedback" onClick={() => { try { sessionStorage.setItem(TAB_KEY, 'interviews'); } catch { /* first view */ } onNavigate('my-hiring'); }} />)}
                 {myReqs.slice(0, 5).map((r) => <Row key={r.id} title="Hiring request needs you" detail={`${r.positionTitle} · ${r.departmentName}`} action="Review" onClick={() => onNavigate('talent-acquisition-requisitions')} />)}
               </ul>
             </section>
-          )}
-          <section><FlowTasks onOpenTab={openTab} onChanged={() => { flow.reload(); board.reload(); }} /></section>
+          }
+          <section className="hx-card p-5"><FlowTasks onOpenTab={openTab} onChanged={() => { flow.reload(); board.reload(); }} /></section>
           {access.talent && (
-            <section>
+            <section className="hx-card p-5">
               <div className="mb-2 flex items-center justify-between">
                 <h2 className="text-base font-semibold text-[#16181d]">Pipeline</h2>
                 <button type="button" onClick={() => onNavigate('talent-acquisition-pipeline')} className="cursor-pointer text-[13px] font-semibold text-[#3F3393] hover:underline">View candidates</button>
@@ -92,7 +95,7 @@ const HomeBody: React.FC<{ currentUser: User; access: HiringAccess; onNavigate: 
               {board.error ? <p className="text-sm text-rose-700" role="alert">{board.error}</p> : STAGES.map((s, i) => (
                 <div key={s} className="grid grid-cols-[96px_minmax(0,1fr)_36px] items-center gap-3 py-1.5 text-[13px]">
                   <span className="text-[#555b66]">{s}</span>
-                  <span className="h-1.5 rounded bg-[#eef0f2]"><span className="block h-1.5 rounded bg-[#3d434d]" style={{ width: `${(inStage(i) / max) * 100}%` }} /></span>
+                  <span className="h-1.5 rounded bg-[#eef0f2]"><span className="block h-1.5 rounded bg-[#4C3EB0]" style={{ width: `${(inStage(i) / max) * 100}%` }} /></span>
                   <b className="text-right font-semibold tabular-nums">{rows ? inStage(i) : dash}</b>
                 </div>
               ))}
@@ -100,7 +103,7 @@ const HomeBody: React.FC<{ currentUser: User; access: HiringAccess; onNavigate: 
           )}
         </div>
         <aside className="min-w-0 flex-[1_1_260px] space-y-8">
-          <section>
+          <section className="hx-card p-5">
             <div className="flex items-center justify-between">
               <h2 className="text-base font-semibold text-[#16181d]">Upcoming interviews</h2>
               <button type="button" aria-label="Refresh interviews" onClick={() => { interviews.reload(); board.reload(); flow.reload(); }} className="cursor-pointer rounded-md p-1.5 text-[#5c626d] hover:bg-[#f1f2f4]"><RefreshCw className="h-4 w-4" /></button>

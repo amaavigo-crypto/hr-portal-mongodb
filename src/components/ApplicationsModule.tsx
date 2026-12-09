@@ -105,8 +105,8 @@ export const ApplicationsModule: React.FC<{ currentUser: User }> = ({ currentUse
       {note && <div className="text-xs rounded-lg bg-amber-50 border border-amber-200 text-amber-800 px-3 py-2">{note}</div>}
 
       {canManage && settings && (
-        <section className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
-          <h3 className="text-sm font-bold text-slate-800">Connect your careers page</h3>
+        <details className="hx-card p-4 space-y-3" open={secret?true:undefined}>
+          <summary className="cursor-pointer text-sm font-semibold text-slate-800">Careers integration · advanced settings</summary>
           <p className="text-xs text-slate-500">
             Send a POST with JSON (name, email, mobile, designation, resumeUrl …) to this address from your site's form or server.
             Send the key in the <code>X-Webhook-Key</code> header, or list your site below to allow browser posts from it.
@@ -165,7 +165,7 @@ export const ApplicationsModule: React.FC<{ currentUser: User }> = ({ currentUse
           >
             Save settings
           </button>
-        </section>
+        </details>
       )}
 
       {canManage && (

@@ -16,7 +16,7 @@ export const HiringOnboarding: React.FC<{ currentUser: User }> = ({ currentUser 
   return (
     <div className="flex min-w-0 flex-1 flex-col">
       <div className="px-4 pt-4 sm:px-8">
-        <Segmented<View> label="Onboarding views" value={view} onChange={setView} options={[{ value: 'documents', label: 'New joiners' }, { value: 'joining', label: 'Joining' }]} />
+        <Segmented<View> label="Onboarding views" value={view} onChange={setView} options={[{ value: 'documents', label: 'Documents & accounts' }, { value: 'joining', label: 'Joining readiness' }]} />
       </div>
       {view === 'documents' ? <OnboardingModule currentUser={currentUser} /> : <div className="px-4 py-5 sm:px-8"><JoiningTab /></div>}
     </div>

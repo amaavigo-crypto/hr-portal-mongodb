@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { User } from '../types';
 import { Plus, RefreshCw, Settings } from 'lucide-react';
 import { CandidateDrawer, CandidatesTab } from './hiring/CandidatesTab';
@@ -40,22 +40,19 @@ export const HiringPipelineModule: React.FC<Props> = ({ currentUser, users, show
     try { return localStorage.getItem(CAND_VIEW_KEY) === 'list' ? 'list' : 'board'; } catch { return 'board'; }
   });
   const pickCandView = (v: CandView) => { setCandView(v); try { localStorage.setItem(CAND_VIEW_KEY, v); } catch { /* not remembered */ } };
-  // This screen opens on Applications, unless a task sent the person to a specific view.
-  const [landing, setLanding] = useState(() => !boot && !showApplications);
-  useEffect(() => { if (!showApplications && !boot) onShowApplications?.(true); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const tab: Tab = showApplications || landing ? 'applications' : own;
+  // Pipeline is the default; explicit application and task links still work.
+  const tab: Tab = showApplications ? 'applications' : own;
   const go = (t: Tab) => {
-    setLanding(false);
     if (t === 'applications') { onShowApplications?.(true); return; }
     setOwn(t);
     if (showApplications) onShowApplications?.(false);
   };
-  const [days, setDays] = useState(30);
+  const [days, setDays] = useState(0);
   const [openId, setOpenId] = useState<string | null>(null);
   const data = usePipelineData(days, refreshKey);
   const views: { value: Tab; label: string }[] = [
-    { value: 'applications', label: 'Applications' }, { value: 'interviews', label: 'Interviews' }, { value: 'offers', label: 'Offers' },
-    { value: 'referrals', label: 'Referrals' }, { value: 'ai', label: 'AI & duplicates' }, { value: 'candidates', label: 'Candidates' },
+    { value: 'candidates', label: 'Pipeline' }, { value: 'applications', label: 'Application inbox' }, { value: 'offers', label: 'Offers' },
+    { value: 'referrals', label: 'Referrals' }, { value: 'ai', label: 'AI & duplicates' }, ...(boot === 'interviews' || own === 'interviews' ? [{value:'interviews' as const,label:'Interviews'}] : []),
   ];
   const iconButton = 'inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border border-[#dfe1e5] bg-white text-[#3d434d] hover:border-[#4C3EB0]';
   return (

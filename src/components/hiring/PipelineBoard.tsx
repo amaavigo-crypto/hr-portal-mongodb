@@ -19,7 +19,7 @@ export const stageOf = (status: string): number | null => {
   return 0;
 };
 /** The board columns, left to right. */
-export const STAGES = ['Sourced', 'Screening', 'Interview', 'Offer', 'Joined'];
+export const STAGES = ['Applied', 'Screening', 'Interview', 'Offer', 'Joined'];
 
 const ago = (iso?: string) => {
   if (!iso) return '';
@@ -88,7 +88,7 @@ export const PipelineBoard: React.FC<{ d: PipelineData; onOpenCandidate: (id: st
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="hx-card flex flex-wrap items-center gap-2 p-3">
         <div className="relative min-w-[220px] max-w-sm flex-1"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden /><input className="h-9 w-full rounded-lg border border-[#dfe1e5] bg-white pl-9 pr-3 text-[13px] outline-none focus:border-[#4C3EB0]" placeholder="Search by name, email or role" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search candidates" /></div>
         <select className={SELECT} value={role} onChange={(e) => setRole(e.target.value)} aria-label="Role"><option value="">All roles</option>{roles.map((x) => <option key={x} value={x}>{x}</option>)}</select>
         {depts.length > 0 && <select className={SELECT} value={dept} onChange={(e) => setDept(e.target.value)} aria-label="Department"><option value="">All departments</option>{depts.map((x) => <option key={x} value={x}>{x}</option>)}</select>}
@@ -97,14 +97,15 @@ export const PipelineBoard: React.FC<{ d: PipelineData; onOpenCandidate: (id: st
       </div>
       {d.error && <p className="rounded-lg bg-[#fdeceb] px-4 py-3 text-sm text-[#b42318]" role="alert">{d.error}</p>}
 
+      <div className="flex items-center justify-between"><h3 className="font-semibold text-slate-900">Candidate pipeline</h3><span className="text-xs text-slate-500">{shown.length} candidates</span></div>
       <div className="flex gap-3 overflow-x-auto pb-2" aria-label="Candidates by stage">
         {STAGES.map((stage, i) => {
           const list = shown.filter((r) => stageOf(r.status) === i);
           return (
-            <section key={stage} className="flex min-w-[220px] flex-1 flex-col rounded-[10px] bg-[#f6f6f7] p-2">
+            <section key={stage} className={`hx-stage hx-stage-${i} flex min-w-[205px] flex-1 flex-col rounded-xl border p-2`}>
               <header className="flex items-center justify-between px-1.5 py-1.5">
                 <h3 className="text-[13px] font-semibold text-[#16181d]">{stage}</h3>
-                <span className="text-xs tabular-nums text-[#5c626d]">{list.length}</span>
+                <span className="rounded-full bg-white px-2 py-0.5 text-xs font-semibold tabular-nums text-slate-600">{list.length}</span>
               </header>
               <ul className="max-h-[62vh] min-h-40 space-y-2 overflow-y-auto">
                 {list.length === 0 && <li className="px-2 py-6 text-center text-xs text-[#5c626d]">{d.loading ? 'Loading…' : 'No candidates'}</li>}
