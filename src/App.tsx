@@ -58,6 +58,7 @@ import type { LibraryEntry } from './services/libraryService';
 import { isMarketingPath } from './landing/routes';
 
 // Big screens load when first opened, so the first page load stays small.
+const InventoryModule = lazyPage(() => import('./components/inventory/InventoryModule').then(m => m.InventoryModule));
 const PlatformAdminView = lazyPage(() => import('./components/PlatformAdminView').then((m) => m.PlatformAdminView));
 const AdminModule = lazyPage(() => import('./components/AdminModule').then((m) => m.AdminModule));
 const PolicySuggestionsDashboard = lazyPage(() => import('./components/PolicySuggestionsDashboard').then((m) => m.PolicySuggestionsDashboard));
@@ -730,6 +731,8 @@ export default function App() {
               <EmployeeModule currentUser={currentUser} canPick={!!currentUser.isCompanyAdmin || hasAnyPerm(currentUser.perms, ['lifecycle.manage', 'leave.manage'])} onOpenModule={handleSelectHRAgentModule} />
             </div>
           )}
+
+          {hrAgentModule === 'inventory' && currentUser && <InventoryModule key={currentUser.companyId + ':' + currentUser.id} currentUser={currentUser} />}
 
           {hrAgentModule === 'administration' && (
             <AdminModule currentUser={currentUser} company={session.kind === 'ready' ? session.company : (null as any)} />

@@ -568,6 +568,9 @@ async function exitComplete(w: Who, body: any): Promise<Result> {
   needManage(w);
   const e = await loadExit(w.cid, str(body?.uid, 128));
   if (!e || e.status !== 'APPROVED') return fail(409, 'The exit is not in its notice period.');
+  const inv = await db().collection('inventoryStates').doc(w.cid).get();
+  const outstandingAssets = (inv.data()?.rows || []).filter((x: any) => x.kind === 'asset' && x.employeeId === str(body?.uid, 128));
+  if (outstandingAssets.length) return fail(409, 'Recover or resolve outstanding inventory assets before completing the exit.');
   const t = clearanceTotals(e.clearance);
   if (!t.complete) return fail(409, `${t.pending} clearance item(s) are still pending.`);
   if (istToday() < e.lastWorkingDay && body?.early !== true) return fail(409, `The last working day is ${e.lastWorkingDay}. Complete the exit on or after that day.`);

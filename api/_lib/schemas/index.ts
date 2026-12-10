@@ -19,11 +19,12 @@ import { leave } from './leave.js';
 import { payroll } from './payroll.js';
 import { hiring } from './hiring.js';
 import { people } from './people.js';
+import { inventory } from './inventory.js';
 import { billing } from './billing.js';
 
 export { HIRING_KINDS, HRBP_KINDS } from './hiring.js';
 
-export const SCHEMAS: Record<string, Def> = { ...core, ...accounts, ...documents, ...employee, ...leave, ...payroll, ...hiring, ...people, ...billing };
+export const SCHEMAS: Record<string, Def> = { ...core, ...accounts, ...documents, ...employee, ...leave, ...payroll, ...hiring, ...people, ...billing, ...inventory };
 
 export type ValidationMode = 'off' | 'warn' | 'enforce';
 export function validationMode(): ValidationMode {

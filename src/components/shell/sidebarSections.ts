@@ -8,6 +8,7 @@ import { employeeNav, employeeNavItems } from '../employee/employeeNav';
 import { hrbpNav, hrbpNavItems } from '../hrbp/hrbpNav';
 import { perf, perfNav, perfNavItems } from '../perf/kit';
 import { taskNav, taskNavItems } from '../tasks/taskNav';
+import { inventoryNav, inventoryNavItems } from '../inventory/inventoryNav';
 import { wellbeingNav, wellbeingNavItems } from '../wellbeing/wellbeingNav';
 import { leaveService } from '../../services/leaveService';
 import { payrollService } from '../../services/payrollService';
@@ -21,7 +22,7 @@ import { wellbeingService } from '../../services/wellbeingService';
  * module page has mounted. These loaders build the same list the module page publishes (same item functions,
  * same server calls). Once the page mounts it publishes its own list, which replaces this one.
  */
-export type SectionModule = 'leave-management' | 'payroll' | 'people' | 'employee' | 'hrbp' | 'performance' | 'tasks' | 'wellbeing';
+export type SectionModule = 'leave-management' | 'payroll' | 'people' | 'employee' | 'hrbp' | 'performance' | 'tasks' | 'wellbeing' | 'inventory';
 
 const isAdmin = (u: User) => !!u.isCompanyAdmin;
 
@@ -55,6 +56,7 @@ const LOADERS: Record<SectionModule, { nav: Pick<ModuleNav, 'getState' | 'publis
       return taskNavItems((meta?.counts?.overdue || 0) + (meta?.counts?.review || 0));
     },
   },
+  inventory: { nav: inventoryNav, load: async (u) => inventoryNavItems(isAdmin(u) || hasAnyPerm(u.perms, ['inventory.manage','inventory.view','inventory.approve','inventory.recovery'])) },
   wellbeing: { nav: wellbeingNav, load: async () => { const me: any = await wellbeingService.me(); return me ? wellbeingNavItems(me.access) : []; } },
 };
 

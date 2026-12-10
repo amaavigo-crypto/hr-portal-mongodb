@@ -1,0 +1,8 @@
+# Inventory Management (pilot)
+Based on main 7f774d4; twelve inventory sections, existing violet theme and workspace tabs.
+Company admins can register categories, locations, vendors, individual assets and consumable stock. Assign assets, approve employee requests, recover and repair assets, and manage stock movements, purchase approvals and physical audit observations. Four permissions: inventory.manage, inventory.view, inventory.approve, inventory.recovery. Employee users can view their own assets and raise requests. Recovery proposals require independent approval and manual reconciliation; they do not debit payroll automatically.
+
+Inventory writes require MongoDB replica-set transactions. One bounded tenant aggregate (750 KB/5000 records), separate append-only events and idempotency receipts. Reports and exports are CSV. File links obey existing Library permissions. Employee 360 and audit trail integration are included; approved exit blocks new assignment and outstanding assets block exit completion. The exit check is not atomic with other lifecycle writers.
+
+Before using real data, run CI, verify staging and permission/tenant isolation, real Mongo transactions, concurrency, UI and lifecycle integration. Standalone engine tests were run on the local bundle. Full app build was not available in the local environment.
+Outstanding: scale beyond pilot storage, configurable approval chains, bulk Excel imports, lost-asset resolution, custom fields, QR scanning, automatic onboarding tasks, Home/Tasks/HRBP connections, automatic payroll posting and payment verification, automated warranty reminders, procurement reconciliation and subscription gating. No production certification.

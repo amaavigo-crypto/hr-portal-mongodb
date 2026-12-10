@@ -13,6 +13,7 @@ export const AUDIT_MODULES = [
   { key: 'performance', label: 'Performance' },
   { key: 'tasks', label: 'Tasks' },
   { key: 'wellbeing', label: 'Wellbeing' },
+  { key: 'inventory', label: 'Inventory' },
   { key: 'organisations', label: 'Organisations' },
 ] as const;
 
@@ -44,6 +45,7 @@ export const AUDIT_SOURCES = [
   { key: 'pmLog', timeField: 'at', kind: 'AUDIT' },
   { key: 'taskLog', timeField: 'at', kind: 'ACTIVITY' },
   /** Account-level (spans organisations): only group administrators see it. */
+  { key: 'inventoryEvents', timeField: 'at' },
   { key: 'accountAudit', timeField: 'at' },
 ] as const;
 
@@ -118,6 +120,8 @@ export function toAuditRow(source: AuditSourceKey, id: string, d: Record<string,
       return { ...base, module: 'performance', actorUid: text(d.actorUid), actorName: text(d.actor), record: text(d.ref), details: text(d.detail), at: text(d.at) };
     case 'taskLog':
       return { ...base, module: 'tasks', actorUid: text(d.byUid), actorName: text(d.byName), record: text(d.taskId), details: text(d.detail), at: text(d.at) };
+    case 'inventoryEvents':
+      return { ...base, module: 'inventory', actorUid: text(d.actor), record: text(d.target), details: text(d.note), at: text(d.at) };
     case 'accountAudit': {
       const { id: _id, accountId: _account, action: _action, by: _by, at: _at, ...rest } = d;
       return { ...base, module: 'organisations', actorUid: text(d.by), record: text(d.name || d.companyId || d.to), details: brief(Object.keys(rest).length ? rest : ''), at: text(d.at) };

@@ -17,6 +17,10 @@ export interface PermissionDef {
 }
 
 export const PERMISSIONS: PermissionDef[] = [
+  { key: 'inventory.manage', label: 'Manage inventory, assignments, repairs and procurement', group: 'Inventory' },
+  { key: 'inventory.view', label: 'View inventory and reports', group: 'Inventory' },
+  { key: 'inventory.approve', label: 'Approve inventory requests and purchases', group: 'Inventory' },
+  { key: 'inventory.recovery', label: 'Independently approve and reconcile asset recovery charges', group: 'Inventory' },
   // Document governance
   { key: 'doc.create', label: 'Create documents and versions', group: 'Documents', module: 'document-version-control' },
   { key: 'doc.review', label: 'Review, approve or reject versions', group: 'Documents', module: 'document-version-control' },

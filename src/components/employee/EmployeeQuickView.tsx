@@ -1,5 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Briefcase, FileCheck2, Network, Target, RefreshCw } from 'lucide-react';
+import { Package } from 'lucide-react';
+import { EmployeeAssets } from '../inventory/EmployeeAssets';
 import { lifecycleService } from '../../services/lifecycleService';
 import { pmService } from '../../services/pmService';
 import { taskService } from '../../services/taskService';
@@ -92,7 +94,8 @@ export const EmployeeQuickView:React.FC<{id:string;person:Person;manager?:{name:
         <ul className="e360-document-list">{docs.value.map(d=><li key={d.type}><span>{names[d.type]||d.label}</span><span className={`e360-doc-status e360-doc-${d.status}`}>{statuses[d.status]}</span></li>)}</ul>
         <p className="e360-quick-muted">Not all identity types are mandatory.</p>
       </>)}
-      {card('Performance & work',Target,2,<>
+      {card('Assigned assets',Package,2,<EmployeeAssets uid={uid} revision={revision}/>)}
+      {card('Performance & work',Target,3,<>
         {goals.state==='loading'?<p className="e360-quick-muted">Loading performance…</p>:goals.state==='unavailable'?<p className="e360-quick-muted">Performance data unavailable or restricted.</p>:progress===null?<p className="e360-quick-muted">No goals recorded this quarter.</p>:<div><div className="e360-progress-summary"><strong>{progress}%</strong><span>Goal progress · {goals.value.timeframe}</span></div><div className="e360-progress e360-progress-purple" role="progressbar" aria-label="Current quarter goal progress" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100}><span style={{width:`${progress}%`}}/></div><p className="e360-quick-muted">{goalRows.length} current-quarter goal{goalRows.length===1?'':'s'}</p></div>}
         <div className="e360-work-summary"><Briefcase size={16} aria-hidden/><div><strong>{tasks.state==='ready'?`${tasks.value.items.length}${tasks.value.truncated?'+':''} open tasks`:tasks.state==='loading'?'Loading tasks…':'Task data unavailable or restricted'}</strong>{tasks.state==='ready'&&<small>{new Set(tasks.value.items.map(t=>t.projectId).filter(Boolean)).size}{tasks.value.truncated?'+':''} project boards with open tasks</small>}</div></div>
       </>)}

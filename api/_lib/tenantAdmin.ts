@@ -18,6 +18,7 @@ import { cutoffAt, effectiveFeatures, isExpired, offersCycle } from '../../share
 import { randomBytes } from 'node:crypto';
 import type { DocumentReference, Firestore, Query } from 'firebase-admin/firestore';
 import { FieldValue } from './fieldValue.js';
+import { routeInventory } from './inventoryApi.js';
 import { removeCompanyLibraryFiles } from './libraryApi.js';
 import { auditTrailRoute } from './auditTrailApi.js';
 import { routeData } from './dataApi.js';
@@ -1231,6 +1232,7 @@ export async function routeTenant(r: TenantRequest): Promise<TenantResult> {
 
     // Browser data access (used instead of direct Firestore reads/writes when the database is MongoDB).
     // Lives under /api/tenant so it does not use up another Vercel function slot.
+    if (action.startsWith('inventory-')) return await routeInventory({ method: r.method, action, body: b, headers });
     if (action.startsWith('data-')) return await routeData({ method: r.method, action, body, headers });
 
     // Every module's history in one list (Company Admins only; see auditTrailApi.ts).

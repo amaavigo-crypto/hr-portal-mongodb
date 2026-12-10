@@ -52,6 +52,8 @@ import { OrgSwitcher } from './OrgSwitcher';
 import { payrollNav } from './payroll/payrollNav';
 import { peopleNav } from './lifecycle/peopleNav';
 import { hrbpNav } from './hrbp/hrbpNav';
+import { Boxes } from 'lucide-react';
+import { inventoryNav, inventoryNavItems } from './inventory/inventoryNav';
 import { wellbeingNav } from './wellbeing/wellbeingNav';
 import { perfNav } from './perf/kit';
 import { taskNav } from './tasks/taskNav';
@@ -68,6 +70,7 @@ import { AskHrPanel, openAskHr } from './assistant/AskHrPanel';
 import { hasPlanFeature, planAllows } from '../utils/planAccess';
 
 export type HRAgentModule =
+  | 'inventory'
   | 'home'
   | 'talent-hiring'
   | 'policies'
@@ -163,7 +166,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
   // Auto-redirect if currently selected module is not permitted
   useEffect(() => {
     if (!planAllows(features, activeModule)) { onSelectModule('home'); return; }
-    if (activeModule === 'home' || activeModule === 'policies') return;
+    if (activeModule === 'home' || activeModule === 'policies' || activeModule === 'inventory') return;
     if (activeModule === 'administration' || activeModule === 'leave-management' || activeModule === 'payroll' || activeModule === 'people' || activeModule === 'employee' || activeModule === 'my-hiring' || activeModule === 'hrbp' || activeModule === 'performance' || activeModule === 'tasks' || activeModule === 'hiring-automation' || activeModule === 'wellbeing' || activeModule === 'audit-trail') return;
     if (activeModule === 'document-version-control' && !hasDocGovAccess && hasTalentAccess) {
       onSelectModule('talent-acquisition-overview');
@@ -200,6 +203,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
     { id: 'hrbp', label: 'HR Business Partner', show: true },
     { id: 'performance', label: 'Performance', show: true },
     { id: 'tasks', label: 'Tasks', show: true },
+    { id: 'inventory', label: 'Inventory Management', show: true },
     { id: 'wellbeing', label: 'Wellbeing', show: true },
     { id: 'people', label: 'People', show: true },
     { id: 'employee', label: 'Employee', show: true },
@@ -215,6 +219,8 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
   const taskState = taskNav.useNav();
   const hrbpState = hrbpNav.useNav();
   const wellbeingState = wellbeingNav.useNav();
+  const inventoryState = inventoryNav.useNav();
+  useEffect(() => { inventoryNav.publish(inventoryNavItems(!!currentUser.isCompanyAdmin || hasAnyPerm(currentUser.perms, ['inventory.manage','inventory.view','inventory.approve','inventory.recovery']))); }, [currentUser.companyId, currentUser.id, currentUser.isCompanyAdmin, currentUser.perms]);
   const employeeState = employeeNav.useNav();
   const labelOf = (nav: { resolve: (s: string, i: any[]) => string }, st: { section: string; items: { key: string; label: string }[] }) => {
     if (!st.items.length) return '';
@@ -234,6 +240,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
     else if (activeModule === 'performance') page = labelOf(perfNav, pmState);
     else if (activeModule === 'tasks') page = labelOf(taskNav, taskState);
     else if (activeModule === 'hrbp') page = labelOf(hrbpNav, hrbpState);
+    else if (activeModule === 'inventory') page = labelOf(inventoryNav, inventoryState);
     else if (activeModule === 'wellbeing') page = labelOf(wellbeingNav, wellbeingState);
     else if (activeModule === 'employee') page = labelOf(employeeNav, employeeState);
     return { section: pageTitle, page };
@@ -247,6 +254,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
     performance: { setSection: (x) => perfNav.setSection(x), st: pmState, resolve: perfNav.resolve },
     tasks: { setSection: (x) => taskNav.setSection(x), st: taskState, resolve: taskNav.resolve },
     hrbp: { setSection: (x) => hrbpNav.setSection(x), st: hrbpState, resolve: hrbpNav.resolve },
+    inventory: { setSection: (x) => inventoryNav.setSection(x), st: inventoryState, resolve: inventoryNav.resolve },
     wellbeing: { setSection: (x) => wellbeingNav.setSection(x), st: wellbeingState, resolve: wellbeingNav.resolve },
     employee: { setSection: (x) => employeeNav.setSection(x), st: employeeState, resolve: employeeNav.resolve },
   };
@@ -269,7 +277,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
   const tabAllowed = (m: string) => m === 'home' || (m === 'audit-trail' && !!currentUser.isCompanyAdmin) || pages.some((p) => p.id === m);
   const MODULE_ICONS: Record<string, React.FC<{ className?: string }>> = {
     home: Home, policies: FileCheck2, 'document-version-control': Layers, 'leave-management': CalendarDays, payroll: Wallet, people: Users,
-    employee: Contact, hrbp: Layers, performance: Target, tasks: ListChecks, wellbeing: Gamepad2, administration: Settings2, 'audit-trail': ClipboardList,
+    employee: Contact, hrbp: Layers, performance: Target, tasks: ListChecks, inventory: Boxes, wellbeing: Gamepad2, administration: Settings2, 'audit-trail': ClipboardList,
   };
   const iconForModule = (m: string) => MODULE_ICONS[m] || (isHiringModule(m as HRAgentModule) ? (m === 'talent-acquisition-applications' || m === 'talent-acquisition-pipeline' ? UserCheck : Briefcase) : LayoutDashboard);
   // Search: every page, plus the sections of modules that have published them.
@@ -749,6 +757,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
                   { key: 'hrbp' as const, title: 'HR Business Partner', sub: (hasAnyPerm(currentUser.perms, ['hrbp.manage', 'hrbp.view']) || !!currentUser.isCompanyAdmin) ? 'Org, talent, engagement & succession' : 'Surveys, recognition, learning & wellness', Icon: Layers, show: true },
                   { key: 'performance' as const, title: 'Performance', sub: 'Targets, reviews, check-ins & growth', Icon: Check, show: true },
                   { key: 'tasks' as const, title: 'Tasks', sub: 'My tasks, boards & dashboards', Icon: ListChecks, show: true },
+                  { key: 'inventory' as const, title: 'Inventory Management', sub: 'Assets, stock and procurement', Icon: Boxes, show: true },
                   { key: 'wellbeing' as const, title: 'Wellbeing', sub: 'Short games for a break', Icon: Gamepad2, show: true },
                 ]).filter((m) => m.show && inPlan(m.key)).map((m) => (
                   <React.Fragment key={m.key}>
@@ -782,6 +791,9 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
                   )}
                   {m.key === 'hrbp' && openGroup === 'hrbp' && (
                     <ModuleSubNav highlight={activeModule === 'hrbp'} nav={hrbpNav} label="HR Business Partner sections" variant="sidebar" idPrefix="nav-submodule-hrbp" onNavigate={() => openSection('hrbp')} />
+                  )}
+                  {m.key === 'inventory' && openGroup === 'inventory' && (
+                    <ModuleSubNav highlight={activeModule === 'inventory'} nav={inventoryNav} label="Inventory sections" variant="sidebar" idPrefix="nav-submodule-inventory" onNavigate={() => openSection('inventory')} />
                   )}
                   {m.key === 'wellbeing' && openGroup === 'wellbeing' && (
                     <ModuleSubNav highlight={activeModule === 'wellbeing'} nav={wellbeingNav} label="Wellbeing sections" variant="sidebar" idPrefix="nav-submodule-wellbeing" onNavigate={() => openSection('wellbeing')} />
