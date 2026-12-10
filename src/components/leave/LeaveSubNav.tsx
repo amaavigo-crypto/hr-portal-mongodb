@@ -12,10 +12,10 @@ export const LEAVE_ICON: Record<LeaveSection, React.FC<{ className?: string }>> 
  * variant "sidebar": indented list under "Leave & Attendance" in the app sidebar (matches the Talent Acquisition sub-menu).
  * variant "pills": horizontal pills at the top of the page, for screens that have no sidebar (employee portal).
  */
-export const LeaveSubNav: React.FC<{ variant: 'sidebar' | 'pills'; onNavigate?: () => void; counts?: Partial<Record<LeaveSection, number>> }> = ({ variant, onNavigate, counts }) => {
+export const LeaveSubNav: React.FC<{ variant: 'sidebar' | 'pills'; onNavigate?: () => void; counts?: Partial<Record<LeaveSection, number>>; highlight?: boolean }> = ({ variant, onNavigate, counts, highlight = true }) => {
   const { section, items } = useLeaveNav();
   if (items.length === 0) return null;
-  const active = resolveSection(section, items);
+  const active = highlight ? resolveSection(section, items) : null;
   const go = (k: LeaveSection) => { leaveNav.setSection(k); onNavigate?.(); };
 
   if (variant === 'pills') {

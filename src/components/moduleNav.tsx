@@ -64,14 +64,14 @@ const groupItems = (items: NavItem[]) => {
   return groups;
 };
 
-export const ModuleSubNav: React.FC<{ nav: ModuleNav; label: string; variant: 'sidebar' | 'pills'; onNavigate?: () => void; idPrefix?: string; counts?: Record<string, number> }> = ({ nav, label, variant, onNavigate, idPrefix, counts }) => {
+export const ModuleSubNav: React.FC<{ nav: ModuleNav; label: string; variant: 'sidebar' | 'pills'; onNavigate?: () => void; idPrefix?: string; counts?: Record<string, number>; highlight?: boolean }> = ({ nav, label, variant, onNavigate, idPrefix, counts, highlight = true }) => {
   const nav0 = nav.useNav();
   // Counts given by the app (kept fresh in the background) win over the numbers a screen published when it opened.
   const items = nav0.items.map((i) => ({ ...i, badge: counts?.[i.key] ?? i.badge }));
   const section = nav0.section;
   // Groups start closed and only open when the person clicks their header.
   const [opened, setOpened] = useState<Record<string, boolean>>({});
-  const active = items.length ? nav.resolve(section, items) : '';
+  const active = items.length && highlight ? nav.resolve(section, items) : '';
   if (items.length === 0) return null;
   const go = (k: string) => { nav.setSection(k); onNavigate?.(); };
 

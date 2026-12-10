@@ -56,6 +56,7 @@ import { wellbeingNav } from './wellbeing/wellbeingNav';
 import { perfNav } from './perf/kit';
 import { taskNav } from './tasks/taskNav';
 import { employeeNav } from './employee/employeeNav';
+import { ensureSections, type SectionModule } from './shell/sidebarSections';
 import {
   hasModulePermission,
   getAuthorizationLabel,
@@ -145,19 +146,19 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
   // where the Ask HR button sits in the desktop and small-screen top bars
   const [askHrSlot, setAskHrSlot] = useState<HTMLElement | null>(null);
   const [askHrMobileSlot, setAskHrMobileSlot] = useState<HTMLElement | null>(null);
-  const [isLeaveExpanded, setIsLeaveExpanded] = useState<boolean>(true);
-  const [isPayrollExpanded, setIsPayrollExpanded] = useState<boolean>(true);
-  const [isPeopleExpanded, setIsPeopleExpanded] = useState<boolean>(true);
-  const [isEmployeeExpanded, setIsEmployeeExpanded] = useState<boolean>(true);
-  const [isHrbpExpanded, setIsHrbpExpanded] = useState<boolean>(true);
-  const [isPmExpanded, setIsPmExpanded] = useState<boolean>(true);
-  const [isTaskExpanded, setIsTaskExpanded] = useState<boolean>(true);
-  const [isWellbeingExpanded, setIsWellbeingExpanded] = useState<boolean>(true);
+  // Which module dropdown is open in the sidebar. Clicking a module only opens its dropdown; a section opens the page.
+  const [openGroup, setOpenGroup] = useState<string | null>(activeModule);
+  useEffect(() => { setOpenGroup(activeModule); }, [activeModule]);
+  const toggleGroup = (key: SectionModule) => {
+    setOpenGroup((g) => (g === key ? null : key));
+    void ensureSections(key, currentUser);
+  };
   // Counts of what is waiting for this person, shown on the module titles and their sections.
   const badges = useNavBadges();
 
   // Mobile sidebar drawer state
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState<boolean>(false);
+  const openSection = (key: SectionModule) => { onSelectModule(key); setIsMobileSidebarOpen(false); };
 
   // Auto-redirect if currently selected module is not permitted
   useEffect(() => {
@@ -665,12 +666,9 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
                 <button
                   id="nav-module-leave-management"
                   type="button"
-                  onClick={() => {
-                    onSelectModule('leave-management');
-                    setIsLeaveExpanded(true);
-                    setIsMobileSidebarOpen(false);
-                  }}
-                  className={`w-full ${activeModule === 'leave-management' ? 'pl-3 pr-10' : 'px-3'} py-2.5 rounded-xl border flex items-center justify-between text-left transition-all cursor-pointer ${
+                  onClick={() => toggleGroup('leave-management')}
+                  aria-expanded={openGroup === 'leave-management'}
+                  className={`w-full pl-3 pr-10 py-2.5 rounded-xl border flex items-center justify-between text-left transition-all cursor-pointer ${
                     activeModule === 'leave-management'
                       ? 'bg-gradient-to-r from-[#5931c8] to-[#7546df] border-transparent text-white shadow-lg shadow-black/30'
                       : 'bg-transparent border-transparent text-slate-200 hover:bg-white/10'
@@ -693,25 +691,12 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
                   </div>
                   <NavBadge tone="dark" count={sumOf(badges.leave)} className="ml-1.5" />
                 </button>
-                {activeModule !== 'leave-management' && <ChevronDown aria-hidden className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-300" />}
-                {activeModule === 'leave-management' && (
-                  <button
-                    id="nav-module-leave-toggle"
-                    type="button"
-                    onClick={() => setIsLeaveExpanded((v) => !v)}
-                    aria-expanded={isLeaveExpanded}
-                    aria-label={isLeaveExpanded ? 'Hide leave sections' : 'Show leave sections'}
-                    title={isLeaveExpanded ? 'Hide sections' : 'Show sections'}
-                    className="absolute right-1.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-lg flex items-center justify-center text-white/80 hover:bg-white/10 cursor-pointer"
-                  >
-                    {isLeaveExpanded ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-                  </button>
-                )}
+                <ChevronDown aria-hidden className={`pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 transition-transform ${openGroup === 'leave-management' ? 'text-white/80' : '-rotate-90 text-slate-300'}`} />
                 </div>
 
                 {/* Leave sections (Today, My leave, Attendance, Team calendar, Approvals, Manage) */}
-                {activeModule === 'leave-management' && isLeaveExpanded && (
-                  <LeaveSubNav variant="sidebar" counts={badges.leave} onNavigate={() => setIsMobileSidebarOpen(false)} />
+                {openGroup === 'leave-management' && (
+                  <LeaveSubNav highlight={activeModule === 'leave-management'} variant="sidebar" counts={badges.leave} onNavigate={() => openSection('leave-management')} />
                 )}
                 </>)}
 
@@ -723,12 +708,9 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
                 <button
                   id="nav-module-payroll"
                   type="button"
-                  onClick={() => {
-                    onSelectModule('payroll');
-                    setIsPayrollExpanded(true);
-                    setIsMobileSidebarOpen(false);
-                  }}
-                  className={`w-full ${activeModule === 'payroll' ? 'pl-3 pr-10' : 'px-3'} py-2.5 rounded-xl border flex items-center justify-between text-left transition-all cursor-pointer ${
+                  onClick={() => toggleGroup('payroll')}
+                  aria-expanded={openGroup === 'payroll'}
+                  className={`w-full pl-3 pr-10 py-2.5 rounded-xl border flex items-center justify-between text-left transition-all cursor-pointer ${
                     activeModule === 'payroll'
                       ? 'bg-gradient-to-r from-[#5931c8] to-[#7546df] border-transparent text-white shadow-lg shadow-black/30'
                       : 'bg-transparent border-transparent text-slate-200 hover:bg-white/10'
@@ -751,24 +733,11 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
                   </div>
                   <NavBadge tone="dark" count={sumOf(badges.payroll)} className="ml-1.5" />
                 </button>
-                {activeModule !== 'payroll' && <ChevronDown aria-hidden className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-300" />}
-                {activeModule === 'payroll' && (
-                  <button
-                    id="nav-module-payroll-toggle"
-                    type="button"
-                    onClick={() => setIsPayrollExpanded((v) => !v)}
-                    aria-expanded={isPayrollExpanded}
-                    aria-label={isPayrollExpanded ? 'Hide payroll sections' : 'Show payroll sections'}
-                    title={isPayrollExpanded ? 'Hide sections' : 'Show sections'}
-                    className="absolute right-1.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-lg flex items-center justify-center text-white/80 hover:bg-white/10 cursor-pointer"
-                  >
-                    {isPayrollExpanded ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-                  </button>
-                )}
+                <ChevronDown aria-hidden className={`pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 transition-transform ${openGroup === 'payroll' ? 'text-white/80' : '-rotate-90 text-slate-300'}`} />
                 </div>
 
-                {activeModule === 'payroll' && isPayrollExpanded && (
-                  <ModuleSubNav nav={payrollNav} counts={badges.payroll} label="Payroll sections" variant="sidebar" idPrefix="nav-submodule-payroll" onNavigate={() => setIsMobileSidebarOpen(false)} />
+                {openGroup === 'payroll' && (
+                  <ModuleSubNav highlight={activeModule === 'payroll'} nav={payrollNav} counts={badges.payroll} label="Payroll sections" variant="sidebar" idPrefix="nav-submodule-payroll" onNavigate={() => openSection('payroll')} />
                 )}
                 </>)}
 
@@ -787,15 +756,9 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
                   <button
                     id={`nav-module-${m.key}`}
                     type="button"
-                    onClick={() => {
-                      onSelectModule(m.key);
-                      if (m.key === 'hrbp') setIsHrbpExpanded(true);
-                      if (m.key === 'performance') setIsPmExpanded(true);
-                      if (m.key === 'tasks') setIsTaskExpanded(true);
-                      if (m.key === 'wellbeing') setIsWellbeingExpanded(true);
-                      setIsMobileSidebarOpen(false);
-                    }}
-                    className={`w-full ${activeModule === m.key ? (m.key === 'hrbp' || m.key === 'performance' || m.key === 'tasks' || m.key === 'wellbeing' ? 'pl-3 pr-10' : 'pl-3 pr-3') : 'px-3'} py-2.5 rounded-xl border flex items-center justify-between text-left transition-all cursor-pointer ${
+                    onClick={() => toggleGroup(m.key)}
+                    aria-expanded={openGroup === m.key}
+                    className={`w-full pl-3 pr-10 py-2.5 rounded-xl border flex items-center justify-between text-left transition-all cursor-pointer ${
                       activeModule === m.key ? 'bg-gradient-to-r from-[#5931c8] to-[#7546df] border-transparent text-white shadow-lg shadow-black/30' : 'bg-transparent border-transparent text-slate-200 hover:bg-white/10'
                     }`}
                   >
@@ -809,74 +772,19 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
                       </div>
                     </div>
                   </button>
-                  {m.key === 'hrbp' && activeModule !== 'hrbp' && <ChevronDown aria-hidden className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-300" />}
-                  {m.key === 'hrbp' && activeModule === 'hrbp' && (
-                    <button
-                      id="nav-module-hrbp-toggle"
-                      type="button"
-                      onClick={() => setIsHrbpExpanded((v) => !v)}
-                      aria-expanded={isHrbpExpanded}
-                      aria-label={isHrbpExpanded ? 'Hide HR Business Partner sections' : 'Show HR Business Partner sections'}
-                      title={isHrbpExpanded ? 'Hide sections' : 'Show sections'}
-                      className="absolute right-1.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-lg flex items-center justify-center text-white/80 hover:bg-white/10 cursor-pointer"
-                    >
-                      {isHrbpExpanded ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-                    </button>
-                  )}
-                  {m.key === 'performance' && activeModule !== 'performance' && <ChevronDown aria-hidden className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-300" />}
-                  {m.key === 'performance' && activeModule === 'performance' && (
-                    <button
-                      id="nav-module-performance-toggle"
-                      type="button"
-                      onClick={() => setIsPmExpanded((v) => !v)}
-                      aria-expanded={isPmExpanded}
-                      aria-label={isPmExpanded ? 'Hide Performance sections' : 'Show Performance sections'}
-                      title={isPmExpanded ? 'Hide sections' : 'Show sections'}
-                      className="absolute right-1.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-lg flex items-center justify-center text-white/80 hover:bg-white/10 cursor-pointer"
-                    >
-                      {isPmExpanded ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-                    </button>
-                  )}
-                  {m.key === 'tasks' && activeModule !== 'tasks' && <ChevronDown aria-hidden className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-300" />}
-                  {m.key === 'tasks' && activeModule === 'tasks' && (
-                    <button
-                      id="nav-module-tasks-toggle"
-                      type="button"
-                      onClick={() => setIsTaskExpanded((v) => !v)}
-                      aria-expanded={isTaskExpanded}
-                      aria-label={isTaskExpanded ? 'Hide Tasks sections' : 'Show Tasks sections'}
-                      title={isTaskExpanded ? 'Hide sections' : 'Show sections'}
-                      className="absolute right-1.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-lg flex items-center justify-center text-white/80 hover:bg-white/10 cursor-pointer"
-                    >
-                      {isTaskExpanded ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-                    </button>
-                  )}
-                  {m.key === 'wellbeing' && activeModule !== 'wellbeing' && <ChevronDown aria-hidden className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-300" />}
-                  {m.key === 'wellbeing' && activeModule === 'wellbeing' && (
-                    <button
-                      id="nav-module-wellbeing-toggle"
-                      type="button"
-                      onClick={() => setIsWellbeingExpanded((v) => !v)}
-                      aria-expanded={isWellbeingExpanded}
-                      aria-label={isWellbeingExpanded ? 'Hide Wellbeing sections' : 'Show Wellbeing sections'}
-                      title={isWellbeingExpanded ? 'Hide sections' : 'Show sections'}
-                      className="absolute right-1.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-lg flex items-center justify-center text-white/80 hover:bg-white/10 cursor-pointer"
-                    >
-                      {isWellbeingExpanded ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-                    </button>
-                  )}
+                  <ChevronDown aria-hidden className={`pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 transition-transform ${openGroup === m.key ? 'text-white/80' : '-rotate-90 text-slate-300'}`} />
                   </div>
-                  {m.key === 'performance' && activeModule === 'performance' && isPmExpanded && (
-                    <ModuleSubNav nav={perfNav} label="Performance sections" variant="sidebar" idPrefix="nav-submodule-performance" onNavigate={() => setIsMobileSidebarOpen(false)} />
+                  {m.key === 'performance' && openGroup === 'performance' && (
+                    <ModuleSubNav highlight={activeModule === 'performance'} nav={perfNav} label="Performance sections" variant="sidebar" idPrefix="nav-submodule-performance" onNavigate={() => openSection('performance')} />
                   )}
-                  {m.key === 'tasks' && activeModule === 'tasks' && isTaskExpanded && (
-                    <ModuleSubNav nav={taskNav} label="Tasks sections" variant="sidebar" idPrefix="nav-submodule-tasks" onNavigate={() => setIsMobileSidebarOpen(false)} />
+                  {m.key === 'tasks' && openGroup === 'tasks' && (
+                    <ModuleSubNav highlight={activeModule === 'tasks'} nav={taskNav} label="Tasks sections" variant="sidebar" idPrefix="nav-submodule-tasks" onNavigate={() => openSection('tasks')} />
                   )}
-                  {m.key === 'hrbp' && activeModule === 'hrbp' && isHrbpExpanded && (
-                    <ModuleSubNav nav={hrbpNav} label="HR Business Partner sections" variant="sidebar" idPrefix="nav-submodule-hrbp" onNavigate={() => setIsMobileSidebarOpen(false)} />
+                  {m.key === 'hrbp' && openGroup === 'hrbp' && (
+                    <ModuleSubNav highlight={activeModule === 'hrbp'} nav={hrbpNav} label="HR Business Partner sections" variant="sidebar" idPrefix="nav-submodule-hrbp" onNavigate={() => openSection('hrbp')} />
                   )}
-                  {m.key === 'wellbeing' && activeModule === 'wellbeing' && isWellbeingExpanded && (
-                    <ModuleSubNav nav={wellbeingNav} label="Wellbeing sections" variant="sidebar" idPrefix="nav-submodule-wellbeing" onNavigate={() => setIsMobileSidebarOpen(false)} />
+                  {m.key === 'wellbeing' && openGroup === 'wellbeing' && (
+                    <ModuleSubNav highlight={activeModule === 'wellbeing'} nav={wellbeingNav} label="Wellbeing sections" variant="sidebar" idPrefix="nav-submodule-wellbeing" onNavigate={() => openSection('wellbeing')} />
                   )}
                   </React.Fragment>
                 ))}
@@ -889,12 +797,9 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
                 <button
                   id="nav-module-people"
                   type="button"
-                  onClick={() => {
-                    onSelectModule('people');
-                    setIsPeopleExpanded(true);
-                    setIsMobileSidebarOpen(false);
-                  }}
-                  className={`w-full ${activeModule === 'people' ? 'pl-3 pr-10' : 'px-3'} py-2.5 rounded-xl border flex items-center justify-between text-left transition-all cursor-pointer ${
+                  onClick={() => toggleGroup('people')}
+                  aria-expanded={openGroup === 'people'}
+                  className={`w-full pl-3 pr-10 py-2.5 rounded-xl border flex items-center justify-between text-left transition-all cursor-pointer ${
                     activeModule === 'people'
                       ? 'bg-gradient-to-r from-[#5931c8] to-[#7546df] border-transparent text-white shadow-lg shadow-black/30'
                       : 'bg-transparent border-transparent text-slate-200 hover:bg-white/10'
@@ -917,24 +822,11 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
                   </div>
                   <NavBadge tone="dark" count={sumOf(badges.people)} className="ml-1.5" />
                 </button>
-                {activeModule !== 'people' && <ChevronDown aria-hidden className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-300" />}
-                {activeModule === 'people' && (
-                  <button
-                    id="nav-module-people-toggle"
-                    type="button"
-                    onClick={() => setIsPeopleExpanded((v) => !v)}
-                    aria-expanded={isPeopleExpanded}
-                    aria-label={isPeopleExpanded ? 'Hide people sections' : 'Show people sections'}
-                    title={isPeopleExpanded ? 'Hide sections' : 'Show sections'}
-                    className="absolute right-1.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-lg flex items-center justify-center text-white/80 hover:bg-white/10 cursor-pointer"
-                  >
-                    {isPeopleExpanded ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-                  </button>
-                )}
+                <ChevronDown aria-hidden className={`pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 transition-transform ${openGroup === 'people' ? 'text-white/80' : '-rotate-90 text-slate-300'}`} />
                 </div>
 
-                {activeModule === 'people' && isPeopleExpanded && (
-                  <ModuleSubNav nav={peopleNav} counts={badges.people} label="People sections" variant="sidebar" idPrefix="nav-submodule-people" onNavigate={() => setIsMobileSidebarOpen(false)} />
+                {openGroup === 'people' && (
+                  <ModuleSubNav highlight={activeModule === 'people'} nav={peopleNav} counts={badges.people} label="People sections" variant="sidebar" idPrefix="nav-submodule-people" onNavigate={() => openSection('people')} />
                 )}
                 </>)}
 
@@ -945,12 +837,9 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
                 <button
                   id="nav-module-employee"
                   type="button"
-                  onClick={() => {
-                    onSelectModule('employee');
-                    setIsEmployeeExpanded(true);
-                    setIsMobileSidebarOpen(false);
-                  }}
-                  className={`w-full ${activeModule === 'employee' ? 'pl-3 pr-10' : 'px-3'} py-2.5 rounded-xl border flex items-center justify-between text-left transition-all cursor-pointer ${
+                  onClick={() => toggleGroup('employee')}
+                  aria-expanded={openGroup === 'employee'}
+                  className={`w-full pl-3 pr-10 py-2.5 rounded-xl border flex items-center justify-between text-left transition-all cursor-pointer ${
                     activeModule === 'employee'
                       ? 'bg-gradient-to-r from-[#5931c8] to-[#7546df] border-transparent text-white shadow-lg shadow-black/30'
                       : 'bg-transparent border-transparent text-slate-200 hover:bg-white/10'
@@ -973,24 +862,11 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
                   </div>
                   <NavBadge tone="dark" count={sumOf(badges.employee)} className="ml-1.5" />
                 </button>
-                {activeModule !== 'employee' && <ChevronDown aria-hidden className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-300" />}
-                {activeModule === 'employee' && (
-                  <button
-                    id="nav-module-employee-toggle"
-                    type="button"
-                    onClick={() => setIsEmployeeExpanded((v) => !v)}
-                    aria-expanded={isEmployeeExpanded}
-                    aria-label={isEmployeeExpanded ? 'Hide employee sections' : 'Show employee sections'}
-                    title={isEmployeeExpanded ? 'Hide sections' : 'Show sections'}
-                    className="absolute right-1.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-lg flex items-center justify-center text-white/80 hover:bg-white/10 cursor-pointer"
-                  >
-                    {isEmployeeExpanded ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-                  </button>
-                )}
+                <ChevronDown aria-hidden className={`pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 transition-transform ${openGroup === 'employee' ? 'text-white/80' : '-rotate-90 text-slate-300'}`} />
                 </div>
 
-                {activeModule === 'employee' && isEmployeeExpanded && (
-                  <ModuleSubNav nav={employeeNav} counts={badges.employee} label="Employee sections" variant="sidebar" idPrefix="nav-submodule-employee" onNavigate={() => setIsMobileSidebarOpen(false)} />
+                {openGroup === 'employee' && (
+                  <ModuleSubNav highlight={activeModule === 'employee'} nav={employeeNav} counts={badges.employee} label="Employee sections" variant="sidebar" idPrefix="nav-submodule-employee" onNavigate={() => openSection('employee')} />
                 )}
 
                 {/* ---------------------------------------------------- */}
