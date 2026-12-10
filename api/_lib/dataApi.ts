@@ -96,7 +96,8 @@ const holdsAny = (c: AuthContext, perms: string[]) => isActive(c) && perms.some(
 function allowed(c: AuthContext, rule: string[] | 'member' | false | undefined): boolean {
   if (rule === undefined || rule === 'member') return isActive(c);
   if (rule === false) return false;
-  return holdsAny(c, rule);
+  // The company admin has every access (the plan check still applies).
+  return (c.isCompanyAdmin && isActive(c)) || holdsAny(c, rule);
 }
 
 /** People who may read the whole company audit trail. Everyone else reads only the entries about their own actions. */
@@ -169,7 +170,7 @@ async function get(b: any, c: AuthContext): Promise<DataResult> {
   }
   const policy = policyFor(collection);
   if (!inMyCompany(c, rec)) return hidden;
-  if (policy.read && !holdsAny(c, policy.read)) throw deny(`reading ${collection}`);
+  if (policy.read && !c.isCompanyAdmin && !holdsAny(c, policy.read)) throw deny(`reading ${collection}`);
   if (collection === 'auditLogs' && !readsAllAudit(c) && !ownAudit(c, rec!)) return hidden;
   return ok({ exists: true, id, data: rec });
 }
@@ -178,7 +179,7 @@ async function list(b: any, c: AuthContext): Promise<DataResult> {
   const collection = str(b.collection, 'collection');
   const policy = policyFor(collection);
   if (!isActive(c)) throw new AuthError(403, 'Your company is not active.');
-  if (policy.read && !holdsAny(c, policy.read)) throw deny(`reading ${collection}`);
+  if (policy.read && !c.isCompanyAdmin && !holdsAny(c, policy.read)) throw deny(`reading ${collection}`);
 
   let q: any = adminDb().collection(collection).where('companyId', '==', c.companyId);
   const filters = Array.isArray(b.filters) ? b.filters : [];

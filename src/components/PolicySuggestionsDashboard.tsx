@@ -566,7 +566,7 @@ export const PolicySuggestionsDashboard: React.FC<PolicySuggestionsDashboardProp
                       </span>
 
                       {/* Quick Revise Action for HR */}
-                      {doc && onOpenCreateVersion && (currentUser.role === UserRole.CREATOR || currentUser.role === UserRole.REVIEWER) && (
+                      {doc && onOpenCreateVersion && (currentUser.role === UserRole.CREATOR || currentUser.role === UserRole.REVIEWER || !!currentUser.isCompanyAdmin) && (
                         <button
                           type="button"
                           onClick={(e) => {

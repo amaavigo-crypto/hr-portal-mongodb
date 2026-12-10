@@ -36,7 +36,7 @@ import {
   VersionType,
   AuditAction,
 } from '../types';
-import { governanceEngine } from '../services/governance';
+import { governanceEngine, canDecideDocuments } from '../services/governance';
 import { auditService } from '../services/audit';
 import { DocumentViewer } from './DocumentViewer';
 import { formatIST, formatISTDate } from '../utils/dateFormat';
@@ -61,7 +61,8 @@ export const ReviewDocumentModal: React.FC<ReviewDocumentModalProps> = ({
   onApproveSuccess,
   onRejectSuccess,
 }) => {
-  const isApprover = currentUser.role === UserRole.REVIEWER;
+  // Approvers and the company admin can approve, return or reject.
+  const isApprover = canDecideDocuments(currentUser);
   const [activeTab, setActiveTab] = useState<'sideBySide' | 'summary' | 'fullText'>('sideBySide');
   const [comparison, setComparison] = useState<DocumentComparisonResult | null>(null);
   const [loading, setLoading] = useState(true);

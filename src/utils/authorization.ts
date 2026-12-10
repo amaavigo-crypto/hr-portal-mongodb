@@ -73,6 +73,8 @@ export function hasModulePermission(
   module: 'talent-acquisition' | 'document-version-control'
 ): boolean {
   if (!user) return false;
+  // The company admin has every access (the plan still decides which modules exist).
+  if (user.isCompanyAdmin) return true;
   if (user.role === UserRole.EMPLOYEE) return false;
   return modulesForPerms(user.perms).includes(module);
 }

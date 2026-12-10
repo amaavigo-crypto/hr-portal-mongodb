@@ -791,7 +791,7 @@ export default function App() {
                         </button>
                       ))}
                     </div>
-                    {approverScreen && <span className="text-xs text-slate-500">You can open every submission; approving or returning a version is done by the Approver.</span>}
+                    {approverScreen && <span className="text-xs text-slate-500">As company admin you can approve, return or reject any submission here.</span>}
                   </div>
                 )}
                 {!approverScreen ? (

@@ -18,6 +18,7 @@ import {
   VersionType,
 } from '../types';
 import { auditService } from './audit';
+
 import { getCompanyName, tryGetCompanyId } from './tenant';
 import { compareDocumentTexts } from './comparison';
 import { defaultEmailProvider } from './email';
@@ -27,6 +28,11 @@ import { uploadMediaToServer } from './mediaStorage';
 import { normalizeAuthorizedModules, getAuthorizationLabel, ModuleAuthorizationCode } from '../utils/authorization';
 import { appendApprovedHeaderAndFooter, formatDDMMYYYY, calculateDynamicReReviewDate, parseAnyDate, stripPolicyMetadataHeader, extractCleanBody } from '../utils/documentHeaderFooter';
 import { stampPdfWithHeaderFooter, stampDocxWithHeaderFooter, cleanDocxDataUrl, HeaderFooterMetadata } from '../utils/documentStamper';
+
+/** Who may approve, return or reject document versions: Approvers, and the company admin (who has every access). */
+export const canDecideDocuments = (u?: Pick<User, 'role' | 'isCompanyAdmin'> | null): boolean => !!u && (u.role === UserRole.REVIEWER || !!u.isCompanyAdmin);
+/** Who may author documents and versions: HR authors, Approvers and the company admin. */
+export const canAuthorDocuments = (u?: Pick<User, 'role' | 'isCompanyAdmin'> | null): boolean => !!u && (u.role === UserRole.CREATOR || u.role === UserRole.REVIEWER || !!u.isCompanyAdmin);
 
 // Helper to verify if an employee belongs to a specific department or audience
 export function isEmployeeInDepartment(
@@ -868,7 +874,7 @@ export class DocumentGovernanceEngine {
       fileDataUrl?: string;
     }
   ): Promise<{ master: DocumentMaster; version: DocumentVersion }> {
-    if (creator.role !== UserRole.CREATOR && creator.role !== UserRole.REVIEWER) {
+    if (!canAuthorDocuments(creator)) {
       throw new Error('Unauthorized: User must have HR Creator or Reviewer role to author documents.');
     }
 
@@ -1100,7 +1106,7 @@ export class DocumentGovernanceEngine {
       previousVersionId?: string;
     }
   ): Promise<DocumentVersion> {
-    if (creator.role !== UserRole.CREATOR && creator.role !== UserRole.REVIEWER) {
+    if (!canAuthorDocuments(creator)) {
       throw new Error('Unauthorized: User must have HR Creator or Reviewer role to author revisions.');
     }
 
@@ -1422,7 +1428,7 @@ export class DocumentGovernanceEngine {
     versionId: string,
     notes?: string
   ): Promise<{ version: DocumentVersion; publication: DocumentPublicationRecord }> {
-    if (reviewer.role !== UserRole.REVIEWER) {
+    if (!canDecideDocuments(reviewer)) {
       throw new Error('Forbidden: Only an authorized HR Reviewer can approve and publish documents.');
     }
 
@@ -1809,7 +1815,7 @@ export class DocumentGovernanceEngine {
     comments: string,
     inlineComments?: InlineRevisionComment[]
   ): Promise<DocumentVersion> {
-    if (reviewer.role !== UserRole.REVIEWER) {
+    if (!canDecideDocuments(reviewer)) {
       throw new Error('Forbidden: Only an authorized HR Reviewer can reject documents.');
     }
 
@@ -1922,7 +1928,7 @@ export class DocumentGovernanceEngine {
     versionId: string,
     reason?: string
   ): Promise<DocumentVersion> {
-    if (reviewer.role !== UserRole.REVIEWER) {
+    if (!canDecideDocuments(reviewer)) {
       throw new Error('Only authorized Approvers can render formal rejection decisions.');
     }
 
