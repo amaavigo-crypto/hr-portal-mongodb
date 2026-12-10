@@ -15,6 +15,7 @@ import { EmailSenderCard, readMailFlash } from './EmailSenderCard';
 import { OrganisationsTab } from './OrganisationsTab';
 import { NotificationDrawer } from './NotificationDrawer';
 import { toNameCase } from '../../shared/nameCase';
+import { AddPersonWizard } from './admin/AddPersonWizard';
 
 type Tab = 'users' | 'departments' | 'roles' | 'integrations' | 'orgchart' | 'company' | 'audit' | 'product' | 'organisations';
 
@@ -406,6 +407,8 @@ export const UserModal: React.FC<{
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [inviteLink, setInviteLink] = useState('');
+  // Adding someone uses the three-step form; editing keeps this one.
+  if (!user) return <AddPersonWizard departments={departments} roles={roles} currentUser={currentUser} onClose={onClose} onDone={onDone} />;
 
   // A role is only offered if the actor could grant everything in it (the server enforces this too).
   const assignable = roles.filter((r) =>

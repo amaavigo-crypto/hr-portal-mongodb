@@ -79,4 +79,7 @@ export const lifecycleService = {
   /** Drop a hand-picked manager: the person reports to their department's head again. */
   useDepartmentHead: (uid: string) => post('set-manager', { uid, auto: true }),
   setEmpId: (uid: string, empId: string) => post('set-emp-id', { uid, empId }),
+  // Company / Grade / Branch pickers for the Add a person form
+  orgLists: () => get<{ grades: string[]; branches: string[]; companies: string[]; employmentTypes: string[]; canEdit: boolean }>('org-lists'),
+  saveGrades: (grades: string[]) => post<{ grades: string[] }>('org-lists-save', { grades }),
 };

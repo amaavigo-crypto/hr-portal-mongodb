@@ -839,8 +839,9 @@ async function setEmpId(w: Who, body: any): Promise<Result> {
 // One page per person. Core facts come from the employee record, leave profile and exit case; the extra fields HR fills in
 // live in the server-only employeeProfiles collection, and the birth date stays in personalDates (colleagues must not read it).
 
-const PROFILE_TEXT = ['machineCode', 'oldCode', 'salutation', 'firstName', 'middleName', 'lastName', 'shortName', 'nameInLocal', 'mobile'] as const;
-const PROFILE_DATES = ['confirmationDate', 'wef'] as const;
+const PROFILE_TEXT = ['machineCode', 'oldCode', 'salutation', 'firstName', 'middleName', 'lastName', 'shortName', 'nameInLocal', 'mobile', 'grade', 'branch', 'company'] as const;
+const PROFILE_DATES = ['confirmationDate', 'wef', 'groupJoinDate', 'gratuityStartDate'] as const;
+export const EMPLOYMENT_TYPES = ['Permanent', 'Probation', 'Contract', 'Intern', 'Trainee', 'Consultant', 'Part-time'] as const;
 const profileDocId = (cid: string, uid: string) => `${cid}__${uid}`;
 const canSeeProfiles = (w: Who) => w.canManage || hasPerm(w.ctx.perms, 'leave.manage');
 
@@ -886,9 +887,37 @@ async function profileGet(w: Who, q: any): Promise<Result> {
       dob: dates.dob || '', joinDate: pr?.joinDate || '', leavingDate: left || '', confirmationDate: x.confirmationDate || '', wef: x.wef || pr?.joinDate || '',
       reportingManager: mgr ? { uid: mgr.uid, name: mgr.name, empId: mgr.empId } : null,
       approvingManager: approving ? { uid: approving.uid, name: approving.name, empId: approving.empId } : null,
+      employmentType: x.employmentType || '', probationDays: x.probationDays ?? '', groupJoinDate: x.groupJoinDate || '', gratuityStartDate: x.gratuityStartDate || '',
+      grade: x.grade || '', branch: x.branch || '', company: x.company || '',
+      approvingManagerSet: x.approvingManagerUid && by.has(x.approvingManagerUid) ? { uid: x.approvingManagerUid, name: by.get(x.approvingManagerUid)!.name, empId: by.get(x.approvingManagerUid)!.empId } : null,
       exitStatus: exit?.status || '', exitReason: exit?.reason || '', resignationDate: exit?.resignationDate || '', lastWorkingDay: exit?.lastWorkingDay || '',
     },
   });
+}
+
+// ------------------------------------------------------------------ organisation lists (Company, Grade, Branch pickers)
+//
+// Companies are this company; branches come from Company details; grades are a short list HR keeps here.
+
+const MAX_GRADES = 50;
+async function orgListsGet(w: Who): Promise<Result> {
+  if (!canSeeProfiles(w)) return fail(403, 'You cannot see this.');
+  const [lists, company, profile] = await Promise.all([
+    db().collection('orgLists').doc(w.cid).get(),
+    db().collection('companies').doc(w.cid).get(),
+    db().collection('companyProfiles').doc(w.cid).get(),
+  ]);
+  const grades: string[] = lists.exists && Array.isArray(lists.data()?.grades) ? lists.data()!.grades : [];
+  const branches: string[] = profile.exists && Array.isArray(profile.data()?.branches) ? profile.data()!.branches.map((b: any) => String(b?.name || '')).filter(Boolean) : [];
+  const companies = [String((company.exists && company.data()?.name) || '')].filter(Boolean);
+  return ok({ grades, branches, companies, employmentTypes: EMPLOYMENT_TYPES, canEdit: w.canManage });
+}
+async function orgListsSave(w: Who, body: any): Promise<Result> {
+  needManage(w);
+  const raw = Array.isArray(body?.grades) ? body.grades : [];
+  const grades = [...new Set(raw.map((g: any) => str(g, 40)).filter(Boolean))].slice(0, MAX_GRADES);
+  await db().collection('orgLists').doc(w.cid).set({ grades, companyId: w.cid, updatedAt: nowIso(), updatedBy: w.uid });
+  return ok({ grades });
 }
 
 async function profileSave(w: Who, body: any): Promise<Result> {
@@ -910,6 +939,20 @@ async function profileSave(w: Who, body: any): Promise<Result> {
     next[k] = v;
   }
   if (next.mobile && !/^[0-9+()\-\s]{6,20}$/.test(next.mobile)) return fail(400, 'Enter a valid mobile number.');
+  if (f.employmentType !== undefined) {
+    if (f.employmentType && !(EMPLOYMENT_TYPES as readonly string[]).includes(f.employmentType)) return fail(400, 'Choose a valid employment type.');
+    next.employmentType = f.employmentType || '';
+  }
+  if (f.probationDays !== undefined) {
+    const v = String(f.probationDays ?? '').trim();
+    if (v && !(/^\d{1,4}$/.test(v) && Number(v) <= 1095)) return fail(400, 'Probation period must be a number of days (0 to 1095).');
+    next.probationDays = v;
+  }
+  if (f.approvingManagerUid !== undefined) {
+    const m = str(f.approvingManagerUid, 128);
+    if (m && !(await loadPeople(w.cid)).some((p) => p.uid === m && p.active)) return fail(404, 'Approving manager not found or not active.');
+    next.approvingManagerUid = m;
+  }
   const ref = db().collection('employeeProfiles').doc(profileDocId(w.cid, uid));
   const cur = await ref.get();
   await ref.set(clean({ ...(cur.exists ? cur.data() : {}), ...next, uid, companyId: w.cid, updatedAt: nowIso(), updatedBy: w.uid }));
@@ -1489,6 +1532,8 @@ export async function routeLifecycle(r: LifecycleRequestIn): Promise<Result> {
       case 'directory-document-summary': return GET ? await directoryDocumentSummary(w, r.query) : wrong;
       case 'set-manager': return POST ? await setManager(w, body) : wrong;
       case 'set-emp-id': return POST ? await setEmpId(w, body) : wrong;
+      case 'org-lists': return GET ? await orgListsGet(w) : wrong;
+      case 'org-lists-save': return POST ? await orgListsSave(w, body) : wrong;
       default: return wrong;
     }
   } catch (err: any) {

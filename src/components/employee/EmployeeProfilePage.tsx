@@ -15,6 +15,8 @@ interface Profile {
   machineCode: string; oldCode: string; mobile: string; gender: string; dob: string; joinDate: string; leavingDate: string;
   confirmationDate: string; wef: string; reportingManager: Mgr; approvingManager: Mgr;
   exitStatus: string; exitReason: string; resignationDate: string; lastWorkingDay: string;
+  employmentType?: string; probationDays?: string; groupJoinDate?: string; gratuityStartDate?: string;
+  grade?: string; branch?: string; company?: string; approvingManagerSet?: Mgr;
 }
 type Tab = 'about' | 'joining' | 'org' | 'separation';
 const TABS: { key: Tab; label: string; icon: React.FC<{ className?: string }> }[] = [
@@ -163,8 +165,8 @@ export const EmployeeProfilePage: React.FC<{ uid?: string }> = ({ uid }) => {
               </div>
             </div>
           )}
-          {tab === 'joining' && <Grid><Item label="Date Of Joining" value={niceDate(p.joinDate)} /><Item label="Confirmation Date" value={niceDate(p.confirmationDate)} /><Item label="Status" value={p.active ? 'Active' : 'Inactive'} /></Grid>}
-          {tab === 'org' && <><Grid><Item label="Department" value={p.department} /><Item label="Designation" value={p.title} /><Item label="Company Email" value={p.email} /><Item label="Reporting Manager" value={mgrText(p.reportingManager)} /><Item label="Approving Manager" value={mgrText(p.approvingManager)} /></Grid><BpProfileFields uid={p.uid} /></>}
+          {tab === 'joining' && <Grid><Item label="Date Of Joining" value={niceDate(p.joinDate)} /><Item label="Confirmation Date" value={niceDate(p.confirmationDate)} /><Item label="Status" value={p.active ? 'Active' : 'Inactive'} /><Item label="Employment Type" value={p.employmentType} /><Item label="Probation Period" value={p.probationDays ? `${p.probationDays} days` : ''} /><Item label="Group Joining Date" value={niceDate(p.groupJoinDate || '')} /><Item label="Gratuity Start Date" value={niceDate(p.gratuityStartDate || '')} /></Grid>}
+          {tab === 'org' && <><Grid><Item label="Company" value={p.company} /><Item label="Grade" value={p.grade} /><Item label="Branch" value={p.branch} /><Item label="Department" value={p.department} /><Item label="Designation" value={p.title} /><Item label="Company Email" value={p.email} /><Item label="Reporting Manager" value={mgrText(p.reportingManager)} /><Item label="Approving Manager" value={mgrText(p.approvingManagerSet || p.approvingManager)} /></Grid><BpProfileFields uid={p.uid} /></>}
           {tab === 'separation' && (p.exitStatus
             ? <Grid><Item label="Status" value={EXIT_LABEL[p.exitStatus] || p.exitStatus} /><Item label="Reason" value={p.exitReason} /><Item label="Resignation Date" value={niceDate(p.resignationDate)} /><Item label="Last Working Day" value={niceDate(p.lastWorkingDay)} /></Grid>
             : <p className="text-xs text-slate-500">No separation has been declared.</p>)}
