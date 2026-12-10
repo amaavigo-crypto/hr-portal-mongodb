@@ -86,7 +86,7 @@ export const EmployeeModule: React.FC<{ currentUser: User; canPick?: boolean; on
             </div>
           </div>
         )}
-        {entry?.key === 'all360' && canPick && <Employee360Page key={currentUser.companyId} currentUser={currentUser} />}
+        {entry?.key === 'all360' && canPick && <Employee360Page key={currentUser.companyId} currentUser={currentUser} onOpenProfile={(uid) => { setPickedUid(uid); setProfileTab('basic'); employeeNav.setSection('master'); }} />}
         {entry?.key === 'weekoff' && <WeekoffReportPage />}
         {entry?.key === 'biometric' && canPick && <BiometricReportPage />}
         {entry?.key === 'exitclearance' && <ExitClearanceReportPage />}

@@ -156,7 +156,7 @@ const Detail: React.FC<{ person: Person; onBack: () => void }> = ({ person, onBa
 };
 
 /** Directory landing: all detail actions still use the original Employee 360 profile. */
-export const Employee360Page: React.FC<{ currentUser: User }> = ({ currentUser }) => {
+export const Employee360Page: React.FC<{ currentUser: User; onOpenProfile?: (uid: string) => void }> = ({ currentUser, onOpenProfile }) => {
   const [data, setData] = useState<DirectoryData | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -169,6 +169,8 @@ export const Employee360Page: React.FC<{ currentUser: User }> = ({ currentUser }
   const [view, setView] = useState<'grid' | 'list'>('grid');
   const [page, setPage] = useState(1);
   const [open, setOpen] = useState<Person | null>(null);
+  // "View profile" opens the Employee Master screen for that person when the module offers it.
+  const viewProfile = (p: Person) => (onOpenProfile ? onOpenProfile(p.uid) : setOpen(p));
   const [expandedUid, setExpandedUid] = useState<string | null>(null);
   const reducedMotion = useReducedMotion();
   const toggleExpanded = (uid: string) => setExpandedUid(prev => prev === uid ? null : uid);
@@ -262,12 +264,12 @@ export const Employee360Page: React.FC<{ currentUser: User }> = ({ currentUser }
               <span className="e360-expand-indicator">{expanded?<><ChevronUp size={14}/> Collapse overview</>:<><ChevronDown size={14}/> Quick overview</>}</span>
             </button>
             {expanded&&<dl className="e360-quick-contact"><div><dt>Email</dt><dd>{p.email||'—'}</dd></div><div><dt>Reporting manager</dt><dd>{p.managerName||'Not assigned'}</dd></div></dl>}
-            <button type="button" className="e360-profile-link" aria-label={`View profile of ${p.name}`} onClick={()=>setOpen(p)}>{expanded?'View full profile':'View profile'} <ArrowRight size={17}/></button>
+            <button type="button" className="e360-profile-link" aria-label={`View profile of ${p.name}`} onClick={()=>viewProfile(p)}>{expanded?'View full profile':'View profile'} <ArrowRight size={17}/></button>
           </div>
           {expanded&&<EmployeeQuickView key={p.uid} id={`employee-quick-${p.uid}`} person={p} manager={manager} currentUser={currentUser} revision={revision}/>}
         </motion.div>
       </motion.article>;
-    })}</div></LayoutGroup>:<div className="e360-table-wrap"><table className="e360-table"><thead><tr>{['Employee','Code','Designation','Department','Location','Manager','Joined','Status',''].map((v,i)=><th key={i} scope="col">{v||<span className="sr-only">Action</span>}</th>)}</tr></thead><tbody>{visible.map(p=><tr key={p.uid}><td><div className="flex items-center gap-2"><Avatar name={p.name} photo={photos[p.uid]}/><button type="button" className="font-semibold text-slate-900 hover:text-[#6A3DE8] text-left" onClick={()=>setOpen(p)}>{p.name}</button></div></td><td>{p.empId||'—'}</td><td>{p.title||'—'}</td><td>{p.department||'—'}</td><td>{p.location||'—'}</td><td>{p.managerName||'—'}</td><td>{p.joinDate?niceDate(p.joinDate):'—'}</td><td>{statusBadge(p)}</td><td><button type="button" className="e360-text-link" onClick={()=>setOpen(p)} aria-label={`View profile of ${p.name}`}>View <ArrowRight size={15}/></button></td></tr>)}</tbody></table></div>)}
+    })}</div></LayoutGroup>:<div className="e360-table-wrap"><table className="e360-table"><thead><tr>{['Employee','Code','Designation','Department','Location','Manager','Joined','Status',''].map((v,i)=><th key={i} scope="col">{v||<span className="sr-only">Action</span>}</th>)}</tr></thead><tbody>{visible.map(p=><tr key={p.uid}><td><div className="flex items-center gap-2"><Avatar name={p.name} photo={photos[p.uid]}/><button type="button" className="font-semibold text-slate-900 hover:text-[#6A3DE8] text-left" onClick={()=>viewProfile(p)}>{p.name}</button></div></td><td>{p.empId||'—'}</td><td>{p.title||'—'}</td><td>{p.department||'—'}</td><td>{p.location||'—'}</td><td>{p.managerName||'—'}</td><td>{p.joinDate?niceDate(p.joinDate):'—'}</td><td>{statusBadge(p)}</td><td><button type="button" className="e360-text-link" onClick={()=>viewProfile(p)} aria-label={`View profile of ${p.name}`}>View <ArrowRight size={15}/></button></td></tr>)}</tbody></table></div>)}
     {rows.length>0&&<footer className="e360-pagination"><span>Showing {(current-1)*PAGE_SIZE+1}–{Math.min(current*PAGE_SIZE, rows.length)} of {rows.length}</span><div className="flex items-center gap-2"><button type="button" className="e360-icon-button" aria-label="Previous page" disabled={current===1} onClick={()=>setPage(current-1)}><ChevronLeft size={18}/></button><span>Page {current} of {pages}</span><button type="button" className="e360-icon-button" aria-label="Next page" disabled={current===pages} onClick={()=>setPage(current+1)}><ChevronRight size={18}/></button></div></footer>}
     {adding&&canAdd&&<UserModal user={null} currentUser={currentUser} departments={departmentsForAdd} roles={roles} onClose={()=>{setAdding(false);reload();}} onDone={msg=>{setAdding(false);setFlash(msg);clear();reload();}}/>}
   </section>;
