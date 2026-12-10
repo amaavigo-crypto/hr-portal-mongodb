@@ -3,9 +3,9 @@ import { AlertCircle, CheckCircle2, Loader2, Mail } from 'lucide-react';
 import { mailSenderService, type MailSenderStatus } from '../services/mailSenderService';
 
 const input =
-  'w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#6050D0] focus:outline-none focus:ring-2 focus:ring-[#6050D0]/20';
+  'w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#6A3DE8] focus:outline-none focus:ring-2 focus:ring-[#6A3DE8]/20';
 const primaryBtn =
-  'inline-flex items-center gap-2 rounded-xl bg-[#6050D0] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#5243BE] disabled:opacity-60';
+  'inline-flex items-center gap-2 rounded-xl bg-[#6A3DE8] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#5243BE] disabled:opacity-60';
 const ghostBtn =
   'inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50';
 

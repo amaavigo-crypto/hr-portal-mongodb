@@ -81,7 +81,7 @@ export const ReviewForm: React.FC<{ id: string }> = ({ id }) => {
         <button className={btnGhost} onClick={go.back}><ArrowLeft className="w-4 h-4" />Back</button>
       </PageHead>
       <ol className="flex flex-wrap gap-2">
-        {stages.map((s) => { const i = order.indexOf(s.k); const cur = order.indexOf(r.stage); const st = i < cur || (s.k === 'DONE' && r.stage === 'DONE') ? 'bg-emerald-50 text-emerald-800' : i === cur ? 'bg-[#6d4cf0] text-white' : 'bg-slate-100 text-slate-600'; return (
+        {stages.map((s) => { const i = order.indexOf(s.k); const cur = order.indexOf(r.stage); const st = i < cur || (s.k === 'DONE' && r.stage === 'DONE') ? 'bg-emerald-50 text-emerald-800' : i === cur ? 'bg-[#6A3DE8] text-white' : 'bg-slate-100 text-slate-600'; return (
           <li key={s.k} className={`flex-1 basis-40 rounded-xl px-3 py-2 ${st}`}><div className="text-[10px] font-bold">{i < cur ? 'DONE' : i === cur ? 'NOW' : 'NEXT'}</div><div className="text-sm font-semibold">{s.t}</div></li>
         ); })}
       </ol>

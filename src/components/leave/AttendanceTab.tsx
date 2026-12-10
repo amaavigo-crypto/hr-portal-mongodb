@@ -160,7 +160,7 @@ export const MonthView: React.FC<{ uid?: string; onPickDay?: (d: any) => void; o
               return (
                 <button key={d.date} type="button" disabled={d.status === 'NOT_EMPLOYED'} onClick={() => pick(d)}
                   aria-label={`${niceDate(d.date)}: ${STATUS_LABEL[d.status] || 'no record'}`}
-                  className={`min-h-[3.25rem] sm:min-h-[4.5rem] text-left rounded-lg border p-1 sm:p-1.5 transition-shadow hover:shadow-sm ${na ? 'bg-slate-50 border-slate-100 text-slate-300' : look.cell} ${d.date === today ? 'ring-2 ring-[#6d4cf0]/70' : ''} ${sel ? 'outline outline-2 outline-slate-800' : ''}`}>
+                  className={`min-h-[3.25rem] sm:min-h-[4.5rem] text-left rounded-lg border p-1 sm:p-1.5 transition-shadow hover:shadow-sm ${na ? 'bg-slate-50 border-slate-100 text-slate-300' : look.cell} ${d.date === today ? 'ring-2 ring-[#6A3DE8]/70' : ''} ${sel ? 'outline outline-2 outline-slate-800' : ''}`}>
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold">{Number(d.date.slice(8))}</span>
                     {!na && Icon && <Icon className="w-3.5 h-3.5" />}
@@ -208,7 +208,7 @@ export const MonthView: React.FC<{ uid?: string; onPickDay?: (d: any) => void; o
                   <td className="p-2">{STATUS_LABEL[d.status] ? <StatusPill status={d.status} /> : <span className="text-slate-300">—</span>}</td>
                   <td className="p-2">{d.checkIn || '—'}</td><td className="p-2">{d.checkOut || '—'}</td>
                   <td className="p-2 hidden sm:table-cell">{hm(d.workedMinutes)}</td>
-                  <td className="p-2 text-right">{onFixDay && canFix(d) && <button className="text-[#6d4cf0] font-bold" onClick={() => onFixDay(d)}>Fix</button>}</td>
+                  <td className="p-2 text-right">{onFixDay && canFix(d) && <button className="text-[#6A3DE8] font-bold" onClick={() => onFixDay(d)}>Fix</button>}</td>
                 </tr>
               ))}
             </tbody>
@@ -272,7 +272,7 @@ const longDay = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString
 const breakOf = (d: any) => (d.checkIn && d.checkOut && d.workedMinutes > 0 ? Math.max(0, toMin(d.checkOut) - toMin(d.checkIn) - d.workedMinutes) : 0);
 const shortMin = (m: number) => (m >= 60 ? hm(m) : `${m}m`);
 
-export const AttendanceTab: React.FC<{ me: any; reload: () => void }> = ({ me }) => {
+export const AttendanceTab: React.FC<{ me: any; reload: () => void; switcher?: React.ReactNode }> = ({ me, switcher }) => {
   const [fix, setFix] = useState<{ open: boolean; day: any | null }>({ open: false, day: null });
   const [month, setMonth] = useState(thisMonth());
   const [data, setData] = useState<any | null>(null);
@@ -332,7 +332,8 @@ export const AttendanceTab: React.FC<{ me: any; reload: () => void }> = ({ me })
 
   return (
     <div className="space-y-5">
-      <PageHead title="Attendance" subtitle="View and track your attendance, working hours and daily logs.">
+      <PageHead title="Attendance" subtitle="View and track your attendance, working hours and daily logs." Icon={CalendarDays}>
+        {switcher}
         <MonthChip month={month} onShift={(n) => setMonth(shiftMonthStr(month, n))} disableNext={isNow} />
         <button type="button" disabled={records.length === 0} onClick={exportCsv} className={btnViolet}><Download className="h-4 w-4" />Download Report</button>
       </PageHead>

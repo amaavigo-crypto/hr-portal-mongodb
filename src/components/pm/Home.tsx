@@ -34,7 +34,7 @@ export const Home: React.FC<{ go: Go }> = ({ go }) => {
       {!first ? (
         <Card><div className="flex items-center gap-2 text-emerald-700 text-sm font-bold"><CheckCircle2 className="w-5 h-5" />You are all caught up.</div></Card>
       ) : (
-        <div className="rounded-2xl bg-[#6050D0] text-white p-6 flex flex-wrap items-center justify-between gap-4">
+        <div className="rounded-2xl bg-[#6A3DE8] text-white p-6 flex flex-wrap items-center justify-between gap-4">
           <div><div className="text-lg font-extrabold">{first.text}</div><div className="text-xs mt-1">{who[first.who]} · do this first</div></div>
           <button type="button" className="min-h-[48px] px-6 rounded-xl bg-white text-[#3d2fa8] text-sm font-extrabold inline-flex items-center gap-2" onClick={() => open(first)}>Start <ArrowRight className="w-4 h-4" /></button>
         </div>
@@ -44,7 +44,7 @@ export const Home: React.FC<{ go: Go }> = ({ go }) => {
         {STEPS.map((label, i) => {
           const n = i + 1; const done = n < d.step; const here = n === d.step;
           return (
-            <li key={label} aria-current={here ? 'step' : undefined} className={`border-t-4 pt-2 ${here ? 'border-[#6050D0]' : done ? 'border-emerald-600' : 'border-slate-200'}`}>
+            <li key={label} aria-current={here ? 'step' : undefined} className={`border-t-4 pt-2 ${here ? 'border-[#6A3DE8]' : done ? 'border-emerald-600' : 'border-slate-200'}`}>
               <div className="text-sm font-bold text-slate-900">{label}</div>
               <div className="text-xs text-slate-500">{done ? 'Done' : here ? 'You are here' : 'Later'}</div>
             </li>

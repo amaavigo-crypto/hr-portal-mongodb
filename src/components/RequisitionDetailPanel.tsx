@@ -39,9 +39,9 @@ interface Props {
 
 const box = 'rounded-2xl border border-slate-200 bg-white p-4';
 const field =
-  'w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#6050D0]/30 focus:border-[#6050D0]';
+  'w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#6A3DE8]/30 focus:border-[#6A3DE8]';
 const btnPrimary =
-  'inline-flex items-center gap-2 rounded-xl bg-[#6050D0] px-4 py-2 text-xs font-bold text-white hover:bg-[#5243BE] disabled:bg-slate-400 disabled:cursor-not-allowed';
+  'inline-flex items-center gap-2 rounded-xl bg-[#6A3DE8] px-4 py-2 text-xs font-bold text-white hover:bg-[#5243BE] disabled:bg-slate-400 disabled:cursor-not-allowed';
 const btnGhost =
   'inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed';
 const btnDanger =
@@ -194,7 +194,7 @@ export const RequisitionDetailPanel: React.FC<Props> = ({ req, currentUser, user
                 <span className="inline-flex items-center gap-2">
                   {req.flowFamilyName || 'Automatic (by job title, else Default)'}
                   {can(currentUser, 'close', req) && (
-                    <button className="text-[11px] font-bold text-[#6050D0] hover:underline" disabled={busy !== null} onClick={() => openFlowPicker('change')}>Change</button>
+                    <button className="text-[11px] font-bold text-[#6A3DE8] hover:underline" disabled={busy !== null} onClick={() => openFlowPicker('change')}>Change</button>
                   )}
                 </span>
               )} />
@@ -248,7 +248,7 @@ export const RequisitionDetailPanel: React.FC<Props> = ({ req, currentUser, user
           {can(currentUser, 'assign', req) && (
             <div className={box}>
               <div className="flex items-center gap-2 text-sm font-black text-slate-900">
-                <UserCog className="w-4 h-4 text-[#6050D0]" /> {req.ownerHr ? 'HR owner' : 'Assign to an HR'}
+                <UserCog className="w-4 h-4 text-[#6A3DE8]" /> {req.ownerHr ? 'HR owner' : 'Assign to an HR'}
               </div>
               {req.ownerHr ? (
                 <>
@@ -375,7 +375,7 @@ export const RequisitionDetailPanel: React.FC<Props> = ({ req, currentUser, user
 
           {/* Hiring flow picker */}
           {flowPick && (
-            <div className={`${box} border-[#6050D0]/40`}>
+            <div className={`${box} border-[#6A3DE8]/40`}>
               <div className="text-sm font-black text-slate-900">{flowPick === 'publish' ? 'Choose the hiring flow for this job' : 'Change the hiring flow'}</div>
               <p className="mt-1 text-xs text-slate-500">
                 Everyone who applies for this job follows the flow you pick. {flowPick === 'change' ? 'People already inside a flow keep theirs; only new applicants follow the new one.' : 'You can change it later.'}
@@ -445,7 +445,7 @@ export const RequisitionDetailPanel: React.FC<Props> = ({ req, currentUser, user
                     run('gen', () => generateJd(currentUser, req), 'Job description generated. Review and edit it below.');
                   }}
                 >
-                  {busy === 'gen' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5 text-[#6050D0]" />}
+                  {busy === 'gen' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5 text-[#6A3DE8]" />}
                   {req.jd ? 'Regenerate with AI' : 'Generate with AI'}
                 </button>
               )}
@@ -511,7 +511,7 @@ export const RequisitionDetailPanel: React.FC<Props> = ({ req, currentUser, user
             <ol className="space-y-3 border-l border-slate-200 pl-4">
               {[...req.events].reverse().map((ev, i) => (
                 <li key={`${ev.at}-${i}`} className="relative text-xs">
-                  <span className="absolute -left-[21px] top-1 h-2 w-2 rounded-full bg-[#6050D0]" />
+                  <span className="absolute -left-[21px] top-1 h-2 w-2 rounded-full bg-[#6A3DE8]" />
                   <div className="font-bold text-slate-900">{ev.action}</div>
                   <div className="text-slate-500">
                     {ev.byName} - {fmt(ev.at)}

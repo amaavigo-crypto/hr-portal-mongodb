@@ -170,7 +170,7 @@ export const GoalDetail: React.FC<{ id: string }> = ({ id }) => {
             {data.checkins.length === 0 ? <p className="text-sm text-slate-500">No check-ins yet.</p> : (
               <ol className="space-y-3">
                 {data.checkins.map((x: any) => (
-                  <li key={x.id} className="flex gap-3"><span className="mt-1.5 w-2 h-2 rounded-full bg-[#6d4cf0] shrink-0" aria-hidden />
+                  <li key={x.id} className="flex gap-3"><span className="mt-1.5 w-2 h-2 rounded-full bg-[#6A3DE8] shrink-0" aria-hidden />
                     <div><div className="text-sm"><strong>{x.after}%</strong> <GoalStatus s={x.status} /> <span className="text-xs text-slate-500">{dmy(x.at)} · {x.by}{krs.length ? ` · ${x.label}` : ''}</span></div>{x.note && <div className="text-xs text-slate-600">{x.note}</div>}</div>
                   </li>
                 ))}
@@ -196,7 +196,7 @@ export const GoalDetail: React.FC<{ id: string }> = ({ id }) => {
               {data.chain.map((p: any, i: number) => (
                 <div key={p.id} className="rounded-lg border border-slate-200 px-3 py-2" style={{ marginLeft: i * 16 }}><div className="text-[10px] font-bold text-slate-500">{p.scope === 'COMPANY' ? 'COMPANY' : p.scope === 'DEPARTMENT' ? (p.department || 'DEPARTMENT').toUpperCase() : (p.ownerName || '').toUpperCase()}</div><div className="text-sm">{p.title} · {p.progress}%</div></div>
               ))}
-              <div className="rounded-lg border-2 border-[#6d4cf0] bg-violet-50 px-3 py-2" style={{ marginLeft: data.chain.length * 16 }}><div className="text-[10px] font-bold text-violet-700">THIS GOAL</div><div className="text-sm">{g.title} · {g.progress}%</div></div>
+              <div className="rounded-lg border-2 border-[#6A3DE8] bg-violet-50 px-3 py-2" style={{ marginLeft: data.chain.length * 16 }}><div className="text-[10px] font-bold text-violet-700">THIS GOAL</div><div className="text-sm">{g.title} · {g.progress}%</div></div>
               {data.children.map((p: any) => <div key={p.id} className="rounded-lg border border-dashed border-slate-300 px-3 py-2" style={{ marginLeft: (data.chain.length + 1) * 16 }}><div className="text-[10px] font-bold text-slate-500">{(p.ownerName || 'ALIGNED').toUpperCase()}</div><div className="text-sm">{p.title} · {p.progress}%</div></div>)}
               {data.chain.length === 0 && data.children.length === 0 && <p className="text-xs text-slate-500">Not linked to other goals. Edit the goal to align it to a team or company goal.</p>}
             </div>

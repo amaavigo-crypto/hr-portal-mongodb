@@ -4,22 +4,53 @@
   --font-sans: "Inter Variable", Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 
   /* App brand purple (the landing site keeps its own orange/purple themes). 600 is the main brand colour. */
-  --color-brand-50: #F4F2FD;
-  --color-brand-100: #EAE7FB;
-  --color-brand-200: #D7D2F7;
-  --color-brand-300: #BDB5F0;
-  --color-brand-400: #9B8FE6;
-  --color-brand-500: #7B6DDD;
-  --color-brand-600: #6050D0;
-  --color-brand-700: #5142B5;
-  --color-brand-800: #433793;
-  --color-brand-900: #382F75;
-  --color-brand-950: #221C47;
+  --color-brand-50: #F5F1FE;
+  --color-brand-100: #ECE5FD;
+  --color-brand-200: #DACDFB;
+  --color-brand-300: #BFA8F7;
+  --color-brand-400: #9D7DF2;
+  --color-brand-500: #8159EE;
+  --color-brand-600: #6A3DE8;
+  --color-brand-700: #5A2FD0;
+  --color-brand-800: #4A27A8;
+  --color-brand-900: #3B2185;
+  --color-brand-950: #24133F;
 }
+
+/* ------------------------------------------------------------------ app workspace look (every module)
+ * Light lavender page, white cards with soft lavender borders, tinted table headers and roomy rows.
+ * Scoped to the signed-in workspace so the landing pages and public pages keep their own look. */
+#hr-agent-right-workspace { background: #F7F6FB; }
+/* Everything below skips .ws-untouched (the AI project manager and planner keep their own look). */
+@scope (#hr-agent-right-workspace) to (.ws-untouched) {
+  /* Pages use the full width beside the sidebar, like the design (no centred narrow column). */
+  .max-w-7xl.mx-auto,
+  .max-w-\[1440px\].mx-auto,
+  .max-w-\[1600px\].mx-auto { max-width: none; }
+  table thead tr { background-color: #F8F7FC; }
+  table thead th { color: #3F3A55; font-weight: 600; }
+  table tbody tr { border-color: #F0EEF6; }
+  table tbody tr:hover { background-color: #FAF9FD; }
+  .bg-white.border-slate-200,
+  .bg-white.border-slate-100 { border-color: #EBE8F3; }
+  .rounded-2xl.bg-white { box-shadow: 0 1px 2px rgba(28, 20, 60, 0.04), 0 1px 3px rgba(28, 20, 60, 0.03); }
+  .bg-violet-600 { background-color: #6A3DE8; }
+  .hover\:bg-violet-700:hover { background-color: #5A2FD0; }
+}
+
+/* The AI project manager and planner keep the purple they were built with. */
+.ws-untouched {
+  --color-brand-50: #F4F2FD; --color-brand-100: #EAE7FB; --color-brand-200: #D7D2F7; --color-brand-300: #BDB5F0; --color-brand-400: #9B8FE6;
+  --color-brand-500: #7B6DDD; --color-brand-600: #6050D0; --color-brand-700: #5142B5; --color-brand-800: #433793; --color-brand-900: #382F75; --color-brand-950: #221C47;
+}
+
+/* Workspace tabs bar under the top bar */
+.ws-tab { transition: background-color .15s, color .15s, box-shadow .15s; }
+.ws-tab-active { background: linear-gradient(90deg, #6A3DE8 0%, #7C4DF0 100%); color: #fff; box-shadow: 0 4px 12px -4px rgba(106, 61, 232, 0.55); }
 
 @layer base {
   body {
-    @apply bg-[#F8FAFC] text-slate-900 antialiased selection:bg-[#6050D0] selection:text-white;
+    @apply bg-[#F7F6FB] text-slate-900 antialiased selection:bg-[#6A3DE8] selection:text-white;
   }
 
   /* Ensure select options are always legible */
@@ -55,7 +86,7 @@
 }
 
 .gradient-amaavigo-brand {
-  background: linear-gradient(135deg, #6050D0 0%, #7364DC 100%);
+  background: linear-gradient(135deg, #6A3DE8 0%, #8A63F2 100%);
 }
 
 /* Custom Sleek Scrollbar */
@@ -141,7 +172,7 @@
 .document-html-content h2 {
   font-size: 1.25rem !important;
   font-weight: 700 !important;
-  color: #6050D0;
+  color: #6A3DE8;
   margin-top: 1.25rem !important;
   margin-bottom: 0.6rem !important;
 }

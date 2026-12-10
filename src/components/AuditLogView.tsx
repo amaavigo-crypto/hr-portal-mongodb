@@ -209,7 +209,7 @@ export const AuditLogView: React.FC<AuditLogViewProps> = ({ users }) => {
         actions={
           <button
             onClick={exportAuditJson}
-            className="inline-flex items-center gap-2 bg-[#6d4cf0] hover:bg-[#5b3be0] text-white font-bold px-5 py-3 rounded-xl text-sm transition-all shadow-md shadow-violet-500/30 cursor-pointer"
+            className="inline-flex items-center gap-2 bg-[#6A3DE8] hover:bg-[#5b3be0] text-white font-bold px-5 py-3 rounded-xl text-sm transition-all shadow-md shadow-violet-500/30 cursor-pointer"
           >
             <Download className="w-4 h-4" />
             <span>Export Audit Log (JSON)</span>
@@ -338,7 +338,7 @@ export const AuditLogView: React.FC<AuditLogViewProps> = ({ users }) => {
                           setSelectedAction('ALL');
                           setSelectedDate('');
                         }}
-                        className="mt-3 inline-flex items-center space-x-1 text-xs text-[#6d4cf0] hover:underline font-semibold cursor-pointer"
+                        className="mt-3 inline-flex items-center space-x-1 text-xs text-[#6A3DE8] hover:underline font-semibold cursor-pointer"
                       >
                         <span>Clear all active filters</span>
                       </button>
@@ -397,7 +397,7 @@ export const AuditLogView: React.FC<AuditLogViewProps> = ({ users }) => {
                           <div className="text-[11px] text-slate-500 mt-1 font-mono">
                             {log.oldValue && <span className="line-through text-slate-400">{log.oldValue}</span>}
                             {log.oldValue && log.newValue && <span> → </span>}
-                            {log.newValue && <span className="font-bold text-[#6d4cf0]">{log.newValue}</span>}
+                            {log.newValue && <span className="font-bold text-[#6A3DE8]">{log.newValue}</span>}
                           </div>
                         )}
                       </td>

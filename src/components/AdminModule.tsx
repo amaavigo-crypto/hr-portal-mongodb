@@ -24,9 +24,9 @@ const readGoogleFlash = (): { result: string; reason: string } | null => {
 };
 
 const input =
-  'w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#6050D0] focus:outline-none focus:ring-2 focus:ring-[#6050D0]/20';
+  'w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#6A3DE8] focus:outline-none focus:ring-2 focus:ring-[#6A3DE8]/20';
 const primaryBtn =
-  'inline-flex items-center gap-2 rounded-xl bg-[#6050D0] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#5243BE] disabled:opacity-60';
+  'inline-flex items-center gap-2 rounded-xl bg-[#6A3DE8] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#5243BE] disabled:opacity-60';
 const ghostBtn =
   'inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50';
 
@@ -143,7 +143,7 @@ export const AdminModule: React.FC<Props> = ({ currentUser, company }) => {
           <button
             key={t.key}
             onClick={() => setTab(t.key)}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 ${tab === t.key ? 'bg-[#6050D0] text-white' : 'text-slate-600 hover:bg-slate-50'}`}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 ${tab === t.key ? 'bg-[#6A3DE8] text-white' : 'text-slate-600 hover:bg-slate-50'}`}
           >
             {t.icon} {t.label}
           </button>
@@ -493,7 +493,7 @@ const UserModal: React.FC<{
             {(user ? roles : assignable).map((r) => {
               const allowed = assignable.some((a) => a.id === r.id) || (user?.roleIds || []).includes(r.id);
               return (
-                <label key={r.id} className={`flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs ${roleIds.includes(r.id) ? 'border-[#6050D0] bg-brand-50' : 'border-slate-200'} ${allowed ? '' : 'opacity-40'}`}>
+                <label key={r.id} className={`flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs ${roleIds.includes(r.id) ? 'border-[#6A3DE8] bg-brand-50' : 'border-slate-200'} ${allowed ? '' : 'opacity-40'}`}>
                   <input type="checkbox" checked={roleIds.includes(r.id)} disabled={!allowed} onChange={() => toggle(r.id)} />
                   <span className="font-bold text-slate-800">{r.name}</span>
                 </label>

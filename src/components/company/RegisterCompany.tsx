@@ -125,11 +125,11 @@ export const RegisterCompany: React.FC<{ onBackToSignIn: () => void }> = ({ onBa
     <form ref={top} onSubmit={submit} noValidate className="space-y-2.5 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-lg shadow-slate-200/50 [&_fieldset]:p-2.5 [&_input]:py-2 [&_[aria-haspopup=listbox]]:py-2">
       <div>
         <div className="flex items-center justify-between gap-2 text-[11px]">
-          <p className="font-bold text-[#6050D0]" aria-live="polite">Step {index + 1} of {steps.length}</p>
+          <p className="font-bold text-[#6A3DE8]" aria-live="polite">Step {index + 1} of {steps.length}</p>
           <p className="text-slate-400"><span className="text-rose-600">*</span> Required</p>
         </div>
         <div className="my-1.5 flex gap-1" aria-hidden>
-          {steps.map((s, i) => <span key={s} className={`h-1 flex-1 rounded-full ${i <= index ? 'bg-[#6050D0]' : 'bg-slate-200'}`} />)}
+          {steps.map((s, i) => <span key={s} className={`h-1 flex-1 rounded-full ${i <= index ? 'bg-[#6A3DE8]' : 'bg-slate-200'}`} />)}
         </div>
         <h2 className="text-base font-black text-slate-900">{TITLES[step][0]}</h2>
         {!(step === 'branches' && branches.length > 0) && <p className="text-xs text-slate-500">{TITLES[step][1]}</p>}
@@ -184,13 +184,13 @@ export const RegisterCompany: React.FC<{ onBackToSignIn: () => void }> = ({ onBa
           <div className="flex flex-wrap gap-2">
             {branches.map((b, i) => (
               <button key={b.id} type="button" aria-pressed={b.id === openBranch} onClick={() => setOpenBranch(b.id)}
-                className={`max-w-[12rem] truncate rounded-lg border px-3 py-1.5 text-xs font-bold ${b.id === openBranch ? 'border-[#6050D0] bg-[#6050D0] text-white' : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'}`}>
+                className={`max-w-[12rem] truncate rounded-lg border px-3 py-1.5 text-xs font-bold ${b.id === openBranch ? 'border-[#6A3DE8] bg-[#6A3DE8] text-white' : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'}`}>
                 Branch {i + 1}{b.name ? ` · ${b.name}` : ''}
               </button>
             ))}
             <button type="button" disabled={branches.length >= MAX_BRANCHES}
               onClick={() => { const added = blankBranch(headOffice.country); setBranches((all) => [...all, added]); setOpenBranch(added.id); }}
-              className={`flex items-center justify-center gap-2 border-dashed border-[#6050D0]/50 font-bold text-[#6050D0] hover:bg-[#6050D0]/5 disabled:opacity-50 ${branches.length ? 'rounded-lg border px-3 py-1.5 text-xs' : 'w-full rounded-xl border-2 py-2.5 text-sm'}`}>
+              className={`flex items-center justify-center gap-2 border-dashed border-[#6A3DE8]/50 font-bold text-[#6A3DE8] hover:bg-[#6A3DE8]/5 disabled:opacity-50 ${branches.length ? 'rounded-lg border px-3 py-1.5 text-xs' : 'w-full rounded-xl border-2 py-2.5 text-sm'}`}>
               <Plus className="h-4 w-4" /> Add branch
             </button>
           </div>
@@ -216,13 +216,13 @@ export const RegisterCompany: React.FC<{ onBackToSignIn: () => void }> = ({ onBa
       {step === 'plan' && <PlanPicker sideBySide plans={plans} value={choice} onChange={setChoice} problems={problems} />}
 
       {last && (
-        <button type="submit" disabled={busy} className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#6050D0] py-2.5 text-sm font-bold text-white transition hover:bg-[#5243BE] disabled:opacity-60">
+        <button type="submit" disabled={busy} className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#6A3DE8] py-2.5 text-sm font-bold text-white transition hover:bg-[#5243BE] disabled:opacity-60">
           {busy && <Loader2 className="h-4 w-4 animate-spin" />} Register company
         </button>
       )}
 
       <div className="flex items-center justify-between gap-3">
-        <button type="button" className="text-xs font-semibold text-slate-500 hover:text-[#6050D0]" onClick={onBackToSignIn}>Back to sign in</button>
+        <button type="button" className="text-xs font-semibold text-slate-500 hover:text-[#6A3DE8]" onClick={onBackToSignIn}>Back to sign in</button>
         <div className="flex gap-2">
           {index > 0 && (
             <button type="button" aria-label="Previous step" title="Previous step" disabled={busy} onClick={() => show(steps[index - 1])}
@@ -231,7 +231,7 @@ export const RegisterCompany: React.FC<{ onBackToSignIn: () => void }> = ({ onBa
             </button>
           )}
           {!last && (
-            <button type="submit" aria-label="Next step" title="Next step" className="flex h-10 w-10 items-center justify-center rounded-full bg-[#6050D0] text-white hover:bg-[#5243BE]">
+            <button type="submit" aria-label="Next step" title="Next step" className="flex h-10 w-10 items-center justify-center rounded-full bg-[#6A3DE8] text-white hover:bg-[#5243BE]">
               <ArrowRight className="h-4 w-4" />
             </button>
           )}

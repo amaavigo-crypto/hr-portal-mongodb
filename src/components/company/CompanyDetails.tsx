@@ -96,7 +96,7 @@ export const CompanyDetails: React.FC<{ companyId?: string; onSaved?: () => void
         {!draft.branches.length && <p className="text-sm text-slate-400">No branches.</p>}
         {!readOnly && (
           <button type="button" disabled={draft.branches.length >= MAX_BRANCHES} onClick={() => change({ branches: [...draft.branches, blankBranch(draft.headOffice.country)] })}
-            className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-[#6050D0]/50 py-2.5 text-sm font-bold text-[#6050D0] hover:bg-[#6050D0]/5">
+            className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-[#6A3DE8]/50 py-2.5 text-sm font-bold text-[#6A3DE8] hover:bg-[#6A3DE8]/5">
             <Plus className="h-4 w-4" /> Add branch
           </button>
         )}
@@ -105,7 +105,7 @@ export const CompanyDetails: React.FC<{ companyId?: string; onSaved?: () => void
       {notice && <p className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs font-medium text-emerald-700"><CheckCircle2 className="h-4 w-4 shrink-0" />{notice}</p>}
       {!readOnly && (
         <div className="flex gap-2">
-          <button type="submit" disabled={busy === 'save' || (!dirty && data.saved)} className="inline-flex items-center gap-2 rounded-xl bg-[#6050D0] px-4 py-2 text-sm font-bold text-white hover:bg-[#5243BE] disabled:opacity-50">
+          <button type="submit" disabled={busy === 'save' || (!dirty && data.saved)} className="inline-flex items-center gap-2 rounded-xl bg-[#6A3DE8] px-4 py-2 text-sm font-bold text-white hover:bg-[#5243BE] disabled:opacity-50">
             {busy === 'save' && <Loader2 className="h-4 w-4 animate-spin" />} Save details
           </button>
           {dirty && <button type="button" onClick={load} className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50">Undo changes</button>}

@@ -308,10 +308,10 @@ export const CandidateEvaluationSection: React.FC<CandidateEvaluationSectionProp
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="space-y-1.5">
             <div className="flex items-center space-x-2">
-              <span className="p-1.5 rounded-lg bg-[#6d4cf0] text-white shadow-xs">
+              <span className="p-1.5 rounded-lg bg-[#6A3DE8] text-white shadow-xs">
                 <Brain className="w-4 h-4" />
               </span>
-              <span className="text-xs font-bold uppercase tracking-wider text-[#6d4cf0]">
+              <span className="text-xs font-bold uppercase tracking-wider text-[#6A3DE8]">
                 Enterprise AI Evaluation Engine
               </span>
               <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-white text-slate-600 border border-violet-200">
@@ -370,7 +370,7 @@ export const CandidateEvaluationSection: React.FC<CandidateEvaluationSectionProp
                 <select
                   value={activeDesignation}
                   onChange={(e) => onSelectDesignation(e.target.value)}
-                  className="bg-white text-slate-900 text-xs font-bold rounded-xl px-3 py-2 border border-slate-200 hover:border-slate-300 focus:outline-hidden focus:ring-2 focus:ring-[#6d4cf0] pr-8 cursor-pointer"
+                  className="bg-white text-slate-900 text-xs font-bold rounded-xl px-3 py-2 border border-slate-200 hover:border-slate-300 focus:outline-hidden focus:ring-2 focus:ring-[#6A3DE8] pr-8 cursor-pointer"
                   title="Select role designation to evaluate"
                 >
                   {availableDesignations.map((desig) => (
@@ -386,7 +386,7 @@ export const CandidateEvaluationSection: React.FC<CandidateEvaluationSectionProp
               type="button"
               onClick={() => fetchEvaluation(true)}
               disabled={isRefreshing || isLoading}
-              className="inline-flex items-center space-x-1.5 px-3 py-2 rounded-xl bg-[#6d4cf0] hover:bg-[#5b3ad6] text-white text-xs font-bold transition-all shadow-md cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center space-x-1.5 px-3 py-2 rounded-xl bg-[#6A3DE8] hover:bg-[#5b3ad6] text-white text-xs font-bold transition-all shadow-md cursor-pointer disabled:opacity-50"
               title="Re-run AI evaluation and bypass cache"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
@@ -443,7 +443,7 @@ export const CandidateEvaluationSection: React.FC<CandidateEvaluationSectionProp
               <button
                 type="button"
                 onClick={() => openJdModal(false)}
-                className="text-xs text-[#6d4cf0] hover:text-violet-800 font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                className="text-xs text-[#6A3DE8] hover:text-violet-800 font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
               >
                 <FileSpreadsheet className="w-3.5 h-3.5" />
                 <span>{canEditJd ? 'View / edit JD' : 'View JD'}</span>
@@ -483,7 +483,7 @@ export const CandidateEvaluationSection: React.FC<CandidateEvaluationSectionProp
               <button
                 type="button"
                 onClick={() => openJdModal(true)}
-                className="px-3 py-1.5 rounded-lg bg-[#6d4cf0] hover:bg-[#5b3ad6] text-white font-bold cursor-pointer"
+                className="px-3 py-1.5 rounded-lg bg-[#6A3DE8] hover:bg-[#5b3ad6] text-white font-bold cursor-pointer"
               >
                 Add job description
               </button>
@@ -513,7 +513,7 @@ export const CandidateEvaluationSection: React.FC<CandidateEvaluationSectionProp
       {/* LOADING SKELETON */}
       {isLoading && !evaluation && (
         <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center shadow-xs">
-          <div className="w-12 h-12 rounded-2xl bg-violet-50 text-[#6d4cf0] flex items-center justify-center mx-auto mb-4 animate-pulse">
+          <div className="w-12 h-12 rounded-2xl bg-violet-50 text-[#6A3DE8] flex items-center justify-center mx-auto mb-4 animate-pulse">
             <Brain className="w-6 h-6 animate-spin" />
           </div>
           <h3 className="text-sm font-bold text-slate-800">
@@ -617,7 +617,7 @@ export const CandidateEvaluationSection: React.FC<CandidateEvaluationSectionProp
               {/* Right Column: Advisory Notice & Methodology */}
               <div className="w-full lg:w-72 shrink-0 bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-3 text-xs">
                 <div className="flex items-center space-x-1.5 font-bold text-slate-900">
-                  <Shield className="w-4 h-4 text-[#6d4cf0]" />
+                  <Shield className="w-4 h-4 text-[#6A3DE8]" />
                   <span>Decision Governance</span>
                 </div>
                 <p className="text-[11px] text-slate-600 leading-relaxed">
@@ -637,7 +637,7 @@ export const CandidateEvaluationSection: React.FC<CandidateEvaluationSectionProp
             {/* Table Controls Header */}
             <div className="p-4 sm:p-5 border-b border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-3">
               <div className="flex items-center space-x-2">
-                <Users className="w-4 h-4 text-[#6d4cf0]" />
+                <Users className="w-4 h-4 text-[#6A3DE8]" />
                 <h3 className="text-sm font-bold text-slate-900">
                   Candidate Comparison Matrix ({filteredCandidates.length} of{' '}
                   {evaluation.candidates.length})
@@ -651,14 +651,14 @@ export const CandidateEvaluationSection: React.FC<CandidateEvaluationSectionProp
                   placeholder="Filter candidate by name, skill, or tenure..."
                   value={candidateSearch}
                   onChange={(e) => setCandidateSearch(e.target.value)}
-                  className="text-xs bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-[#6d4cf0] w-48 sm:w-60"
+                  className="text-xs bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-[#6A3DE8] w-48 sm:w-60"
                 />
 
                 {/* Alignment Tier Filter */}
                 <select
                   value={alignmentFilter}
                   onChange={(e) => setAlignmentFilter(e.target.value)}
-                  className="text-xs bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 font-semibold text-slate-700 focus:outline-hidden focus:ring-2 focus:ring-[#6d4cf0] cursor-pointer"
+                  className="text-xs bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 font-semibold text-slate-700 focus:outline-hidden focus:ring-2 focus:ring-[#6A3DE8] cursor-pointer"
                 >
                   <option value="ALL">All Alignment Tiers</option>
                   <option value="Strong">Strong Evidence</option>
@@ -714,7 +714,7 @@ export const CandidateEvaluationSection: React.FC<CandidateEvaluationSectionProp
 
                         {/* Candidate Name & Notice */}
                         <td className="px-4 py-3.5">
-                          <div className="font-bold text-slate-900 group-hover:text-[#6d4cf0] transition-colors">
+                          <div className="font-bold text-slate-900 group-hover:text-[#6A3DE8] transition-colors">
                             {cand.name}
                           </div>
                           <div className="text-[10px] text-slate-400 flex items-center space-x-1.5 mt-0.5">
@@ -727,7 +727,7 @@ export const CandidateEvaluationSection: React.FC<CandidateEvaluationSectionProp
                                   target="_blank"
                                   rel="noopener noreferrer"
                                   onClick={(e) => e.stopPropagation()}
-                                  className="text-[#6d4cf0] hover:underline inline-flex items-center gap-0.5"
+                                  className="text-[#6A3DE8] hover:underline inline-flex items-center gap-0.5"
                                 >
                                   Resume
                                   <ExternalLink className="w-2.5 h-2.5" />
@@ -855,7 +855,7 @@ export const CandidateEvaluationSection: React.FC<CandidateEvaluationSectionProp
                               e.stopPropagation();
                               setSelectedCandidateForDeepDive(cand);
                             }}
-                            className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-[#6d4cf0] hover:text-white text-slate-700 font-bold text-xs transition-colors cursor-pointer"
+                            className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-[#6A3DE8] hover:text-white text-slate-700 font-bold text-xs transition-colors cursor-pointer"
                           >
                             <span>Review</span>
                             <ChevronRight className="w-3 h-3" />
@@ -899,7 +899,7 @@ export const CandidateEvaluationSection: React.FC<CandidateEvaluationSectionProp
                                 setOnboardTarget({ id: cand.id, name: cand.name });
                                 setOnboardDate('');
                               }}
-                              className="inline-flex items-center px-2.5 py-1 rounded-lg bg-[#6d4cf0] hover:bg-[#5b3ad6] disabled:bg-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed text-white font-bold text-xs transition-colors cursor-pointer"
+                              className="inline-flex items-center px-2.5 py-1 rounded-lg bg-[#6A3DE8] hover:bg-[#5b3ad6] disabled:bg-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed text-white font-bold text-xs transition-colors cursor-pointer"
                               title={isHr ? 'Start the onboarding flow' : 'Only HR can onboard'}
                             >
                               Onboard
@@ -916,7 +916,7 @@ export const CandidateEvaluationSection: React.FC<CandidateEvaluationSectionProp
             {/* Matrix Footer Note */}
             <div className="bg-slate-50 px-5 py-3 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] text-slate-500">
               <div className="flex items-center space-x-2">
-                <Info className="w-3.5 h-3.5 text-[#6d4cf0]" />
+                <Info className="w-3.5 h-3.5 text-[#6A3DE8]" />
                 <span>
                   Click on any candidate row or <strong>Review</strong> to open the line-by-line
                   verification deep-dive checklist.
@@ -959,7 +959,7 @@ export const CandidateEvaluationSection: React.FC<CandidateEvaluationSectionProp
                 type="button"
                 disabled={!onboardDate || onboardBusy}
                 onClick={confirmOnboard}
-                className="px-3 py-2 text-xs font-bold rounded-lg bg-[#6d4cf0] text-white disabled:bg-slate-300 cursor-pointer"
+                className="px-3 py-2 text-xs font-bold rounded-lg bg-[#6A3DE8] text-white disabled:bg-slate-300 cursor-pointer"
               >
                 {onboardBusy ? 'Starting…' : 'Start onboarding'}
               </button>
@@ -983,7 +983,7 @@ export const CandidateEvaluationSection: React.FC<CandidateEvaluationSectionProp
             {/* Modal Header */}
             <div className="p-5 bg-slate-900 text-white flex items-center justify-between border-b border-slate-800 shrink-0">
               <div className="flex items-center space-x-2.5">
-                <div className="w-8 h-8 rounded-lg bg-[#6d4cf0] flex items-center justify-center text-white">
+                <div className="w-8 h-8 rounded-lg bg-[#6A3DE8] flex items-center justify-center text-white">
                   <FileText className="w-4 h-4" />
                 </div>
                 <div>
@@ -1060,7 +1060,7 @@ export const CandidateEvaluationSection: React.FC<CandidateEvaluationSectionProp
                     {evaluation.jdSummary.requiredSkills.map((sk, i) => (
                       <span
                         key={i}
-                        className="px-2.5 py-1 rounded-lg bg-violet-50 text-[#6d4cf0] border border-violet-200 font-semibold"
+                        className="px-2.5 py-1 rounded-lg bg-violet-50 text-[#6A3DE8] border border-violet-200 font-semibold"
                       >
                         {sk}
                       </span>
@@ -1091,7 +1091,7 @@ export const CandidateEvaluationSection: React.FC<CandidateEvaluationSectionProp
                     <button
                       type="button"
                       onClick={() => openJdModal(true)}
-                      className="text-xs font-bold text-[#6d4cf0] hover:text-[#5b3ad6] cursor-pointer"
+                      className="text-xs font-bold text-[#6A3DE8] hover:text-[#5b3ad6] cursor-pointer"
                     >
                       {evaluation.jdSummary.jdProvided === false ? 'Add JD' : 'Edit JD'}
                     </button>
@@ -1105,7 +1105,7 @@ export const CandidateEvaluationSection: React.FC<CandidateEvaluationSectionProp
                       rows={14}
                       maxLength={20000}
                       placeholder={'Role overview\n\nResponsibilities\n- ...\n\nRequired skills\n- ...\n\nExperience: 2-4 years'}
-                      className="w-full bg-white p-3 rounded-xl border border-slate-300 font-mono text-[11px] leading-relaxed text-slate-800 focus:outline-hidden focus:ring-2 focus:ring-[#6d4cf0]"
+                      className="w-full bg-white p-3 rounded-xl border border-slate-300 font-mono text-[11px] leading-relaxed text-slate-800 focus:outline-hidden focus:ring-2 focus:ring-[#6A3DE8]"
                     />
                     <p className="text-[10px] text-slate-500">
                       Use headings such as "Responsibilities" and "Required skills" with one point per line. Candidates are
@@ -1147,7 +1147,7 @@ export const CandidateEvaluationSection: React.FC<CandidateEvaluationSectionProp
                     type="button"
                     onClick={saveJd}
                     disabled={jdBusy !== null || !jdDraft.trim()}
-                    className="px-4 py-2 bg-[#6d4cf0] hover:bg-[#5b3ad6] text-white font-bold rounded-xl text-xs cursor-pointer disabled:opacity-50"
+                    className="px-4 py-2 bg-[#6A3DE8] hover:bg-[#5b3ad6] text-white font-bold rounded-xl text-xs cursor-pointer disabled:opacity-50"
                   >
                     {jdBusy === 'save' ? 'Saving…' : 'Save job description'}
                   </button>
@@ -1177,7 +1177,7 @@ export const CandidateEvaluationSection: React.FC<CandidateEvaluationSectionProp
             {/* Header */}
             <div className="p-5 bg-slate-900 text-white flex items-center justify-between border-b border-slate-800 shrink-0">
               <div className="flex items-center space-x-3">
-                <div className="w-10 h-10 rounded-xl bg-[#6d4cf0] flex items-center justify-center font-bold text-white text-sm">
+                <div className="w-10 h-10 rounded-xl bg-[#6A3DE8] flex items-center justify-center font-bold text-white text-sm">
                   {selectedCandidateForDeepDive.name.charAt(0)}
                 </div>
                 <div>

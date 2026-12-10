@@ -16,7 +16,7 @@ const CATS_KEY = 'claimCategories';
 const loadCats = (): string[] => { try { return JSON.parse(localStorage.getItem(CATS_KEY) || '[]'); } catch { return []; } };
 
 const bigBtn = 'w-full flex items-center gap-3 rounded-2xl px-4 py-4 text-left font-bold text-base active:scale-[0.99] transition';
-const fieldCls = 'w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-[#6d4cf0]';
+const fieldCls = 'w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-[#6A3DE8]';
 
 export const QuickClaim: React.FC<{ onClose: () => void; onSent?: () => void; inApp?: boolean; onViewClaims?: () => void }> = ({ onClose, onSent, inApp, onViewClaims }) => {
   const [step, setStep] = useState<Step>('photos');
@@ -137,7 +137,7 @@ export const QuickClaim: React.FC<{ onClose: () => void; onSent?: () => void; in
         </div>
         <button onClick={onClose} aria-label="Close" className="p-2 -mr-2 rounded-lg active:bg-slate-100"><X className="w-6 h-6" /></button>
       </div>
-      <div className="h-1 bg-slate-200"><div className="h-1 bg-[#6d4cf0] transition-all" style={{ width: `${stepNo * 33.4}%` }} /></div>
+      <div className="h-1 bg-slate-200"><div className="h-1 bg-[#6A3DE8] transition-all" style={{ width: `${stepNo * 33.4}%` }} /></div>
       {offlineNow && step !== 'done' && (
         <div className="flex items-center gap-2 bg-amber-50 text-amber-900 text-sm px-4 py-2"><WifiOff className="w-4 h-4 shrink-0" />No signal. You can still fill this in. It will be saved on your phone and sent when you are back online.</div>
       )}
@@ -149,15 +149,15 @@ export const QuickClaim: React.FC<{ onClose: () => void; onSent?: () => void; in
             <input ref={camBill} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => { void add(e.target.files, 'BILL'); e.target.value = ''; }} />
             <input ref={pick} type="file" accept="image/*,application/pdf" multiple className="hidden" onChange={(e) => { void add(e.target.files, 'BILL'); e.target.value = ''; }} />
             <input ref={camProof} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => { void add(e.target.files, 'PROOF'); e.target.value = ''; }} />
-            <button onClick={() => camBill.current?.click()} className={`${bigBtn} bg-[#6d4cf0] text-white`}><Camera className="w-7 h-7 shrink-0" /><span>Photo of the bill<span className="block text-sm font-medium opacity-90">Take it with your camera</span></span></button>
-            <button onClick={() => camProof.current?.click()} className={`${bigBtn} bg-white border-2 border-slate-200 text-slate-800`}><UserRound className="w-7 h-7 shrink-0 text-[#6d4cf0]" /><span>Photo of you or the place<span className="block text-sm font-medium text-slate-500">Optional. Shows you were there, for example with the client</span></span></button>
-            <button onClick={() => pick.current?.click()} className="w-full flex items-center justify-center gap-2 py-3 text-sm font-bold text-[#6d4cf0]"><ImageIcon className="w-5 h-5" />Choose a bill from my phone or a PDF</button>
+            <button onClick={() => camBill.current?.click()} className={`${bigBtn} bg-[#6A3DE8] text-white`}><Camera className="w-7 h-7 shrink-0" /><span>Photo of the bill<span className="block text-sm font-medium opacity-90">Take it with your camera</span></span></button>
+            <button onClick={() => camProof.current?.click()} className={`${bigBtn} bg-white border-2 border-slate-200 text-slate-800`}><UserRound className="w-7 h-7 shrink-0 text-[#6A3DE8]" /><span>Photo of you or the place<span className="block text-sm font-medium text-slate-500">Optional. Shows you were there, for example with the client</span></span></button>
+            <button onClick={() => pick.current?.click()} className="w-full flex items-center justify-center gap-2 py-3 text-sm font-bold text-[#6A3DE8]"><ImageIcon className="w-5 h-5" />Choose a bill from my phone or a PDF</button>
             {shots.length > 0 && (
               <div className="grid grid-cols-3 gap-3 pt-1">
                 {shots.map((s, i) => (
                   <div key={i} className="relative rounded-xl overflow-hidden border border-slate-200 bg-white">
                     {s.type === 'application/pdf' ? <div className="h-24 flex items-center justify-center text-xs font-bold text-slate-500">PDF</div> : <img src={s.preview} alt="" className="h-24 w-full object-cover" />}
-                    <span className={`absolute left-1 top-1 rounded-md px-1.5 py-0.5 text-[10px] font-bold text-white ${s.kind === 'BILL' ? 'bg-[#6d4cf0]' : 'bg-slate-700'}`}>{s.kind === 'BILL' ? 'Bill' : 'Proof'}</span>
+                    <span className={`absolute left-1 top-1 rounded-md px-1.5 py-0.5 text-[10px] font-bold text-white ${s.kind === 'BILL' ? 'bg-[#6A3DE8]' : 'bg-slate-700'}`}>{s.kind === 'BILL' ? 'Bill' : 'Proof'}</span>
                     <button onClick={() => setShots((a) => a.filter((_, j) => j !== i))} aria-label="Remove this photo" className="absolute right-1 top-1 rounded-full bg-white/90 p-1.5 shadow"><Trash2 className="w-4 h-4 text-rose-600" /></button>
                   </div>
                 ))}
@@ -195,10 +195,10 @@ export const QuickClaim: React.FC<{ onClose: () => void; onSent?: () => void; in
             {offlineSaved ? <WifiOff className="w-16 h-16 mx-auto text-amber-500" /> : <CheckCircle2 className="w-16 h-16 mx-auto text-emerald-500" />}
             <h2 className="text-2xl font-extrabold text-slate-900">{offlineSaved ? 'Saved on your phone' : 'Sent for approval'}</h2>
             <p className="text-slate-600">{offlineSaved ? 'You have no signal right now. Your claim and photos are safe on this phone. It will send by itself when you are back online.' : (inApp ? 'Your manager will look at it. You can follow it under My claims.' : 'Your manager will look at it. You can follow it under Payroll, Claims.')}</p>
-            {offlineSaved && <button onClick={sendNow} disabled={busy} className={`${bigBtn} justify-center bg-[#6d4cf0] text-white`}>{busy ? <Loader2 className="w-5 h-5 animate-spin" /> : <Send className="w-5 h-5" />}Send now</button>}
+            {offlineSaved && <button onClick={sendNow} disabled={busy} className={`${bigBtn} justify-center bg-[#6A3DE8] text-white`}>{busy ? <Loader2 className="w-5 h-5 animate-spin" /> : <Send className="w-5 h-5" />}Send now</button>}
             {error && <p className="text-sm text-amber-800 bg-amber-50 rounded-xl px-3 py-2">{error}</p>}
-            {inApp && onViewClaims && <button onClick={onViewClaims} className="w-full py-3 font-bold text-[#6d4cf0]">See my claims</button>}
-            <button onClick={onClose} className="w-full py-3 font-bold text-[#6d4cf0]">{inApp ? 'Done' : 'Close'}</button>
+            {inApp && onViewClaims && <button onClick={onViewClaims} className="w-full py-3 font-bold text-[#6A3DE8]">See my claims</button>}
+            <button onClick={onClose} className="w-full py-3 font-bold text-[#6A3DE8]">{inApp ? 'Done' : 'Close'}</button>
           </div>
         )}
       </div>
@@ -206,8 +206,8 @@ export const QuickClaim: React.FC<{ onClose: () => void; onSent?: () => void; in
       {step !== 'done' && (
         <div className="p-4 bg-white border-t border-slate-200">
           {step === 'photos'
-            ? <button disabled={!shots.length || busy} onClick={toDetails} className={`${bigBtn} justify-center ${shots.length ? 'bg-[#6d4cf0] text-white' : 'bg-slate-200 text-slate-400'}`}>{busy ? <Loader2 className="w-5 h-5 animate-spin" /> : null}{shots.length ? 'Next' : 'Add a photo to continue'}</button>
-            : <button disabled={busy} onClick={send} className={`${bigBtn} justify-center bg-[#6d4cf0] text-white`}>{busy ? <Loader2 className="w-5 h-5 animate-spin" /> : <Send className="w-5 h-5" />}Send for approval</button>}
+            ? <button disabled={!shots.length || busy} onClick={toDetails} className={`${bigBtn} justify-center ${shots.length ? 'bg-[#6A3DE8] text-white' : 'bg-slate-200 text-slate-400'}`}>{busy ? <Loader2 className="w-5 h-5 animate-spin" /> : null}{shots.length ? 'Next' : 'Add a photo to continue'}</button>
+            : <button disabled={busy} onClick={send} className={`${bigBtn} justify-center bg-[#6A3DE8] text-white`}>{busy ? <Loader2 className="w-5 h-5 animate-spin" /> : <Send className="w-5 h-5" />}Send for approval</button>}
         </div>
       )}
     </div>

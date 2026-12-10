@@ -26,7 +26,7 @@ const ScoreBlock: React.FC<{ score: any }> = ({ score }) => (
       {score.lines.map((l: any) => (
         <div key={l.part} className="flex items-center gap-2 text-xs">
           <span className="w-28 shrink-0 text-slate-600">{l.label} <span className="text-slate-400">({l.weight})</span></span>
-          <div className="h-2 flex-1 overflow-hidden rounded bg-slate-100">{!l.pending && <div className="h-full bg-[#6050D0]" style={{ width: `${l.rating}%` }} />}</div>
+          <div className="h-2 flex-1 overflow-hidden rounded bg-slate-100">{!l.pending && <div className="h-full bg-[#6A3DE8]" style={{ width: `${l.rating}%` }} />}</div>
           <span className="w-16 text-right font-semibold text-slate-700">{l.pending ? 'pending' : `${l.points}`}</span>
         </div>
       ))}
@@ -98,7 +98,7 @@ export const CandidateDrawer: React.FC<{ id: string; users: User[]; canApproveOf
           </div>
           {a && (
             <>
-              <div className="flex flex-wrap items-center gap-2"><Pill tone={stageTone(a.status)}>{a.status}</Pill>{d.data.referral && <Pill tone="blue">Referred by {d.data.referral.by}</Pill>}{a.resumeUrl && <a className="text-xs text-[#6050D0] underline" href={a.resumeUrl} target="_blank" rel="noreferrer">Resume</a>}</div>
+              <div className="flex flex-wrap items-center gap-2"><Pill tone={stageTone(a.status)}>{a.status}</Pill>{d.data.referral && <Pill tone="blue">Referred by {d.data.referral.by}</Pill>}{a.resumeUrl && <a className="text-xs text-[#6A3DE8] underline" href={a.resumeUrl} target="_blank" rel="noreferrer">Resume</a>}</div>
               {stage !== null && (
                 <ol className="mt-3 grid grid-cols-5 gap-1.5" aria-label={`Stage: ${STAGES[stage]}`}>
                   {STAGES.map((label, i) => (
@@ -194,7 +194,7 @@ export const CandidateDrawer: React.FC<{ id: string; users: User[]; canApproveOf
                 <div className="flex items-center justify-between gap-2"><div><span className="font-bold text-slate-800">{i.round}</span> <span className="text-slate-500">{when(i.startIso)} - {i.mode}</span></div><Pill tone={i.status === 'COMPLETED' ? 'green' : i.status === 'CANCELLED' ? 'slate' : 'blue'}>{i.status.toLowerCase()}</Pill></div>
                 <div className="text-slate-500">Panel: {(i.panel as any[]).map((p) => (p.external ? `${p.name} (outside)` : p.name)).join(', ')} - {i.submittedCount}/{(i.panel as any[]).length} scorecards</div>
                 {Array.isArray(i.guests) && i.guests.length > 0 && <div className="text-slate-500">Also invited: {i.guests.join(', ')}</div>}
-                {i.status !== 'CANCELLED' && /^https?:\/\//i.test(i.location || '') && <div><a className="text-[#6050D0] underline" href={i.location} target="_blank" rel="noreferrer">{i.meetProvider === 'google' ? 'Join Google Meet' : 'Meeting link'}</a></div>}
+                {i.status !== 'CANCELLED' && /^https?:\/\//i.test(i.location || '') && <div><a className="text-[#6A3DE8] underline" href={i.location} target="_blank" rel="noreferrer">{i.meetProvider === 'google' ? 'Join Google Meet' : 'Meeting link'}</a></div>}
                 {i.status !== 'CANCELLED' && <button className={`${btnGhost} mt-1`} onClick={() => setOpen(open === i.id ? null : i.id)}>{open === i.id ? 'Hide feedback' : 'Feedback'}</button>}
                 {open === i.id && <div className="mt-2"><FeedbackPanel interviewId={i.id} manager onChanged={reload} /></div>}
               </div>
@@ -301,11 +301,11 @@ export const CandidatesTab: React.FC<{ users: User[] }> = ({ users }) => {
       <div className="min-w-0 space-y-4">
         {actions.length > 0 && <div className="flex flex-wrap gap-2" aria-label="Next actions">{actions.map((x) => <button key={x.key} type="button" aria-pressed={quick === x.key} onClick={() => change(() => setQuick(quick === x.key ? '' : x.key))} className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-[13px] ${quick === x.key ? 'border-[#4C3EB0] bg-[#F1EFFC] font-semibold text-[#3F3393]' : 'border-[#dfe1e5] text-[#3d434d] hover:border-[#4C3EB0]'}`}><x.Icon className="h-3.5 w-3.5" />{x.text}</button>)}</div>}
         <div className="flex flex-wrap items-center gap-3">
-          <div className="relative min-w-[220px] flex-1"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden /><input className="h-10 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-sm focus:outline-none focus:border-[#6050D0] focus:ring-2 focus:ring-[#6050D0]/20" placeholder="Search candidates by name, email or role..." value={q} onChange={(e) => change(() => setQ(e.target.value))} aria-label="Search candidates" /></div>
+          <div className="relative min-w-[220px] flex-1"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden /><input className="h-10 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-sm focus:outline-none focus:border-[#6A3DE8] focus:ring-2 focus:ring-[#6A3DE8]/20" placeholder="Search candidates by name, email or role..." value={q} onChange={(e) => change(() => setQ(e.target.value))} aria-label="Search candidates" /></div>
           <select className={SELECT} value={role} onChange={(e) => change(() => setRole(e.target.value))} aria-label="Role"><option value="">Role: All</option>{roles.map((x) => <option key={x} value={x}>{x}</option>)}</select>
           <select className={SELECT} value={stage} onChange={(e) => change(() => setStage(e.target.value))} aria-label="Stage"><option value="">Stage: All</option>{stages.map((x) => <option key={x} value={x}>{x}</option>)}</select>
           <select className={SELECT} value={source} onChange={(e) => change(() => setSource(e.target.value))} aria-label="Source"><option value="">Source: All</option>{sources.map((x) => <option key={x} value={x}>{sourceLabel(x)}</option>)}</select>
-          {(role || stage || source || quick || q) && <button type="button" className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 hover:border-[#6050D0] hover:text-[#6050D0]" onClick={() => change(() => { setQ(''); setRole(''); setStage(''); setSource(''); setQuick(''); })}><ListFilter className="h-4 w-4" />Clear filters</button>}
+          {(role || stage || source || quick || q) && <button type="button" className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 hover:border-[#6A3DE8] hover:text-[#6A3DE8]" onClick={() => change(() => { setQ(''); setRole(''); setStage(''); setSource(''); setQuick(''); })}><ListFilter className="h-4 w-4" />Clear filters</button>}
         </div>
 
         <section className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
@@ -326,7 +326,7 @@ export const CandidatesTab: React.FC<{ users: User[] }> = ({ users }) => {
             <span>Showing {rows.length === 0 ? 0 : (cur - 1) * PAGE + 1} &ndash; {Math.min(cur * PAGE, rows.length)} of {rows.length} candidate{rows.length === 1 ? '' : 's'}</span>
             {pages > 1 && <nav className="flex items-center gap-1" aria-label="Pages">
               <button type="button" disabled={cur === 1} onClick={() => setPage(cur - 1)} className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white disabled:opacity-40" aria-label="Previous page"><ChevronLeft className="h-4 w-4" /></button>
-              {pageButtons.map((n, i) => <React.Fragment key={n}>{i > 0 && n - pageButtons[i - 1] > 1 && <span className="px-1">...</span>}<button type="button" onClick={() => setPage(n)} className={`h-8 min-w-8 rounded-lg px-2 text-sm font-semibold ${n === cur ? 'bg-[#6050D0] text-white' : 'border border-slate-200 bg-white text-slate-700 hover:border-[#6050D0]'}`} aria-current={n === cur ? 'page' : undefined}>{n}</button></React.Fragment>)}
+              {pageButtons.map((n, i) => <React.Fragment key={n}>{i > 0 && n - pageButtons[i - 1] > 1 && <span className="px-1">...</span>}<button type="button" onClick={() => setPage(n)} className={`h-8 min-w-8 rounded-lg px-2 text-sm font-semibold ${n === cur ? 'bg-[#6A3DE8] text-white' : 'border border-slate-200 bg-white text-slate-700 hover:border-[#6A3DE8]'}`} aria-current={n === cur ? 'page' : undefined}>{n}</button></React.Fragment>)}
               <button type="button" disabled={cur === pages} onClick={() => setPage(cur + 1)} className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white disabled:opacity-40" aria-label="Next page"><ChevronRight className="h-4 w-4" /></button>
             </nav>}
           </div>

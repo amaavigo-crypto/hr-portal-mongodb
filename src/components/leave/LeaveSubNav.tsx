@@ -38,17 +38,17 @@ export const LeaveSubNav: React.FC<{ variant: 'sidebar' | 'pills'; onNavigate?: 
   }
 
   return (
-    <div className="pl-4 pr-1 pt-1 space-y-1" role="navigation" aria-label="Leave and attendance sections">
+    <div className="pl-3 pr-0.5 pt-1 pb-1 space-y-0.5" role="navigation" aria-label="Leave and attendance sections">
       {items.map(({ key, label, badge: own }) => {
           const badge = counts?.[key] ?? own;
         const Icon = LEAVE_ICON[key];
         const on = active === key;
         return (
           <button key={key} id={`nav-submodule-leave-${key}`} type="button" onClick={() => go(key)} aria-current={on ? 'page' : undefined}
-            className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${on ? 'bg-white/15 text-white font-bold' : 'text-slate-300 hover:text-white hover:bg-white/10'}`}>
-            <div className="flex items-center space-x-2 min-w-0">
-              <span className={`w-1.5 h-1.5 rounded-full transition-colors shrink-0 ${on ? 'bg-white' : 'bg-white/30'}`} />
-              <Icon className={`w-3.5 h-3.5 shrink-0 transition-colors ${on ? 'text-white' : 'text-slate-400'}`} />
+            className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-[14px] font-medium transition-all cursor-pointer ${on ? 'bg-[#5B3BB0]/70 text-white font-semibold shadow-sm shadow-black/20' : 'text-slate-200 hover:text-white hover:bg-white/10'}`}>
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className={`w-1.5 h-1.5 rounded-full transition-colors shrink-0 ${on ? 'bg-white' : 'bg-white/40'}`} />
+              <Icon className={`w-[18px] h-[18px] shrink-0 transition-colors ${on ? 'text-white' : 'text-slate-300'}`} />
               <span className="truncate">{label}</span>
             </div>
             <NavBadge tone="dark" count={badge} />

@@ -7,7 +7,7 @@ import { Card, EmptyState, Field, Notice, Segmented, btnGhost, btnPrimary, input
 import { Sheet, useTasks } from './common';
 import { taskNav } from './taskNav';
 
-const COLORS = ['#6d4cf0', '#0ea5e9', '#10b981', '#f59e0b', '#f43f5e', '#14b8a6'];
+const COLORS = ['#6A3DE8', '#0ea5e9', '#10b981', '#f59e0b', '#f43f5e', '#14b8a6'];
 
 const ProjectForm: React.FC<{ project?: any; canCompany: boolean; departments: string[]; onClose: () => void; onSaved: () => void }> = ({ project, canCompany, departments, onClose, onSaved }) => {
   const [f, setF] = useState({ name: project?.name || '', description: project?.description || '', scope: project?.scope || (canCompany ? 'COMPANY' : 'DEPARTMENT'), department: project?.department || departments[0] || '', color: project?.color || COLORS[0] });

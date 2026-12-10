@@ -4,7 +4,7 @@ import { checkPasswordCode, setPasswordAndSignIn } from '../services/authService
 import { PublicShell } from './PublicShell';
 
 const box = 'w-full rounded-lg border border-slate-300 px-3 py-2 text-sm';
-const button = 'w-full rounded-lg bg-[#6050D0] px-3 py-2.5 text-sm font-bold text-white hover:bg-[#5243BE] disabled:opacity-50';
+const button = 'w-full rounded-lg bg-[#6A3DE8] px-3 py-2.5 text-sm font-bold text-white hover:bg-[#5243BE] disabled:opacity-50';
 
 export const SetPasswordPage: React.FC = () => {
   const [code] = useState(() => new URLSearchParams(window.location.hash.slice(1)).get('code') || '');
@@ -43,12 +43,12 @@ export const SetPasswordPage: React.FC = () => {
       {invalid ? (
         <>
           <p role="alert" className="text-sm text-rose-700">{invalid}</p>
-          <a className="text-sm font-bold text-[#6050D0] underline" href="/login">Go to sign in</a>
+          <a className="text-sm font-bold text-[#6A3DE8] underline" href="/login">Go to sign in</a>
         </>
       ) : saved ? (
         <>
           <p className="text-sm text-slate-700">Your password is saved.</p>
-          <a className="text-sm font-bold text-[#6050D0] underline" href="/login">Sign in</a>
+          <a className="text-sm font-bold text-[#6A3DE8] underline" href="/login">Sign in</a>
         </>
       ) : !email ? (
         <p role="status" className="text-sm text-slate-600">Checking your link…</p>

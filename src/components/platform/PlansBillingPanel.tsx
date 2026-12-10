@@ -94,7 +94,7 @@ const PlansTab: React.FC<{ data: BillingOverview; run: Run; guard: (fn: () => Pr
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-sm font-black text-slate-900">{p.name}</span>
-                {p.popular && <span className="rounded-full bg-[#6050D0] px-2 py-0.5 text-[10px] font-bold text-white">Most popular</span>}
+                {p.popular && <span className="rounded-full bg-[#6A3DE8] px-2 py-0.5 text-[10px] font-bold text-white">Most popular</span>}
                 <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${p.archived ? 'bg-slate-100 text-slate-500' : p.active && p.isPublic ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>{p.archived ? 'Archived' : !p.active ? 'Hidden' : p.isPublic ? 'Published' : 'Not public'}</span>
               </div>
               <p className="text-xs text-slate-500">{p.description}</p>

@@ -32,7 +32,7 @@ export const GoCtx = React.createContext<Go>({ goal: () => {}, review: () => {},
 export const useGo = () => React.useContext(GoCtx);
 
 export const Bar: React.FC<{ pct: number; tone?: 'violet' | 'amber' | 'rose' | 'green' }> = ({ pct, tone = 'violet' }) => {
-  const c = tone === 'amber' ? 'bg-amber-500' : tone === 'rose' ? 'bg-rose-500' : tone === 'green' ? 'bg-emerald-500' : 'bg-[#6d4cf0]';
+  const c = tone === 'amber' ? 'bg-amber-500' : tone === 'rose' ? 'bg-rose-500' : tone === 'green' ? 'bg-emerald-500' : 'bg-[#6A3DE8]';
   return <div className="h-2 min-w-[80px] rounded-full bg-slate-100 overflow-hidden" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}><div className={`h-full rounded-full ${c}`} style={{ width: `${Math.max(0, Math.min(100, pct))}%` }} /></div>;
 };
 
@@ -52,7 +52,7 @@ export const RatingPicker: React.FC<{ value?: number | null; onChange?: (n: numb
   <div className="flex gap-1.5" role="radiogroup" aria-label={label}>
     {Array.from({ length: max }, (_, i) => i + 1).map((n) => (
       <button key={n} type="button" role="radio" aria-checked={value === n} disabled={disabled} onClick={() => onChange?.(n)} title={words?.[n - 1]}
-        className={`min-w-9 h-9 px-2 rounded-full text-sm font-bold border transition-colors ${value === n ? 'bg-[#6d4cf0] border-[#6d4cf0] text-white' : 'bg-white border-slate-300 text-slate-700 hover:border-violet-400'} disabled:opacity-60 disabled:cursor-default`}>
+        className={`min-w-9 h-9 px-2 rounded-full text-sm font-bold border transition-colors ${value === n ? 'bg-[#6A3DE8] border-[#6A3DE8] text-white' : 'bg-white border-slate-300 text-slate-700 hover:border-violet-400'} disabled:opacity-60 disabled:cursor-default`}>
         {words ? words[n - 1] : n}
       </button>
     ))}
@@ -60,10 +60,10 @@ export const RatingPicker: React.FC<{ value?: number | null; onChange?: (n: numb
 );
 
 export const Stat: React.FC<{ label: string; value: React.ReactNode; sub?: React.ReactNode }> = ({ label, value, sub }) => (
-  <div className="min-w-0 flex-1 basis-48 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-    <div className="text-[11px] font-bold uppercase tracking-wide text-slate-500">{label}</div>
-    <div className="mt-1 text-2xl font-bold text-slate-900 tabular-nums truncate">{value}</div>
-    {sub && <div className="text-xs text-slate-500 truncate">{sub}</div>}
+  <div className="min-w-0 flex-1 basis-48 rounded-2xl border border-violet-100 bg-gradient-to-br from-violet-50/70 to-white px-5 py-4 shadow-[0_1px_2px_rgba(28,20,60,0.04)]">
+    <div className="text-[15px] font-semibold text-slate-800 truncate">{label}</div>
+    <div className="mt-1.5 text-[28px] font-bold leading-tight text-[#1C1733] tabular-nums truncate">{value}</div>
+    {sub && <div className="mt-1 text-[13px] text-slate-600 truncate">{sub}</div>}
   </div>
 );
 

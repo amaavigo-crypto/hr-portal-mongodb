@@ -27,16 +27,16 @@ export const PlanPicker: React.FC<{ plans: PublicPlan[]; value: PlanChoice; onCh
           return (
             <button key={p.id} type="button" role="radio" aria-checked={on}
               onClick={() => onChange({ ...value, planId: p.id, cycle: cycleForPlan(p, value.cycle) })}
-              className={`block w-full rounded-2xl border p-3 text-left transition ${on ? 'border-[#6050D0] bg-[#6050D0]/5 ring-2 ring-[#6050D0]/20' : 'border-slate-200 bg-white hover:border-slate-300'}`}>
+              className={`block w-full rounded-2xl border p-3 text-left transition ${on ? 'border-[#6A3DE8] bg-[#6A3DE8]/5 ring-2 ring-[#6A3DE8]/20' : 'border-slate-200 bg-white hover:border-slate-300'}`}>
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2 text-sm font-black text-slate-900">
                     {p.name}
-                    {p.popular && <span className="rounded-full bg-[#6050D0] px-2 py-0.5 text-[10px] font-bold text-white">Most popular</span>}
+                    {p.popular && <span className="rounded-full bg-[#6A3DE8] px-2 py-0.5 text-[10px] font-bold text-white">Most popular</span>}
                   </div>
                   {p.description && <p className="text-xs text-slate-500">{p.description}</p>}
                 </div>
-                <span className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${on ? 'border-[#6050D0] bg-[#6050D0] text-white' : 'border-slate-300'}`}>{on && <Check className="h-3 w-3" />}</span>
+                <span className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${on ? 'border-[#6A3DE8] bg-[#6A3DE8] text-white' : 'border-slate-300'}`}>{on && <Check className="h-3 w-3" />}</span>
               </div>
               <div className="mt-1.5 text-sm text-slate-900"><b>{inr(p.pricePerUser)}</b> <span className="text-xs text-slate-500">per user per month + GST{p.trialDays ? ` · ${p.trialDays} day trial` : ''}</span></div>
               <div className="mt-1 text-[11px] text-slate-500">{planLimits(p).join(' · ')}</div>

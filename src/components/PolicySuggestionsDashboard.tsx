@@ -290,7 +290,7 @@ export const PolicySuggestionsDashboard: React.FC<PolicySuggestionsDashboardProp
               type="button"
               onClick={() => handleDispatchReminders(true)}
               disabled={dispatching}
-              className="inline-flex items-center gap-2 bg-[#6d4cf0] hover:bg-[#5b3be0] text-white font-bold px-5 py-3 rounded-xl text-sm transition-all shadow-md shadow-violet-500/30 cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center gap-2 bg-[#6A3DE8] hover:bg-[#5b3be0] text-white font-bold px-5 py-3 rounded-xl text-sm transition-all shadow-md shadow-violet-500/30 cursor-pointer disabled:opacity-50"
               title="Dispatch 2-day re-review notification emails with employee feedback to HR"
             >
               <Mail className="w-4 h-4" />
@@ -349,7 +349,7 @@ export const PolicySuggestionsDashboard: React.FC<PolicySuggestionsDashboardProp
             </div>
             <div>
               <div className="flex items-center space-x-2">
-                <span className="text-xs font-extrabold uppercase tracking-wider text-[#6d4cf0]">
+                <span className="text-xs font-extrabold uppercase tracking-wider text-[#6A3DE8]">
                   Automated Re-Review Reminder Protocol
                 </span>
                 <span className="text-[10px] bg-violet-100 px-2 py-0.5 rounded-full text-violet-700 font-bold">
@@ -474,7 +474,7 @@ export const PolicySuggestionsDashboard: React.FC<PolicySuggestionsDashboardProp
               type="button"
               onClick={() => setViewMode(mode)}
               className={`px-3.5 py-2 rounded-lg text-sm font-bold transition-all cursor-pointer ${
-                viewMode === mode ? 'bg-[#6d4cf0] text-white shadow-md shadow-violet-500/25' : 'text-slate-700 hover:bg-white'
+                viewMode === mode ? 'bg-[#6A3DE8] text-white shadow-md shadow-violet-500/25' : 'text-slate-700 hover:bg-white'
               }`}
             >
               {label}
@@ -573,7 +573,7 @@ export const PolicySuggestionsDashboard: React.FC<PolicySuggestionsDashboardProp
                             e.stopPropagation();
                             onOpenCreateVersion(doc);
                           }}
-                          className="inline-flex items-center space-x-1 text-xs font-bold bg-[#6d4cf0] hover:bg-[#5b3be0] text-white px-3.5 py-2 rounded-xl transition-all shadow-sm cursor-pointer"
+                          className="inline-flex items-center space-x-1 text-xs font-bold bg-[#6A3DE8] hover:bg-[#5b3be0] text-white px-3.5 py-2 rounded-xl transition-all shadow-sm cursor-pointer"
                           title="Author next revision incorporating employee suggestions"
                         >
                           <GitBranch className="w-3.5 h-3.5" />

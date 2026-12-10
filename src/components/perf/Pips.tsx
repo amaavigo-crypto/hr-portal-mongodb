@@ -59,7 +59,7 @@ const PipDetail: React.FC<{ p: any; reload: () => void }> = ({ p, reload }) => {
         <ol className="flex flex-wrap gap-2">
           <li className="flex-1 basis-40 rounded-xl px-3 py-2 bg-emerald-50 text-emerald-800"><div className="text-[10px] font-bold">RAISED</div><div className="text-sm font-semibold">{p.raisedBy}</div></li>
           {(p.approvals || []).map((a: any, i: number) => (
-            <li key={i} className={`flex-1 basis-40 rounded-xl px-3 py-2 ${a.decision ? (a.decision.approve ? 'bg-emerald-50 text-emerald-800' : 'bg-rose-50 text-rose-800') : i === p.step && p.status === 'PENDING' ? 'bg-[#6d4cf0] text-white' : 'bg-slate-100 text-slate-600'}`}>
+            <li key={i} className={`flex-1 basis-40 rounded-xl px-3 py-2 ${a.decision ? (a.decision.approve ? 'bg-emerald-50 text-emerald-800' : 'bg-rose-50 text-rose-800') : i === p.step && p.status === 'PENDING' ? 'bg-[#6A3DE8] text-white' : 'bg-slate-100 text-slate-600'}`}>
               <div className="text-[10px] font-bold">{a.decision ? (a.decision.approve ? 'APPROVED' : 'REJECTED') : i === p.step && p.status === 'PENDING' ? 'WAITING' : 'NEXT'}</div>
               <div className="text-sm font-semibold">{a.decision?.by || a.label}</div>{a.fallback && <div className="text-[11px]">No partner matched, HR decides</div>}
             </li>

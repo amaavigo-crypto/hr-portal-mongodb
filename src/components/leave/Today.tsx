@@ -39,7 +39,7 @@ export const BalanceStrip: React.FC<{ me: any; onApply?: (typeId: string) => voi
         const leftPct = b.requiresBalance && total > 0 ? Math.max(0, Math.min(100, Math.round((b.balance / total) * 100))) : 0;
         return (
           <button key={b.typeId} type="button" onClick={() => onApply?.(b.typeId)} title={onApply ? `Apply for ${b.name}` : undefined}
-            className="text-left bg-white border border-slate-200 rounded-2xl p-4 shadow-sm hover:border-[#6d4cf0]/60 transition-colors">
+            className="text-left bg-white border border-slate-200 rounded-2xl p-4 shadow-sm hover:border-[#6A3DE8]/60 transition-colors">
             <div className="text-xs font-bold text-slate-600 truncate">{b.name}</div>
             {b.requiresBalance ? (
               <>
@@ -75,10 +75,10 @@ const Illustration: React.FC = () => (
     <ellipse cx="82" cy="120" rx="62" ry="7" fill="#ddd6fe" opacity=".6" />
     <rect x="34" y="62" width="92" height="56" rx="10" fill="#ede9fe" stroke="#c4b5fd" strokeWidth="2" />
     <rect x="34" y="62" width="92" height="14" rx="7" fill="#c4b5fd" />
-    {[0, 1, 2, 3].map((r) => [0, 1, 2, 3, 4].map((c) => <rect key={`${r}${c}`} x={44 + c * 15} y={82 + r * 9} width="9" height="5" rx="1.5" fill={r === 1 && c === 2 ? '#6d4cf0' : '#ddd6fe'} />))}
+    {[0, 1, 2, 3].map((r) => [0, 1, 2, 3, 4].map((c) => <rect key={`${r}${c}`} x={44 + c * 15} y={82 + r * 9} width="9" height="5" rx="1.5" fill={r === 1 && c === 2 ? '#6A3DE8' : '#ddd6fe'} />))}
     <circle cx="96" cy="48" r="34" fill="#fff" stroke="#8b6cf3" strokeWidth="5" />
     <circle cx="96" cy="48" r="26" fill="#f5f3ff" />
-    <path d="M96 30v18l12 7" fill="none" stroke="#6d4cf0" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
+    <path d="M96 30v18l12 7" fill="none" stroke="#6A3DE8" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
     <path d="M30 60c-8-14-6-26 4-34 2 12 8 18 14 24-6 2-12 6-18 10z" fill="#c4b5fd" opacity=".7" />
   </svg>
 );
@@ -196,7 +196,7 @@ export const Today: React.FC<{ me: any; reload: () => void; onApply: (typeId?: s
             <div className="relative h-40 w-40 shrink-0" role="img" aria-label={`${hmOrZero(worked)} worked of ${hmOrZero(shiftMins)}`}>
               <svg viewBox="0 0 140 140" className="h-full w-full -rotate-90">
                 <circle cx="70" cy="70" r={R} fill="none" stroke="#ede9fe" strokeWidth="12" />
-                <circle cx="70" cy="70" r={R} fill="none" stroke="#6d4cf0" strokeWidth="12" strokeLinecap="round" strokeDasharray={`${C * pct} ${C}`} />
+                <circle cx="70" cy="70" r={R} fill="none" stroke="#6A3DE8" strokeWidth="12" strokeLinecap="round" strokeDasharray={`${C * pct} ${C}`} />
               </svg>
               <span className="absolute inset-0 flex flex-col items-center justify-center text-center"><span className="text-2xl font-bold text-slate-950">{hmOrZero(worked).replace(' 0', ' ')}</span><span className="text-xs text-slate-500">of {Math.round(shiftMins / 60 * 10) / 10}h</span></span>
             </div>

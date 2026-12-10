@@ -30,14 +30,14 @@ const Meter: React.FC<{ label: string; used: number; limit: number; show?: (n: n
   return (
     <div>
       <div className="flex justify-between gap-2 text-xs"><span className="font-bold text-slate-700">{label}</span><span className="text-slate-500">{show(used)} {limit > 0 ? `of ${show(limit)}` : '(no limit)'}</span></div>
-      <div className="mt-1 h-2 overflow-hidden rounded-full bg-slate-100"><div className={`h-full rounded-full ${limit > 0 && used > limit ? 'bg-rose-500' : pct >= 80 ? 'bg-amber-500' : 'bg-[#6050D0]'}`} style={{ width: `${pct}%` }} /></div>
+      <div className="mt-1 h-2 overflow-hidden rounded-full bg-slate-100"><div className={`h-full rounded-full ${limit > 0 && used > limit ? 'bg-rose-500' : pct >= 80 ? 'bg-amber-500' : 'bg-[#6A3DE8]'}`} style={{ width: `${pct}%` }} /></div>
       {note && <p className="mt-1 text-[11px] text-slate-400">{note}</p>}
     </div>
   );
 };
 const storageText = (bytes: number) => (bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(2)} GB` : `${(bytes / 1024 ** 2).toFixed(1)} MB`);
 
-const primary = 'inline-flex items-center gap-1.5 rounded-lg bg-[#6050D0] px-3 py-2 text-xs font-bold text-white hover:bg-[#5243BE] disabled:opacity-50';
+const primary = 'inline-flex items-center gap-1.5 rounded-lg bg-[#6A3DE8] px-3 py-2 text-xs font-bold text-white hover:bg-[#5243BE] disabled:opacity-50';
 const ghost = 'inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50';
 
 /** Plans that cost more per user or add a module to what the company has now. */

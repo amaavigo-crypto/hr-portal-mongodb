@@ -86,7 +86,7 @@ export const Mine: React.FC<{ openReview: (id: string) => void }> = ({ openRevie
       ) : (
         <>
           {waiting.map((r: any) => (
-            <div key={r.id} className="rounded-2xl bg-[#6050D0] text-white p-5 flex flex-wrap items-center justify-between gap-3">
+            <div key={r.id} className="rounded-2xl bg-[#6A3DE8] text-white p-5 flex flex-wrap items-center justify-between gap-3">
               <div className="text-base font-extrabold">{r.status === 'SELF' ? `Your ${r.cycleName} self-review is open` : `Your ${r.cycleName} result is ready. Read it and respond.`}</div>
               <button type="button" className="min-h-[44px] px-5 rounded-xl bg-white text-[#3d2fa8] text-sm font-extrabold" onClick={() => openReview(r.id)}>Open</button>
             </div>
@@ -99,7 +99,7 @@ export const Mine: React.FC<{ openReview: (id: string) => void }> = ({ openRevie
               {steps.map((s, i) => (
                 <li key={s.label} className="flex items-center gap-2">
                   {i > 0 && <span aria-hidden="true" className={`hidden sm:block w-8 h-0.5 ${s.done ? 'bg-emerald-300' : 'bg-slate-200'}`} />}
-                  <span className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold ${s.done ? 'bg-emerald-600 text-white' : i === firstOpen ? 'bg-[#6050D0] text-white' : 'bg-slate-100 text-slate-500'}`}>{s.done ? <Check className="w-3.5 h-3.5" /> : i + 1}</span>
+                  <span className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold ${s.done ? 'bg-emerald-600 text-white' : i === firstOpen ? 'bg-[#6A3DE8] text-white' : 'bg-slate-100 text-slate-500'}`}>{s.done ? <Check className="w-3.5 h-3.5" /> : i + 1}</span>
                   <span className={`text-xs font-bold ${s.done ? 'text-emerald-700' : i === firstOpen ? 'text-slate-900' : 'text-slate-500'}`}>{s.label}</span>
                 </li>
               ))}
@@ -116,7 +116,7 @@ export const Mine: React.FC<{ openReview: (id: string) => void }> = ({ openRevie
               <div role="tablist" aria-label="Parts of my plan" className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 {parts.map((p) => (
                   <button key={p.key} type="button" role="tab" aria-selected={part === p.key} onClick={() => setPart(p.key)}
-                    className={`text-left rounded-xl bg-white px-3.5 py-3 border-2 transition-colors ${part === p.key ? 'border-[#6050D0] shadow-sm' : 'border-slate-200 hover:border-slate-300'}`}>
+                    className={`text-left rounded-xl bg-white px-3.5 py-3 border-2 transition-colors ${part === p.key ? 'border-[#6A3DE8] shadow-sm' : 'border-slate-200 hover:border-slate-300'}`}>
                     <span className="flex items-center justify-between gap-2"><span className={`text-3xl font-extrabold ${part === p.key ? 'text-[#4b3db8]' : 'text-slate-900'}`}>{p.weight}%</span><span className="text-slate-400">{p.icon}</span></span>
                     <span className="block text-sm font-extrabold text-slate-900 mt-1">{p.label}</span>
                     <span className="block text-xs text-slate-500 mt-0.5">{p.meta}</span>

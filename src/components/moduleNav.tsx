@@ -96,7 +96,7 @@ export const ModuleSubNav: React.FC<{ nav: ModuleNav; label: string; variant: 's
   const groups = groupItems(items);
   const titled = groups.length > 1;
   return (
-    <div className="pl-4 pr-1 pt-1 space-y-1" role="navigation" aria-label={label}>
+    <div className="pl-3 pr-0.5 pt-1 pb-1 space-y-0.5" role="navigation" aria-label={label}>
       {groups.map((g, gi) => {
         const isClosed = titled && !!g.title && !opened[g.title];
         const hasActive = g.items.some((i) => i.key === active);
@@ -105,7 +105,7 @@ export const ModuleSubNav: React.FC<{ nav: ModuleNav; label: string; variant: 's
           <div key={g.title || gi} className="space-y-1">
             {titled && g.title && (
               <button type="button" onClick={() => setOpened((o) => ({ ...o, [g.title!]: !o[g.title!] }))} aria-expanded={!isClosed}
-                className={`w-full flex items-center justify-between px-2.5 rounded-lg text-[10px] font-bold uppercase tracking-wider ${isClosed && hasActive ? 'text-white' : 'text-slate-400 hover:text-slate-200'} hover:bg-white/10 cursor-pointer py-1.5 ${gi > 0 ? 'mt-1' : ''}`}>
+                className={`w-full flex items-center justify-between px-2.5 rounded-lg text-[11px] font-bold uppercase tracking-wider ${isClosed && hasActive ? 'text-white' : 'text-slate-400 hover:text-slate-200'} hover:bg-white/10 cursor-pointer py-1.5 ${gi > 0 ? 'mt-1' : ''}`}>
                 <span>{g.title}</span>
                 <span className="flex items-center gap-1.5">
                   {isClosed ? <NavBadge tone="dark" count={hidden} className="normal-case tracking-normal" /> : null}
@@ -118,10 +118,10 @@ export const ModuleSubNav: React.FC<{ nav: ModuleNav; label: string; variant: 's
               const on = active === key;
               return (
                 <button key={key} id={idPrefix ? `${idPrefix}-${key}` : undefined} type="button" onClick={() => go(key)} aria-current={on ? 'page' : undefined}
-                  className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${on ? 'bg-white/15 text-white font-bold' : 'text-slate-300 hover:text-white hover:bg-white/10'}`}>
-                  <div className="flex items-center space-x-2 min-w-0">
-                    <span className={`w-1.5 h-1.5 rounded-full transition-colors shrink-0 ${on ? 'bg-white' : 'bg-white/30'}`} />
-                    {Icon && <Icon className={`w-3.5 h-3.5 shrink-0 transition-colors ${on ? 'text-white' : 'text-slate-400'}`} />}
+                  className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-[14px] font-medium transition-all cursor-pointer ${on ? 'bg-[#5B3BB0]/70 text-white font-semibold shadow-sm shadow-black/20' : 'text-slate-200 hover:text-white hover:bg-white/10'}`}>
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className={`w-1.5 h-1.5 rounded-full transition-colors shrink-0 ${on ? 'bg-white' : 'bg-white/40'}`} />
+                    {Icon && <Icon className={`w-[18px] h-[18px] shrink-0 transition-colors ${on ? 'text-white' : 'text-slate-300'}`} />}
                     <span className="truncate">{text}</span>
                   </div>
                   <NavBadge tone="dark" count={badge} />

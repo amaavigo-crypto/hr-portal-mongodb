@@ -147,7 +147,7 @@ export const LandingContentAdmin: React.FC = () => {
       value,
       placeholder: DEFAULT_TEXT[f.key],
       onChange: (e: React.ChangeEvent<HTMLTextAreaElement | HTMLInputElement>) => setText((t) => ({ ...t, [f.key]: e.target.value })),
-      className: `w-full rounded-lg border px-3 py-2 text-sm text-slate-900 focus:border-[#6050D0] focus:outline-none focus:ring-2 focus:ring-brand-100 ${unsaved ? 'border-amber-300 bg-amber-50/40' : 'border-slate-300'}`,
+      className: `w-full rounded-lg border px-3 py-2 text-sm text-slate-900 focus:border-[#6A3DE8] focus:outline-none focus:ring-2 focus:ring-brand-100 ${unsaved ? 'border-amber-300 bg-amber-50/40' : 'border-slate-300'}`,
     };
     return (
       <div key={f.key}>
@@ -206,7 +206,7 @@ export const LandingContentAdmin: React.FC = () => {
               value,
               placeholder: base[f.key] || (f.key === 'ogImage' ? 'None: link previews show no picture' : ''),
               onChange: (e: React.ChangeEvent<HTMLTextAreaElement | HTMLInputElement>) => setSeo((all) => ({ ...all, [k]: { ...all[k], [f.key]: e.target.value } })),
-              className: `w-full rounded-lg border px-3 py-2 text-sm text-slate-900 focus:border-[#6050D0] focus:outline-none focus:ring-2 focus:ring-brand-100 ${unsaved ? 'border-amber-300 bg-amber-50/40' : 'border-slate-300'}`,
+              className: `w-full rounded-lg border px-3 py-2 text-sm text-slate-900 focus:border-[#6A3DE8] focus:outline-none focus:ring-2 focus:ring-brand-100 ${unsaved ? 'border-amber-300 bg-amber-50/40' : 'border-slate-300'}`,
             };
             return (
               <div key={f.key}>
@@ -252,7 +252,7 @@ export const LandingContentAdmin: React.FC = () => {
       <div className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white/95 p-2.5 backdrop-blur">
         <div className="relative min-w-[220px] flex-1 sm:max-w-sm">
           <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-slate-400" />
-          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find any text on the site…" className="w-full rounded-lg border border-slate-300 py-2 pl-8 pr-3 text-sm focus:border-[#6050D0] focus:outline-none focus:ring-2 focus:ring-brand-100" />
+          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find any text on the site…" className="w-full rounded-lg border border-slate-300 py-2 pl-8 pr-3 text-sm focus:border-[#6A3DE8] focus:outline-none focus:ring-2 focus:ring-brand-100" />
         </div>
         <div className="flex items-center gap-2">
           <span className="text-xs font-semibold text-slate-500">{dirtyCount ? `${dirtyCount} unsaved change${dirtyCount === 1 ? '' : 's'}` : 'All changes saved'}</span>
@@ -262,7 +262,7 @@ export const LandingContentAdmin: React.FC = () => {
             </button>
           )}
           <button onClick={discard} disabled={!dirtyCount || !!busy} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50">Discard</button>
-          <button onClick={save} disabled={!dirtyCount || !!busy} className="inline-flex items-center gap-1.5 rounded-lg bg-[#6050D0] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#5243BE] disabled:opacity-50">
+          <button onClick={save} disabled={!dirtyCount || !!busy} className="inline-flex items-center gap-1.5 rounded-lg bg-[#6A3DE8] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#5243BE] disabled:opacity-50">
             {busy === 'save' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />} Save changes
           </button>
         </div>

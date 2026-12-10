@@ -46,7 +46,7 @@ export const ControlsTab: React.FC<{ canManage: boolean; isAdmin: boolean }> = (
             <div key={k}>
               <div className="text-xs font-semibold text-slate-600 mb-1">{label}</div>
               <div className="flex flex-wrap gap-1.5">
-                {people.map((p) => <button key={p.uid} type="button" onClick={() => toggle(k, p.uid)} className={`text-[11px] px-2 py-1 rounded-full border ${c.chain[k].includes(p.uid) ? 'bg-[#6d4cf0] text-white border-[#6d4cf0]' : 'bg-white text-slate-600 border-slate-200'}`}>{p.name}</button>)}
+                {people.map((p) => <button key={p.uid} type="button" onClick={() => toggle(k, p.uid)} className={`text-[11px] px-2 py-1 rounded-full border ${c.chain[k].includes(p.uid) ? 'bg-[#6A3DE8] text-white border-[#6A3DE8]' : 'bg-white text-slate-600 border-slate-200'}`}>{p.name}</button>)}
               </div>
             </div>
           ))}

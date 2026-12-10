@@ -7,7 +7,7 @@ import { RegisterCompany } from './company/RegisterCompany';
 type Mode = 'signin' | 'signup' | 'forgot';
 
 const field =
-  'w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-10 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#6050D0] focus:outline-none focus:ring-2 focus:ring-[#6050D0]/20';
+  'w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-10 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#6A3DE8] focus:outline-none focus:ring-2 focus:ring-[#6A3DE8]/20';
 
 const Field: React.FC<{ icon: React.ReactNode; children: React.ReactNode }> = ({ icon, children }) => (
   <div className="relative">
@@ -61,7 +61,7 @@ export const AuthScreen: React.FC = () => {
       <div className={`relative flex w-full flex-1 flex-col items-center overflow-y-auto px-4 sm:px-8 lg:h-full lg:flex-none lg:w-[58%] xl:w-[60%] ${mode === 'signup' ? 'py-2' : 'py-8'}`}>
         {/* The background glow is clipped to the screen, so it never adds a scrollbar of its own. */}
         <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
-          <div className="absolute left-1/2 top-1/4 h-96 w-96 -translate-x-1/2 rounded-full bg-[#6050D0]/5 blur-3xl" />
+          <div className="absolute left-1/2 top-1/4 h-96 w-96 -translate-x-1/2 rounded-full bg-[#6A3DE8]/5 blur-3xl" />
         </div>
 
         {/* Registration is wider, with a shorter header, so each step fits on the screen. */}
@@ -133,7 +133,7 @@ export const AuthScreen: React.FC = () => {
             <button
               type="submit"
               disabled={busy}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#6050D0] py-2.5 text-sm font-bold text-white transition hover:bg-[#5243BE] disabled:opacity-60"
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#6A3DE8] py-2.5 text-sm font-bold text-white transition hover:bg-[#5243BE] disabled:opacity-60"
             >
               {busy && <Loader2 className="h-4 w-4 animate-spin" />}
               {mode === 'signin' ? 'Sign in' : 'Send reset link'}
@@ -142,15 +142,15 @@ export const AuthScreen: React.FC = () => {
             <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
               {mode === 'signin' ? (
                 <>
-                  <button type="button" className="hover:text-[#6050D0]" onClick={() => switchMode('forgot')}>
+                  <button type="button" className="hover:text-[#6A3DE8]" onClick={() => switchMode('forgot')}>
                     Forgot password?
                   </button>
-                  <button type="button" className="hover:text-[#6050D0]" onClick={() => switchMode('signup')}>
+                  <button type="button" className="hover:text-[#6A3DE8]" onClick={() => switchMode('signup')}>
                     Register a company
                   </button>
                 </>
               ) : (
-                <button type="button" className="hover:text-[#6050D0]" onClick={() => switchMode('signin')}>
+                <button type="button" className="hover:text-[#6A3DE8]" onClick={() => switchMode('signin')}>
                   Back to sign in
                 </button>
               )}

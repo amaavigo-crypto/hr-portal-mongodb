@@ -20,7 +20,7 @@ export const BiometricReportPage:React.FC=()=>{
  <label className="text-xs font-semibold">To date<input className={field} type="date" value={to} max={today} disabled={busy} onChange={e=>{setTo(e.target.value);setData(null);}}/></label>
  <label className="text-xs font-semibold">From time (optional, IST)<input type="time" className={field} value={start} onChange={e=>setStart(e.target.value)}/></label>
  <label className="text-xs font-semibold">To time (optional, IST)<input type="time" className={field} value={end} onChange={e=>setEnd(e.target.value)}/></label>
- <button disabled={busy||!from||!to||from>to} className="bg-[#6050D0] text-white rounded-lg py-2 text-sm font-bold disabled:opacity-50" onClick={()=>void generate()}>{busy?'Loading…':'Fetch report'}</button>
+ <button disabled={busy||!from||!to||from>to} className="bg-[#6A3DE8] text-white rounded-lg py-2 text-sm font-bold disabled:opacity-50" onClick={()=>void generate()}>{busy?'Loading…':'Fetch report'}</button>
  </div>
  {error&&<p role="alert" className="text-sm text-rose-700">{error}</p>}
  {data&&<div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3"><p className="text-xs text-slate-500">Last device sync: {data.lastSync?new Date(data.lastSync).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}):'None'} · Unmapped scans in range: {data.unmatched}</p><div className="grid sm:grid-cols-3 gap-2">
@@ -28,7 +28,7 @@ export const BiometricReportPage:React.FC=()=>{
  <label className="text-xs font-semibold">Department<select className={field} value={dept} onChange={e=>setDept(e.target.value)}><option value="">All departments</option>{Array.from(new Set<string>(data.people.map((p:any)=>String(p.department)).filter(Boolean))).sort().map(d=><option key={d}>{d}</option>)}</select></label>
  <label className="text-xs font-semibold">Format<select className={field} value={format} onChange={e=>setFormat(e.target.value)}><option value="xlsx">Excel (.xlsx)</option><option value="pdf">PDF (.pdf)</option><option value="csv">CSV (.csv)</option></select></label></div>
  <p className="text-xs text-slate-500">{start||end?'Time filters export raw scans only.':'Daily rows contain scanned employees only; no scans does not mean absence. CSV exports daily rows; Excel/PDF include raw scans.'}</p>
- <button className="bg-[#6050D0] text-white px-4 py-2 rounded-lg text-sm font-bold disabled:opacity-50" disabled={busy||!!(start&&end&&start>end)} onClick={async()=>{setBusy(true);setError('');try{await downloadBioReport(format,'biometric-'+from+'_'+to,tables);}catch(e:any){setError(e.message);}finally{setBusy(false);}}}>Download report</button>
+ <button className="bg-[#6A3DE8] text-white px-4 py-2 rounded-lg text-sm font-bold disabled:opacity-50" disabled={busy||!!(start&&end&&start>end)} onClick={async()=>{setBusy(true);setError('');try{await downloadBioReport(format,'biometric-'+from+'_'+to,tables);}catch(e:any){setError(e.message);}finally{setBusy(false);}}}>Download report</button>
  <div className="overflow-auto max-h-96"><table className="text-xs w-full text-left"><thead><tr>{tables[0].rows[0].map((x:any,i:number)=><th className="p-2" key={i}>{x}</th>)}</tr></thead><tbody>{tables[0].rows.slice(1,201).map((r:any[],i:number)=><tr key={i} className="border-t">{r.map((v,j)=><td className="p-2 whitespace-nowrap" key={j}>{v}</td>)}</tr>)}</tbody></table></div><p className="text-xs text-slate-500">{tables[0].rows.length-1} rows · Preview limited to 200.</p></div>}
  </section>;
 };

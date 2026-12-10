@@ -100,7 +100,7 @@ export const AuditTrailModule: React.FC<{ onBack?: () => void }> = ({ onBack }) 
   return (
     <div>
       {onBack && (
-        <button type="button" onClick={onBack} className="mb-3 inline-flex items-center gap-1.5 text-sm font-bold text-slate-600 hover:text-[#6d4cf0] cursor-pointer">
+        <button type="button" onClick={onBack} className="mb-3 inline-flex items-center gap-1.5 text-sm font-bold text-slate-600 hover:text-[#6A3DE8] cursor-pointer">
           <ArrowLeft className="w-4 h-4" />Back to Home
         </button>
       )}
@@ -113,7 +113,7 @@ export const AuditTrailModule: React.FC<{ onBack?: () => void }> = ({ onBack }) 
             <button type="button" onClick={() => setReload((n) => n + 1)} disabled={loading} className="inline-flex items-center gap-2 h-11 px-4 rounded-xl border border-slate-300 bg-white text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer">
               <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />Refresh
             </button>
-            <button type="button" onClick={exportCsv} disabled={exporting || loading || !data?.total} className="inline-flex items-center gap-2 h-11 px-4 rounded-xl bg-[#6d4cf0] hover:bg-[#5b3be0] text-white text-sm font-bold disabled:opacity-50 cursor-pointer">
+            <button type="button" onClick={exportCsv} disabled={exporting || loading || !data?.total} className="inline-flex items-center gap-2 h-11 px-4 rounded-xl bg-[#6A3DE8] hover:bg-[#5b3be0] text-white text-sm font-bold disabled:opacity-50 cursor-pointer">
               <Download className="w-4 h-4" />{exporting ? 'Exporting…' : 'Export CSV'}
             </button>
           </>

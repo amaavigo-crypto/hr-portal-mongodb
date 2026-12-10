@@ -163,7 +163,7 @@ export const CreatorDashboard: React.FC<CreatorDashboardProps> = ({
               <rect x="30" y="56" width="46" height="5" rx="2.5" fill="#c4b5fd" opacity=".55" />
               <rect x="30" y="68" width="52" height="5" rx="2.5" fill="#c4b5fd" opacity=".55" />
             </g>
-            <circle cx="104" cy="82" r="22" fill="#6d4cf0" />
+            <circle cx="104" cy="82" r="22" fill="#6A3DE8" />
             <path d="M94 82a10 10 0 1 0 3-7.2M94 70v6h6" fill="none" stroke="#fff" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
           <button
@@ -177,7 +177,7 @@ export const CreatorDashboard: React.FC<CreatorDashboardProps> = ({
           <button
             id="btn-open-create-document"
             onClick={onOpenCreateDocument}
-            className="inline-flex items-center gap-2 bg-[#6d4cf0] hover:bg-[#5b3be0] text-white font-bold px-5 py-3 rounded-xl text-sm transition-all shadow-md shadow-violet-500/30 cursor-pointer"
+            className="inline-flex items-center gap-2 bg-[#6A3DE8] hover:bg-[#5b3be0] text-white font-bold px-5 py-3 rounded-xl text-sm transition-all shadow-md shadow-violet-500/30 cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             <span>New Document Master</span>
@@ -244,7 +244,7 @@ export const CreatorDashboard: React.FC<CreatorDashboardProps> = ({
                         <button
                           id={`btn-revise-${rev.id}`}
                           onClick={() => onOpenCreateVersion(parentMaster)}
-                          className="bg-[#6d4cf0] hover:bg-[#5b3be0] text-white text-xs font-bold px-3.5 py-2 rounded-xl transition-all flex items-center space-x-1.5 shrink-0 shadow-sm"
+                          className="bg-[#6A3DE8] hover:bg-[#5b3be0] text-white text-xs font-bold px-3.5 py-2 rounded-xl transition-all flex items-center space-x-1.5 shrink-0 shadow-sm"
                         >
                           <GitBranch className="w-3.5 h-3.5" />
                           <span>Author Next Version</span>
@@ -269,11 +269,11 @@ export const CreatorDashboard: React.FC<CreatorDashboardProps> = ({
             placeholder="Search by Document ID, Title, Category, Department..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full h-11 pl-10 pr-4 bg-white border border-slate-300 rounded-xl text-sm text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-[#6d4cf0]/25 focus:border-[#6d4cf0] placeholder:text-slate-400 transition-all"
+            className="w-full h-11 pl-10 pr-4 bg-white border border-slate-300 rounded-xl text-sm text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-[#6A3DE8]/25 focus:border-[#6A3DE8] placeholder:text-slate-400 transition-all"
           />
         </div>
 
-        <label className="flex items-center gap-2 h-11 bg-white border border-slate-300 rounded-xl px-3.5 text-sm text-slate-600 focus-within:border-[#6d4cf0]">
+        <label className="flex items-center gap-2 h-11 bg-white border border-slate-300 rounded-xl px-3.5 text-sm text-slate-600 focus-within:border-[#6A3DE8]">
           <Tag className="w-4 h-4 text-slate-500" />
           <span>Category:</span>
           <select
@@ -291,7 +291,7 @@ export const CreatorDashboard: React.FC<CreatorDashboardProps> = ({
           </select>
         </label>
 
-        <label className="flex items-center gap-2 h-11 bg-white border border-slate-300 rounded-xl px-3.5 text-sm text-slate-600 focus-within:border-[#6d4cf0]">
+        <label className="flex items-center gap-2 h-11 bg-white border border-slate-300 rounded-xl px-3.5 text-sm text-slate-600 focus-within:border-[#6A3DE8]">
           <SlidersHorizontal className="w-4 h-4 text-slate-500" />
           <span>Status:</span>
           <select
@@ -445,7 +445,7 @@ export const CreatorDashboard: React.FC<CreatorDashboardProps> = ({
                               reviseBlocked
                                 ? 'opacity-50 cursor-not-allowed hover:bg-white text-slate-400'
                                 : needsRevision
-                                ? '!bg-[#6d4cf0] !text-white !border-[#6d4cf0] hover:!bg-[#5b3be0] ring-2 ring-violet-200'
+                                ? '!bg-[#6A3DE8] !text-white !border-[#6A3DE8] hover:!bg-[#5b3be0] ring-2 ring-violet-200'
                                 : ''
                             }`}
                             aria-label={needsRevision ? `Author v${needsRevision.versionNumber} fix` : 'Create new version'}

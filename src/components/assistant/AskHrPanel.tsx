@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { MessageCircle, X, Send, ThumbsUp, ThumbsDown, RotateCcw, Mail, FileText, Database, Check, Loader2, Bell } from 'lucide-react';
+import { HelpCircle, MessageCircle, X, Send, ThumbsUp, ThumbsDown, RotateCcw, Mail, FileText, Database, Check, Loader2, Bell } from 'lucide-react';
 import { assistantService, type AssistantSource, type Nudge, type ProposalCard } from '../../services/assistantService';
 
 /** A prepared action shown as a card. `state` tracks the person's click; the server has the final say. */
@@ -109,9 +109,10 @@ export const AskHrPanel: React.FC<{ userId: string; perms?: string[] | null; isA
       {slots.map((slot, i) => slot && createPortal(
         <button type="button" onClick={() => setOpen(true)} aria-haspopup="dialog" aria-expanded={open} title="Ask HR"
           aria-label={nudge ? `Ask HR (${nudge.count} things need your attention)` : 'Ask HR'}
-          className="relative w-10 h-10 shrink-0 rounded-xl flex items-center justify-center text-slate-700 hover:bg-slate-100 cursor-pointer">
-          <MessageCircle className="w-[22px] h-[22px]" />
-          {nudge && <span aria-hidden className="absolute top-1 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#6d4cf0] px-1 text-[10px] font-bold leading-none text-white ring-2 ring-white">{nudge.count > 9 ? '9+' : nudge.count}</span>}
+          className={`relative w-10 h-10 shrink-0 rounded-xl flex items-center justify-center cursor-pointer ${i === 0 ? 'text-white/90 hover:bg-white/10' : 'text-slate-700 hover:bg-slate-100'}`}>
+          {/* Desktop top bar is dark and shows Ask HR as the help button; the small-screen bar keeps the chat bubble. */}
+          {i === 0 ? <HelpCircle className="w-[22px] h-[22px]" /> : <MessageCircle className="w-[22px] h-[22px]" />}
+          {nudge && <span aria-hidden className={`absolute top-1 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#6A3DE8] px-1 text-[10px] font-bold leading-none text-white ring-2 ${i === 0 ? 'ring-[#25143F]' : 'ring-white'}`}>{nudge.count > 9 ? '9+' : nudge.count}</span>}
         </button>, slot, `ask-hr-${i}`))}
       {open && (
         <aside role="dialog" aria-label="Ask HR" className="fixed inset-y-0 right-0 z-50 flex w-full flex-col border-l border-slate-200 bg-white shadow-2xl sm:w-[400px]">
@@ -129,7 +130,7 @@ export const AskHrPanel: React.FC<{ userId: string; perms?: string[] | null; isA
           <div className="flex-1 space-y-3 overflow-y-auto bg-slate-50 px-4 py-4">
             {nudge && (
               <div className="rounded-xl border border-brand-300 bg-brand-50 p-3 text-sm">
-                <p className="flex items-center gap-1.5 font-bold text-slate-900"><Bell className="h-4 w-4 text-[#6050D0]" /> {nudge.title.replace(/^Ask HR: /, '')}</p>
+                <p className="flex items-center gap-1.5 font-bold text-slate-900"><Bell className="h-4 w-4 text-[#6A3DE8]" /> {nudge.title.replace(/^Ask HR: /, '')}</p>
                 {nudge.sections.map((s, i) => (
                   <div key={i} className="mt-2">
                     <p className="text-xs font-semibold text-slate-800">{s.heading}</p>
@@ -144,12 +145,12 @@ export const AskHrPanel: React.FC<{ userId: string; perms?: string[] | null; isA
               <div>
                 <p className="text-sm text-slate-700">Hi, ask me about leave, attendance, onboarding tasks, exits, approvals, your team or company policies. I only show what your role can see. I can also prepare approvals, leave applications and task updates for you to confirm. HR can ask me to record attendance, adjust a leave balance or close an exception.</p>
                 <div className="mt-3 flex flex-wrap gap-2">
-                  {suggestionsFor(perms, isAdmin).map((s) => <button key={s} type="button" onClick={() => void send(s)} className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-700 hover:border-brand-300 hover:text-[#6050D0] cursor-pointer">{s}</button>)}
+                  {suggestionsFor(perms, isAdmin).map((s) => <button key={s} type="button" onClick={() => void send(s)} className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-700 hover:border-brand-300 hover:text-[#6A3DE8] cursor-pointer">{s}</button>)}
                 </div>
               </div>
             )}
             {msgs.map((m, i) => m.role === 'user' ? (
-              <div key={i} className="flex justify-end"><p className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-[#6050D0] px-3 py-2 text-sm text-white">{m.content}</p></div>
+              <div key={i} className="flex justify-end"><p className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-[#6A3DE8] px-3 py-2 text-sm text-white">{m.content}</p></div>
             ) : (
               <div key={i} className="max-w-[92%]">
                 <p className="whitespace-pre-wrap rounded-2xl rounded-bl-md border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800">{m.content}</p>
@@ -159,7 +160,7 @@ export const AskHrPanel: React.FC<{ userId: string; perms?: string[] | null; isA
                     <ul className="mt-1 space-y-0.5 text-xs text-slate-600">{c.lines.map((l, k) => <li key={k}>{l}</li>)}</ul>
                     {!c.state || c.state === 'working' ? (
                       <div className="mt-2.5 flex items-center gap-2">
-                        <button type="button" disabled={c.state === 'working'} onClick={() => void confirmCard(i, c.id)} className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold text-white disabled:opacity-60 cursor-pointer ${c.destructive ? 'bg-red-600 hover:bg-red-700' : 'bg-[#6050D0] hover:bg-[#5747C6]'}`}>
+                        <button type="button" disabled={c.state === 'working'} onClick={() => void confirmCard(i, c.id)} className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold text-white disabled:opacity-60 cursor-pointer ${c.destructive ? 'bg-red-600 hover:bg-red-700' : 'bg-[#6A3DE8] hover:bg-[#5747C6]'}`}>
                           {c.state === 'working' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}{c.confirmLabel}
                         </button>
                         <button type="button" disabled={c.state === 'working'} onClick={() => dismissCard(i, c.id)} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-100 disabled:opacity-60 cursor-pointer">Dismiss</button>
@@ -185,7 +186,7 @@ export const AskHrPanel: React.FC<{ userId: string; perms?: string[] | null; isA
                       <button type="button" onClick={() => rate(i, false)} aria-label="Not helpful" className={`rounded p-1 hover:bg-slate-200 cursor-pointer ${m.rated === false ? 'text-red-600' : ''}`}><ThumbsDown className="h-3.5 w-3.5" /></button>
                     </>
                   )}
-                  {m.question && !m.sent && <button type="button" onClick={() => void askHr(i)} className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 cursor-pointer ${m.unsure || m.rated === false ? 'border-brand-300 text-[#6050D0]' : 'border-slate-200 hover:border-brand-300'}`}><Mail className="h-3 w-3" /> Ask HR instead</button>}
+                  {m.question && !m.sent && <button type="button" onClick={() => void askHr(i)} className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 cursor-pointer ${m.unsure || m.rated === false ? 'border-brand-300 text-[#6A3DE8]' : 'border-slate-200 hover:border-brand-300'}`}><Mail className="h-3 w-3" /> Ask HR instead</button>}
                   {m.sent && <span>{m.sent}</span>}
                 </div>
               </div>
@@ -200,9 +201,9 @@ export const AskHrPanel: React.FC<{ userId: string; perms?: string[] | null; isA
                 ref={inputRef} value={text} rows={1} maxLength={500} placeholder="Type your question..."
                 onChange={(e) => setText(e.target.value)}
                 onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(text); } }}
-                className="max-h-28 min-h-[40px] flex-1 resize-none rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-[#6050D0] focus:outline-none focus:ring-2 focus:ring-[#6050D0]/20"
+                className="max-h-28 min-h-[40px] flex-1 resize-none rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-[#6A3DE8] focus:outline-none focus:ring-2 focus:ring-[#6A3DE8]/20"
               />
-              <button type="submit" disabled={busy || !text.trim()} aria-label="Send" className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#6050D0] text-white disabled:opacity-40 cursor-pointer"><Send className="h-4 w-4" /></button>
+              <button type="submit" disabled={busy || !text.trim()} aria-label="Send" className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#6A3DE8] text-white disabled:opacity-40 cursor-pointer"><Send className="h-4 w-4" /></button>
             </div>
             <p className="mt-2 text-[10px] text-slate-400">Ask HR can make mistakes. For anything important, confirm with HR.</p>
           </form>

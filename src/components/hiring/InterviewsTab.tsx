@@ -28,7 +28,7 @@ export const FeedbackPanel: React.FC<{ interviewId: string; manager: boolean; on
           {(d.criteria as string[]).map((c) => (
             <div key={c} className="flex items-center justify-between gap-2 text-xs">
               <span className="font-semibold text-slate-700">{c}</span>
-              <div className="flex gap-1">{[1, 2, 3, 4, 5].map((n) => <button key={n} type="button" onClick={() => setRatings({ ...ratings, [c]: n })} className={`h-7 w-7 rounded-md border text-xs font-bold ${ratings[c] === n ? 'border-[#6050D0] bg-[#6050D0] text-white' : 'border-slate-300 bg-white text-slate-600'}`}>{n}</button>)}</div>
+              <div className="flex gap-1">{[1, 2, 3, 4, 5].map((n) => <button key={n} type="button" onClick={() => setRatings({ ...ratings, [c]: n })} className={`h-7 w-7 rounded-md border text-xs font-bold ${ratings[c] === n ? 'border-[#6A3DE8] bg-[#6A3DE8] text-white' : 'border-slate-300 bg-white text-slate-600'}`}>{n}</button>)}</div>
             </div>
           ))}
           <Field label="Recommendation"><select className={input} value={rec} onChange={(e) => setRec(e.target.value)}>{RECS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Field>
@@ -146,7 +146,7 @@ export const InterviewsTab: React.FC<{ onChanged?: () => void }> = ({ onChanged 
       {shown.length===0 && items.length>0 && <p className="text-sm text-slate-500">No interviews match these filters.</p>}
       {shown.map((i) => (
         <div key={i.id} ref={i.id === focus ? focusRef : undefined}>
-        <Card className={i.id === focus ? 'ring-2 ring-[#6050D0]/50' : ''} title={`${i.round}: ${i.candidateName}`} subtitle={`${i.positionTitle} - ${when(i.startIso)} - ${i.mode}${i.location ? ` - ${i.location}` : ''}`}
+        <Card className={i.id === focus ? 'ring-2 ring-[#6A3DE8]/50' : ''} title={`${i.round}: ${i.candidateName}`} subtitle={`${i.positionTitle} - ${when(i.startIso)} - ${i.mode}${i.location ? ` - ${i.location}` : ''}`}
           right={<Pill tone={i.status === 'COMPLETED' ? 'green' : i.status === 'CANCELLED' ? 'slate' : 'blue'}>{i.status.toLowerCase()}</Pill>}>
           <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
             <span>Panel: {(i.panel as any[]).map((p) => (p.external ? `${p.name} (outside)` : p.name)).join(', ')}</span>

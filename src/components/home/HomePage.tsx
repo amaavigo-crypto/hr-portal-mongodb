@@ -70,7 +70,7 @@ export const HomePage: React.FC<Props> = ({ fallbackName, onOpen, isAdmin, featu
               <Settings2 className="w-3.5 h-3.5" />Customize
             </button>
           )}
-          <button type="button" className="inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-lg text-xs font-bold bg-[#6050D0] text-white hover:bg-[#5747C6] disabled:opacity-50 transition-colors shadow-sm" onClick={refresh} disabled={layout.loading || dash.loading}>
+          <button type="button" className="inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-lg text-xs font-bold bg-[#6A3DE8] text-white hover:bg-[#5747C6] disabled:opacity-50 transition-colors shadow-sm" onClick={refresh} disabled={layout.loading || dash.loading}>
             <RefreshCw className={`w-3.5 h-3.5 ${layout.loading || dash.loading ? 'animate-spin' : ''}`} />Refresh
           </button>
         </>} />

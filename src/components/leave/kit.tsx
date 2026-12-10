@@ -1,44 +1,67 @@
 import React from 'react';
-import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Search } from 'lucide-react';
+import { BarChart3, CalendarCheck, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ClipboardCheck, FileText, Inbox, LayoutGrid, Palmtree, Search, Target, TrendingUp, Users, Wallet } from 'lucide-react';
 
 /** Shared pieces for the Leave & Attendance screens (violet theme). */
 
-export const btnViolet = 'inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-violet-600 px-5 text-sm font-semibold text-white shadow-sm hover:bg-violet-700 disabled:opacity-50 cursor-pointer transition-colors';
+export const btnViolet = 'inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-[#6A3DE8] px-5 text-sm font-semibold text-white shadow-sm hover:bg-[#5A2FD0] disabled:opacity-50 cursor-pointer transition-colors';
 export const btnOutline = 'inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-800 hover:border-violet-300 hover:bg-violet-50/40 disabled:opacity-50 cursor-pointer transition-colors';
 export const field = 'h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-800 outline-none focus:border-violet-400 focus:ring-2 focus:ring-violet-200';
 
-export const PageHead: React.FC<{ title: string; subtitle: string; children?: React.ReactNode }> = ({ title, subtitle, children }) => (
-  <header className="flex flex-wrap items-start justify-between gap-4">
-    <div className="min-w-0">
-      <h1 className="text-3xl font-bold tracking-tight text-slate-950">{title}</h1>
-      <p className="mt-1 text-sm text-slate-600">{subtitle}</p>
-    </div>
-    {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}
-  </header>
-);
+/** Picks a fitting icon for a page title when the screen does not pass one, so every page gets the title tile. */
+const TITLE_ICONS: [RegExp, React.FC<{ className?: string }>][] = [
+  [/attendance|regulari/i, CalendarCheck], [/leave|holiday/i, Palmtree], [/approv/i, Inbox], [/report|summary|analytic/i, BarChart3],
+  [/payslip|payroll|salary|tax|claim|loan|bank/i, Wallet], [/goal|target|okr/i, Target], [/review|feedback|calibrat|1:1|one.on.one|pip/i, ClipboardCheck],
+  [/increment|compens/i, TrendingUp], [/cycle|calendar/i, CalendarDays], [/partner|people|team|employee/i, Users], [/polic/i, FileText],
+];
+export const iconForTitle = (title: string): React.FC<{ className?: string }> => TITLE_ICONS.find(([re]) => re.test(title))?.[1] || LayoutGrid;
 
+/** The page title row: soft violet icon tile, big title, one line of help, and the page's buttons on the right. */
+export const PageHead: React.FC<{ title: string; subtitle: string; Icon?: React.FC<{ className?: string }>; children?: React.ReactNode }> = ({ title, subtitle, Icon, children }) => {
+  const I = Icon || iconForTitle(title);
+  return (
+    <header className="flex flex-wrap items-center justify-between gap-4">
+      <div className="flex min-w-0 items-center gap-4">
+        <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-[#E6DEFC] bg-[#F1ECFE] text-[#6A3DE8]"><I className="h-7 w-7" /></span>
+        <div className="min-w-0">
+          <h1 className="text-[28px] font-bold leading-tight tracking-tight text-[#1C1733]">{title}</h1>
+          <p className="mt-0.5 text-[15px] text-slate-600">{subtitle}</p>
+        </div>
+      </div>
+      {children && <div className="flex flex-wrap items-center gap-2.5">{children}</div>}
+    </header>
+  );
+};
+
+/** Card colours: [card background and border, icon colour, number pill]. */
 const TONES = {
-  green: ['bg-gradient-to-br from-emerald-100/70 to-green-50', 'bg-emerald-100 text-emerald-600'],
-  violet: ['bg-gradient-to-br from-violet-100/80 to-indigo-50', 'bg-violet-100 text-violet-600'],
-  orange: ['bg-gradient-to-br from-brand-100/80 to-brand-50', 'bg-brand-100 text-brand-600'],
-  rose: ['bg-gradient-to-br from-rose-100/70 to-red-50', 'bg-rose-100 text-rose-600'],
-  blue: ['bg-gradient-to-br from-sky-100/80 to-blue-50', 'bg-sky-100 text-sky-600'],
+  green: ['bg-gradient-to-br from-emerald-50/70 to-white border-emerald-100', 'text-emerald-600', 'bg-emerald-100/80 text-emerald-700'],
+  violet: ['bg-gradient-to-br from-violet-50/80 to-white border-violet-100', 'text-violet-600', 'bg-violet-100/80 text-violet-700'],
+  orange: ['bg-gradient-to-br from-amber-50/70 to-white border-amber-100', 'text-amber-500', 'bg-amber-100/80 text-amber-700'],
+  amber: ['bg-gradient-to-br from-amber-50/70 to-white border-amber-100', 'text-amber-500', 'bg-amber-100/80 text-amber-700'],
+  rose: ['bg-gradient-to-br from-rose-50/70 to-white border-rose-100', 'text-rose-500', 'bg-rose-100/80 text-rose-700'],
+  blue: ['bg-gradient-to-br from-sky-50/80 to-white border-sky-100', 'text-sky-600', 'bg-sky-100/80 text-sky-700'],
 } as const;
 export type Tone = keyof typeof TONES;
 
-export const Kpi: React.FC<{ label: string; value: React.ReactNode; sub?: React.ReactNode; tone: Tone; Icon: React.FC<{ className?: string }> }> = ({ label, value, sub, tone, Icon }) => (
-  <div className={`flex min-w-0 items-center gap-3.5 rounded-2xl border border-white px-4 py-3.5 shadow-sm ${TONES[tone][0]}`}>
-    <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full ${TONES[tone][1]}`}><Icon className="h-6 w-6" /></span>
-    <span className="min-w-0 flex-1">
-      <span className="block truncate text-sm text-slate-700">{label}</span>
-      <span className="block truncate text-3xl font-bold leading-tight tabular-nums text-slate-950">{value}</span>
-      {sub && <span className="block truncate text-xs text-slate-600">{sub}</span>}
-    </span>
-  </div>
-);
+/** A number card: icon and label on top, big number with an optional pill (e.g. a percentage), and a line underneath. */
+export const Kpi: React.FC<{ label: string; value: React.ReactNode; sub?: React.ReactNode; pill?: React.ReactNode; tone: Tone; Icon: React.FC<{ className?: string }>; onClick?: () => void }> = ({ label, value, sub, pill, tone, Icon, onClick }) => {
+  const t = TONES[tone];
+  const body = (
+    <>
+      <span className="flex items-center gap-2.5"><Icon className={`h-6 w-6 shrink-0 ${t[1]}`} /><span className="truncate text-[15px] font-semibold text-slate-800">{label}</span></span>
+      <span className="mt-1.5 flex items-center justify-between gap-2">
+        <span className="truncate text-[28px] font-bold leading-tight tabular-nums text-[#1C1733]">{value}</span>
+        {pill !== undefined && pill !== null && pill !== '' && <span className={`shrink-0 rounded-lg px-2 py-0.5 text-[13px] font-bold tabular-nums ${t[2]}`}>{pill}</span>}
+      </span>
+      {sub && <span className="mt-1 block truncate text-[13px] text-slate-600">{sub}</span>}
+    </>
+  );
+  const cls = `flex min-w-0 flex-col rounded-2xl border px-5 py-4 text-left shadow-[0_1px_2px_rgba(28,20,60,0.04)] ${t[0]}`;
+  return onClick ? <button type="button" onClick={onClick} className={`${cls} w-full cursor-pointer transition-shadow hover:shadow-md`}>{body}</button> : <div className={cls}>{body}</div>;
+};
 
 export const Panel: React.FC<{ title?: React.ReactNode; Icon?: React.FC<{ className?: string }>; right?: React.ReactNode; className?: string; children: React.ReactNode }> = ({ title, Icon, right, className = '', children }) => (
-  <section className={`min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm ${className}`}>
+  <section className={`min-w-0 rounded-2xl border border-[#EBE8F3] bg-white p-5 shadow-[0_1px_2px_rgba(28,20,60,0.04)] ${className}`}>
     {(title || right) && (
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h2 className="flex items-center gap-2 text-lg font-bold text-slate-950">{Icon && <Icon className="h-5 w-5 text-violet-600" />}{title}</h2>{right}
@@ -115,7 +138,7 @@ export const Select: React.FC<{ value: string; onChange: (v: string) => void; op
 );
 
 export const THead: React.FC<{ cols: string[] }> = ({ cols }) => (
-  <thead><tr className="bg-slate-50 text-xs font-semibold text-slate-700">{cols.map((c) => <th key={c} className="whitespace-nowrap px-3 py-3 first:rounded-l-lg last:rounded-r-lg">{c}</th>)}</tr></thead>
+  <thead><tr className="bg-[#F8F7FC] text-[13px] font-semibold text-slate-700">{cols.map((c) => <th key={c} className="whitespace-nowrap px-3 py-3 first:rounded-l-lg last:rounded-r-lg">{c}</th>)}</tr></thead>
 );
 
 export const pillTone: Record<string, string> = {

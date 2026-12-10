@@ -20,7 +20,7 @@ const NUM_FIELDS: { key: string; label: string; hint?: string; old?: boolean }[]
 ];
 
 const Compare: React.FC<{ title: string; chosen: boolean; cheaper: boolean; r: any }> = ({ title, chosen, cheaper, r }) => (
-  <div className={`rounded-lg border p-3 ${chosen ? 'border-[#6d4cf0] bg-[#6d4cf0]/5' : 'border-slate-200'}`}>
+  <div className={`rounded-lg border p-3 ${chosen ? 'border-[#6A3DE8] bg-[#6A3DE8]/5' : 'border-slate-200'}`}>
     <div className="flex items-center justify-between"><div className="text-xs font-bold text-slate-700">{title}</div>
       {cheaper && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">Lower tax</span>}</div>
     <div className="text-lg font-bold text-slate-900 tabular-nums mt-1">{inr(r.annualTax)}</div>

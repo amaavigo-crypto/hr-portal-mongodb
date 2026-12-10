@@ -12,7 +12,7 @@ import { PageHeader, searchInput, tbl } from '../common/pageChrome';
 import { FilePreviewModal } from './FilePreviewModal';
 
 const btn = 'inline-flex items-center gap-1.5 h-10 px-3.5 rounded-xl text-sm font-bold cursor-pointer disabled:opacity-50 disabled:cursor-default';
-const primary = `${btn} bg-[#6d4cf0] text-white hover:bg-[#5b3ee0]`;
+const primary = `${btn} bg-[#6A3DE8] text-white hover:bg-[#5b3ee0]`;
 const ghost = `${btn} bg-white border border-slate-300 text-slate-700 hover:bg-slate-50`;
 const select = 'h-10 bg-white border border-slate-300 rounded-xl px-3 text-sm text-slate-700';
 const iconBtn = 'p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900 cursor-pointer';
@@ -23,7 +23,7 @@ const sizeLabel = (n = 0) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : 
 const dateLabel = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' });
 
 const EntryIcon: React.FC<{ entry: LibraryEntry }> = ({ entry }) => {
-  if (entry.kind === 'folder') return entry.access && entry.access !== 'private' ? <Users className="w-5 h-5 text-[#6d4cf0] shrink-0" /> : <Folder className="w-5 h-5 text-violet-400 fill-violet-100 shrink-0" />;
+  if (entry.kind === 'folder') return entry.access && entry.access !== 'private' ? <Users className="w-5 h-5 text-[#6A3DE8] shrink-0" /> : <Folder className="w-5 h-5 text-violet-400 fill-violet-100 shrink-0" />;
   const I = kindOf(entry.name) === 'video' ? Film : kindOf(entry.name) === 'other' ? FileIcon : FileText;
   return <I className="w-5 h-5 text-slate-500 shrink-0" />;
 };
@@ -197,7 +197,7 @@ export const FileLibrary: React.FC<FileLibraryProps> = ({ onPick, pickable, file
               <input type="date" className={select} aria-label="Added until" title="Added until" value={filters.to} onChange={(e) => setFilters({ ...filters, to: e.target.value })} />
             </>
           )}
-          {searching && <button type="button" className="text-sm font-bold text-[#6d4cf0] cursor-pointer" onClick={() => setFilters(noFilters)}>Clear</button>}
+          {searching && <button type="button" className="text-sm font-bold text-[#6A3DE8] cursor-pointer" onClick={() => setFilters(noFilters)}>Clear</button>}
         </div>
       )}
 
@@ -319,7 +319,7 @@ export const FileLibrary: React.FC<FileLibraryProps> = ({ onPick, pickable, file
             {uploads.map((u) => (
               <li key={u.key} className="text-xs">
                 <div className="flex justify-between gap-2"><span className="truncate font-semibold">{u.name}</span><span className="text-slate-500">{u.error ? 'Failed' : u.done ? 'Done' : `${Math.round(u.progress * 100)}%`}</span></div>
-                <div className="mt-1 h-1.5 rounded-full bg-slate-100"><div className={`h-1.5 rounded-full ${u.error ? 'bg-rose-500' : 'bg-[#6d4cf0]'}`} style={{ width: `${u.error ? 100 : Math.round(u.progress * 100)}%` }} /></div>
+                <div className="mt-1 h-1.5 rounded-full bg-slate-100"><div className={`h-1.5 rounded-full ${u.error ? 'bg-rose-500' : 'bg-[#6A3DE8]'}`} style={{ width: `${u.error ? 100 : Math.round(u.progress * 100)}%` }} /></div>
                 {(u.error || u.note) && <p className={`mt-1 ${u.error ? 'text-rose-700' : 'text-amber-700'}`}>{u.error || u.note}</p>}
               </li>
             ))}

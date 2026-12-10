@@ -27,7 +27,7 @@ const Editor: React.FC<{ initial: any; departments: string[]; onDone: () => void
       <PageHead title={f.id ? f.name : 'New review cycle'} subtitle="Set it up in four steps, then launch. Everyone included gets an email and the form lands in their Reviews.">
         <button className={btnGhost} onClick={onDone}><ArrowLeft className="w-4 h-4" />All cycles</button>
       </PageHead>
-      <ol className="flex flex-wrap gap-2">{steps.map((s, i) => <li key={s} className="flex flex-1 basis-40 items-center gap-2 rounded-xl bg-white border border-slate-200 px-3 py-2"><span className="w-6 h-6 rounded-full bg-[#6d4cf0] text-white text-xs font-bold inline-flex items-center justify-center">{i + 1}</span><span className="text-sm font-semibold">{s}</span></li>)}</ol>
+      <ol className="flex flex-wrap gap-2">{steps.map((s, i) => <li key={s} className="flex flex-1 basis-40 items-center gap-2 rounded-xl bg-white border border-slate-200 px-3 py-2"><span className="w-6 h-6 rounded-full bg-[#6A3DE8] text-white text-xs font-bold inline-flex items-center justify-center">{i + 1}</span><span className="text-sm font-semibold">{s}</span></li>)}</ol>
       {locked && <Notice tone="info">This cycle has launched. Only the name and deadlines can still change.</Notice>}
       <Card title="1 · Cycle details">
         <div className="grid gap-3 md:grid-cols-4">

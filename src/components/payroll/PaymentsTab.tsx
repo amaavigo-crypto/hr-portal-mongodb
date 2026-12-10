@@ -69,7 +69,7 @@ export const PaymentsTab: React.FC<{ canManage: boolean; fixedMonth?: string }> 
                       <td className="p-1.5 text-right tabular-nums">{inr(i.amount)}</td>
                       <td className="p-1.5"><span className={`px-2 py-0.5 rounded-full font-bold ${TONE[i.status]}`}>{i.status.toLowerCase()}</span></td>
                       <td className="p-1.5 text-slate-600">{i.ref || i.reason || ''}</td>
-                      <td className="p-1.5 text-right">{canManage && pay.status !== 'CLOSED' && <button className="text-[#6d4cf0] font-bold" onClick={() => setMark({ uid: i.uid, status: 'PAID', ref: '', reason: '', amount: '' })}>Record result</button>}</td>
+                      <td className="p-1.5 text-right">{canManage && pay.status !== 'CLOSED' && <button className="text-[#6A3DE8] font-bold" onClick={() => setMark({ uid: i.uid, status: 'PAID', ref: '', reason: '', amount: '' })}>Record result</button>}</td>
                     </tr>
                   ))}
                 </tbody>

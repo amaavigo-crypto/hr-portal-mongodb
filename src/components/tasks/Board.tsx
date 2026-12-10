@@ -65,7 +65,7 @@ export const Board: React.FC = () => {
             const cards = col(s.key); const look = STATUS_LOOK[s.key];
             return (
               <div key={s.key} onDragOver={(e) => { if (drag) { e.preventDefault(); setOver(s.key); } }} onDragLeave={() => setOver((o) => (o === s.key ? '' : o))} onDrop={(e) => { e.preventDefault(); drop(s.key); }}
-                className={`w-64 shrink-0 rounded-2xl border p-2 transition-colors ${over === s.key ? 'border-[#6d4cf0] bg-violet-50/60' : 'border-slate-200 bg-slate-50'}`}>
+                className={`w-64 shrink-0 rounded-2xl border p-2 transition-colors ${over === s.key ? 'border-[#6A3DE8] bg-violet-50/60' : 'border-slate-200 bg-slate-50'}`}>
                 <div className="flex items-center gap-2 px-1.5 py-1 mb-1.5"><span className={`w-2.5 h-2.5 rounded-full ${look.dot}`} /><span className="text-xs font-bold text-slate-700">{s.label}</span><span className="text-xs text-slate-400 font-semibold">{cards.length}</span></div>
                 <div className="space-y-2 min-h-[3rem]">
                   {cards.map((t) => (

@@ -50,7 +50,7 @@ export function Tabs<T extends string>({ value, onChange, items }: { value: T; o
         return (
           <button
             key={t.value} type="button" role="tab" aria-selected={on} onClick={() => onChange(t.value)}
-            className={`px-3 py-2 text-xs font-bold whitespace-nowrap border-b-2 -mb-px transition-colors ${on ? 'border-[#6050D0] text-[#6050D0]' : 'border-transparent text-slate-500 hover:text-slate-700'}`}
+            className={`px-3 py-2 text-xs font-bold whitespace-nowrap border-b-2 -mb-px transition-colors ${on ? 'border-[#6A3DE8] text-[#6A3DE8]' : 'border-transparent text-slate-500 hover:text-slate-700'}`}
           >
             {t.label}{t.count !== undefined ? ` (${t.count})` : ''}
           </button>

@@ -4,7 +4,7 @@ import { ChevronDown, Trash2 } from 'lucide-react';
 import { INDIAN_STATES, countries, countryByCode, type Address, type Branch, type Phone, type Problems } from '../../../shared/companyProfile';
 
 export const box = (bad?: boolean) =>
-  `w-full rounded-xl border bg-white px-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 disabled:bg-slate-50 disabled:text-slate-500 ${bad ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-200' : 'border-slate-200 focus:border-[#6050D0] focus:ring-[#6050D0]/20'}`;
+  `w-full rounded-xl border bg-white px-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 disabled:bg-slate-50 disabled:text-slate-500 ${bad ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-200' : 'border-slate-200 focus:border-[#6A3DE8] focus:ring-[#6A3DE8]/20'}`;
 
 export const Labelled: React.FC<{ label: string; required?: boolean; error?: string; hint?: string; children: (id: string) => React.ReactNode }> = ({ label, required, error, hint, children }) => {
   const id = useId();
@@ -57,7 +57,7 @@ export const SearchSelect: React.FC<{
               <li key={o.value} role="option" aria-selected={o.value === value}>
                 <button type="button" tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={() => pick(o.value)}
                   ref={(el) => { if (i === at && el) el.scrollIntoView({ block: 'nearest' }); }}
-                  className={`block w-full rounded-lg px-2.5 py-1.5 text-left text-sm ${i === at ? 'bg-[#6050D0]/10' : 'hover:bg-slate-50'} ${o.value === value ? 'font-bold text-[#6050D0]' : 'text-slate-700'}`}>
+                  className={`block w-full rounded-lg px-2.5 py-1.5 text-left text-sm ${i === at ? 'bg-[#6A3DE8]/10' : 'hover:bg-slate-50'} ${o.value === value ? 'font-bold text-[#6A3DE8]' : 'text-slate-700'}`}>
                   {o.label}
                 </button>
               </li>

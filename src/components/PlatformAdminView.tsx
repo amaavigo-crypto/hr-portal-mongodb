@@ -144,7 +144,7 @@ export const PlatformAdminView: React.FC<Props> = ({ email, onLogout }) => {
             <button
               key={id}
               onClick={() => setTab(id)}
-              className={`-mb-px border-b-2 px-4 py-2 text-sm font-bold ${tab === id ? 'border-[#6050D0] text-slate-900' : 'border-transparent text-slate-500 hover:text-slate-800'}`}
+              className={`-mb-px border-b-2 px-4 py-2 text-sm font-bold ${tab === id ? 'border-[#6A3DE8] text-slate-900' : 'border-transparent text-slate-500 hover:text-slate-800'}`}
             >
               {label}
             </button>
@@ -200,7 +200,7 @@ export const PlatformAdminView: React.FC<Props> = ({ email, onLogout }) => {
                             <button
                               disabled={busy || !mods.length}
                               onClick={() => run(c, () => platformApi.updateModules(c.id, mods))}
-                              className="inline-flex items-center gap-1.5 rounded-lg bg-[#6050D0] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#5243BE] disabled:opacity-50"
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-[#6A3DE8] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#5243BE] disabled:opacity-50"
                             >
                               Save modules
                             </button>
@@ -233,7 +233,7 @@ export const PlatformAdminView: React.FC<Props> = ({ email, onLogout }) => {
                     </div>
                   </div>
                   <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
-                    <button onClick={() => setDetailsOf(detailsOf === c.id ? '' : c.id)} aria-expanded={detailsOf === c.id} className="text-xs font-bold text-[#6050D0] hover:underline">
+                    <button onClick={() => setDetailsOf(detailsOf === c.id ? '' : c.id)} aria-expanded={detailsOf === c.id} className="text-xs font-bold text-[#6A3DE8] hover:underline">
                       {detailsOf === c.id ? 'Hide company details' : 'Company details'}
                     </button>
                     {wanted && !subscription && <span className="text-xs text-slate-500">Asked for the {wanted.planName} plan, {wanted.seats} users</span>}

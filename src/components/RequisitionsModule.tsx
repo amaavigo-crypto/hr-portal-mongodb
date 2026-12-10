@@ -41,7 +41,7 @@ const TILE = {
   purple: ['bg-gradient-to-br from-violet-100/80 to-indigo-50', 'bg-violet-100 text-violet-600'],
   blue: ['bg-gradient-to-br from-sky-100/80 to-blue-50', 'bg-sky-100 text-sky-600'],
   green: ['bg-gradient-to-br from-emerald-100/70 to-green-50', 'bg-emerald-100 text-emerald-600'],
-  orange: ['bg-gradient-to-br from-brand-100/80 to-brand-50', 'bg-brand-100 text-[#6050D0]'],
+  orange: ['bg-gradient-to-br from-brand-100/80 to-brand-50', 'bg-brand-100 text-[#6A3DE8]'],
 } as const;
 
 export const RequisitionsModule: React.FC<Props> = ({ currentUser, users, embedded = false }) => {

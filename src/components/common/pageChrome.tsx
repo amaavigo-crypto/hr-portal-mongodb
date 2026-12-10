@@ -10,39 +10,36 @@ type Icon = React.ComponentType<{ className?: string }>;
 export const PageHeader: React.FC<{ icon: Icon; title: React.ReactNode; subtitle?: React.ReactNode; actions?: React.ReactNode; badge?: React.ReactNode }> = ({ icon: I, title, subtitle, actions, badge }) => (
   <div className="flex flex-wrap items-center justify-between gap-4 mb-5">
     <div className="flex items-center gap-4 min-w-0">
-      <span className="w-14 h-14 rounded-2xl bg-violet-50 border border-violet-100 text-[#6d4cf0] flex items-center justify-center shrink-0 shadow-[0_1px_2px_rgba(109,76,240,0.08)]"><I className="w-6 h-6" /></span>
+      <span className="w-14 h-14 rounded-2xl bg-[#F1ECFE] border border-[#E6DEFC] text-[#6A3DE8] flex items-center justify-center shrink-0"><I className="w-7 h-7" /></span>
       <div className="min-w-0">
-        <div className="flex items-center gap-2 flex-wrap"><h1 className="text-2xl font-extrabold tracking-tight text-slate-900">{title}</h1>{badge}</div>
-        {subtitle && <p className="text-sm text-slate-600 mt-0.5">{subtitle}</p>}
+        <div className="flex items-center gap-2 flex-wrap"><h1 className="text-[28px] font-bold leading-tight tracking-tight text-[#1C1733]">{title}</h1>{badge}</div>
+        {subtitle && <p className="text-[15px] text-slate-600 mt-0.5">{subtitle}</p>}
       </div>
     </div>
-    {actions && <div className="flex items-center gap-2 shrink-0">{actions}</div>}
+    {actions && <div className="flex flex-wrap items-center gap-2.5 shrink-0">{actions}</div>}
   </div>
 );
 
 export type Tone = 'violet' | 'green' | 'amber' | 'rose' | 'blue';
-const TONES: Record<Tone, { card: string; circle: string }> = {
-  violet: { card: 'bg-gradient-to-br from-violet-50 to-white border-violet-100', circle: 'bg-violet-100 text-violet-600' },
-  green: { card: 'bg-gradient-to-br from-emerald-50 to-white border-emerald-100', circle: 'bg-emerald-100 text-emerald-600' },
-  amber: { card: 'bg-gradient-to-br from-brand-50 to-white border-brand-100', circle: 'bg-brand-100 text-brand-500' },
-  rose: { card: 'bg-gradient-to-br from-rose-50 to-white border-rose-100', circle: 'bg-rose-100 text-rose-500' },
-  blue: { card: 'bg-gradient-to-br from-sky-50 to-white border-sky-100', circle: 'bg-sky-100 text-sky-600' },
+const TONES: Record<Tone, { card: string; icon: string }> = {
+  violet: { card: 'bg-gradient-to-br from-violet-50/80 to-white border-violet-100', icon: 'text-violet-600' },
+  green: { card: 'bg-gradient-to-br from-emerald-50/70 to-white border-emerald-100', icon: 'text-emerald-600' },
+  amber: { card: 'bg-gradient-to-br from-amber-50/70 to-white border-amber-100', icon: 'text-amber-500' },
+  rose: { card: 'bg-gradient-to-br from-rose-50/70 to-white border-rose-100', icon: 'text-rose-500' },
+  blue: { card: 'bg-gradient-to-br from-sky-50/80 to-white border-sky-100', icon: 'text-sky-600' },
 };
 
-/** A number with an icon in a soft circle: label on top, big value, optional line underneath. */
+/** A number card: icon and label on top, big value, optional line underneath. */
 export const KpiCard: React.FC<{ icon: Icon; label: string; value: React.ReactNode; hint?: React.ReactNode; tone?: Tone; onClick?: () => void }> = ({ icon: I, label, value, hint, tone = 'violet', onClick }) => {
   const t = TONES[tone];
   const body = (
     <>
-      <span className={`w-12 h-12 rounded-full flex items-center justify-center shrink-0 ${t.circle}`}><I className="w-5 h-5" /></span>
-      <span className="min-w-0 text-left">
-        <span className="block text-[13px] font-semibold text-slate-600 truncate">{label}</span>
-        <span className="block text-3xl font-extrabold text-slate-900 leading-tight">{value}</span>
-        {hint && <span className="block text-xs text-slate-500 truncate">{hint}</span>}
-      </span>
+      <span className="flex items-center gap-2.5"><I className={`w-6 h-6 shrink-0 ${t.icon}`} /><span className="text-[15px] font-semibold text-slate-800 truncate">{label}</span></span>
+      <span className="mt-1.5 block text-[28px] font-bold text-[#1C1733] leading-tight tabular-nums">{value}</span>
+      {hint && <span className="mt-1 block text-[13px] text-slate-600 truncate">{hint}</span>}
     </>
   );
-  const cls = `flex items-center gap-4 rounded-2xl border px-5 py-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] ${t.card}`;
+  const cls = `flex flex-col text-left rounded-2xl border px-5 py-4 shadow-[0_1px_2px_rgba(28,20,60,0.04)] ${t.card}`;
   return onClick ? <button type="button" onClick={onClick} className={`${cls} w-full hover:shadow-md transition-shadow cursor-pointer`}>{body}</button> : <div className={cls}>{body}</div>;
 };
 export const KpiGrid: React.FC<{ children: React.ReactNode; cols?: 3 | 4 | 5 }> = ({ children, cols = 4 }) => (
@@ -57,10 +54,10 @@ export function UnderlineTabs<T extends string>({ value, onChange, options }: { 
         const on = o.value === value;
         return (
           <button key={o.value} type="button" role="tab" aria-selected={on} onClick={() => onChange(o.value)}
-            className={`relative flex items-center gap-2 whitespace-nowrap py-3 text-sm font-bold cursor-pointer ${on ? 'text-[#6d4cf0]' : 'text-slate-700 hover:text-slate-900'}`}>
+            className={`relative flex items-center gap-2 whitespace-nowrap py-3 text-sm font-bold cursor-pointer ${on ? 'text-[#6A3DE8]' : 'text-slate-700 hover:text-slate-900'}`}>
             {o.label}
-            {!!o.badge && <span className="min-w-[1.25rem] h-5 px-1.5 rounded-full bg-[#6d4cf0] text-white text-[11px] font-bold flex items-center justify-center">{o.badge}</span>}
-            {on && <span className="absolute left-0 right-0 -bottom-px h-0.5 rounded-full bg-[#6d4cf0]" />}
+            {!!o.badge && <span className="min-w-[1.25rem] h-5 px-1.5 rounded-full bg-[#6A3DE8] text-white text-[11px] font-bold flex items-center justify-center">{o.badge}</span>}
+            {on && <span className="absolute left-0 right-0 -bottom-px h-0.5 rounded-full bg-[#6A3DE8]" />}
           </button>
         );
       })}
@@ -70,9 +67,9 @@ export function UnderlineTabs<T extends string>({ value, onChange, options }: { 
 
 /** Class names for a table in the shared look: tinted header, quiet dividers, roomy rows. */
 export const tbl = {
-  wrap: 'bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-[0_1px_2px_rgba(16,24,40,0.04)]',
+  wrap: 'bg-white border border-[#EBE8F3] rounded-2xl overflow-hidden shadow-[0_1px_2px_rgba(16,24,40,0.04)]',
   table: 'w-full text-left text-sm border-collapse',
-  headRow: 'bg-violet-50/60 text-slate-700 text-xs font-bold',
+  headRow: 'bg-[#F8F7FC] text-slate-700 text-[13px] font-semibold',
   th: 'py-3.5 px-4 whitespace-nowrap',
   body: 'divide-y divide-slate-100',
   row: 'hover:bg-slate-50/70 transition-colors',
@@ -99,7 +96,7 @@ export const Pagination: React.FC<{ page: number; pageSize: number; total: numbe
         {nums.map((n, i) => (
           <React.Fragment key={n}>
             {i > 0 && n - nums[i - 1] > 1 && <span className="px-1 text-slate-400">…</span>}
-            <button className={`${btn} ${n === page ? 'bg-[#6d4cf0] border-[#6d4cf0] text-white' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'}`} aria-current={n === page ? 'page' : undefined} onClick={() => onPage(n)}>{n}</button>
+            <button className={`${btn} ${n === page ? 'bg-[#6A3DE8] border-[#6A3DE8] text-white' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'}`} aria-current={n === page ? 'page' : undefined} onClick={() => onPage(n)}>{n}</button>
           </React.Fragment>
         ))}
         <button className={`${btn} border-slate-200 bg-white text-slate-600`} disabled={page >= pages} onClick={() => onPage(page + 1)} aria-label="Next page"><ChevronRight className="w-4 h-4" /></button>
@@ -128,7 +125,7 @@ export const HeroCard: React.FC<{ icon: Icon; title: React.ReactNode; badge?: Re
           <rect x="30" y="56" width="46" height="5" rx="2.5" fill="#c4b5fd" opacity=".55" />
           <rect x="30" y="68" width="52" height="5" rx="2.5" fill="#c4b5fd" opacity=".55" />
         </g>
-        <circle cx="104" cy="82" r="22" fill="#6d4cf0" />
+        <circle cx="104" cy="82" r="22" fill="#6A3DE8" />
       </svg>
       <span className="absolute w-6 h-6 text-white -translate-x-1/2 -translate-y-1/2" style={{ left: '69.3%', top: '68.3%' }}><I className="w-6 h-6" /></span>
       </div>
@@ -139,7 +136,7 @@ export const HeroCard: React.FC<{ icon: Icon; title: React.ReactNode; badge?: Re
 
 /** A labelled select / date field in the filter row (icon, label, bold value). */
 export const FilterField: React.FC<{ icon: Icon; label: string; children: React.ReactNode }> = ({ icon: I, label, children }) => (
-  <label className="flex items-center gap-2 h-11 bg-white border border-slate-300 rounded-xl px-3.5 text-sm text-slate-600 focus-within:border-[#6d4cf0]">
+  <label className="flex items-center gap-2 h-11 bg-white border border-slate-300 rounded-xl px-3.5 text-sm text-slate-600 focus-within:border-[#6A3DE8]">
     <I className="w-4 h-4 text-slate-500" />
     <span>{label}</span>
     {children}
@@ -147,4 +144,4 @@ export const FilterField: React.FC<{ icon: Icon; label: string; children: React.
 );
 
 export const filterCard = 'bg-white p-4 rounded-2xl border border-slate-200 shadow-[0_1px_2px_rgba(16,24,40,0.04)] flex flex-col lg:flex-row items-stretch lg:items-center gap-3';
-export const searchInput = 'w-full h-11 pl-10 pr-4 bg-white border border-slate-300 rounded-xl text-sm text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-[#6d4cf0]/25 focus:border-[#6d4cf0] placeholder:text-slate-400 transition-all';
+export const searchInput = 'w-full h-11 pl-10 pr-4 bg-white border border-slate-300 rounded-xl text-sm text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-[#6A3DE8]/25 focus:border-[#6A3DE8] placeholder:text-slate-400 transition-all';

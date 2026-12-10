@@ -29,7 +29,7 @@ export const ServiceEndedView: React.FC<Props> = ({ company, email, isCompanyAdm
           </p>
           <p className="mt-1 text-xs text-slate-400">Signed in as {email}</p>
           <div className="mt-4 flex justify-center gap-2">
-            <button onClick={check} disabled={checking} className="inline-flex items-center gap-2 rounded-xl bg-[#6050D0] px-4 py-2 text-sm font-bold text-white hover:bg-[#5243BE] disabled:opacity-60">
+            <button onClick={check} disabled={checking} className="inline-flex items-center gap-2 rounded-xl bg-[#6A3DE8] px-4 py-2 text-sm font-bold text-white hover:bg-[#5243BE] disabled:opacity-60">
               {checking ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />} Check again
             </button>
             <button onClick={onLogout} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50"><LogOut className="h-4 w-4" /> Sign out</button>

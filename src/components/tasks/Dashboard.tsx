@@ -56,7 +56,7 @@ export const Dashboard: React.FC = () => {
                 {s.throughput.map((w: any) => (
                   <div key={w.week} className="flex-1 flex flex-col items-center justify-end h-full gap-1">
                     <span className="text-[11px] font-bold text-slate-600">{w.done}</span>
-                    <div className="w-full rounded-t-md bg-[#6d4cf0]/80" style={{ height: `${Math.max(4, (w.done / maxWeek) * 76)}%` }} />
+                    <div className="w-full rounded-t-md bg-[#6A3DE8]/80" style={{ height: `${Math.max(4, (w.done / maxWeek) * 76)}%` }} />
                     <span className="text-[10px] text-slate-400">{shortDate(w.week).split(', ')[1]}</span>
                   </div>
                 ))}

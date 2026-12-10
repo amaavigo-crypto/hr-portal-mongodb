@@ -10,11 +10,11 @@
 }
 
 /* One purple for main actions, current selections and links. */
-.hx [class~="bg-[#4f46e5]"], .hx [class~="bg-[#6d4cf0]"], .hx [class~="bg-[#6050D0]"], .hx [class~="bg-[#6050D0]"] { background-color: #4C3EB0; }
+.hx [class~="bg-[#4f46e5]"], .hx [class~="bg-[#6A3DE8]"], .hx [class~="bg-[#6A3DE8]"], .hx [class~="bg-[#6A3DE8]"] { background-color: #4C3EB0; }
 .hx [class~="hover:bg-[#4338ca]"]:hover, .hx [class~="hover:bg-[#5b3ad6]"]:hover, .hx [class~="hover:bg-[#5243BE]"]:hover { background-color: #3F3393; }
-.hx [class~="text-[#4f46e5]"], .hx [class~="text-[#6d4cf0]"], .hx [class~="text-[#6050D0]"], .hx [class~="text-[#6050D0]"] { color: #3F3393; }
-.hx [class~="border-[#4f46e5]"], .hx [class~="border-[#6d4cf0]"], .hx [class~="border-[#6050D0]"], .hx [class~="border-[#6050D0]"] { border-color: #4C3EB0; }
-.hx [class~="focus:border-[#4f46e5]"]:focus, .hx [class~="focus:border-[#6050D0]"]:focus, .hx [class~="focus:border-[#6d4cf0]"]:focus { border-color: #4C3EB0; }
+.hx [class~="text-[#4f46e5]"], .hx [class~="text-[#6A3DE8]"], .hx [class~="text-[#6A3DE8]"], .hx [class~="text-[#6A3DE8]"] { color: #3F3393; }
+.hx [class~="border-[#4f46e5]"], .hx [class~="border-[#6A3DE8]"], .hx [class~="border-[#6A3DE8]"], .hx [class~="border-[#6A3DE8]"] { border-color: #4C3EB0; }
+.hx [class~="focus:border-[#4f46e5]"]:focus, .hx [class~="focus:border-[#6A3DE8]"]:focus, .hx [class~="focus:border-[#6A3DE8]"]:focus { border-color: #4C3EB0; }
 
 /* White pages, no decorative washes, flat cards with thin borders. */
 .hx [class~="bg-[#F6F7F9]"], .hx [class~="bg-[#F7F8FA]"] { background-color: #fff; }

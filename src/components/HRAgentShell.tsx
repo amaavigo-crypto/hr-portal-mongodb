@@ -36,11 +36,14 @@ import {
   Gamepad2,
   Search,
   Bell,
+  LayoutGrid,
+  BarChart3,
 } from 'lucide-react';
 import { User, UserRole } from '../types';
 import { AmaavigoLogo } from './AmaavigoLogo';
 import { LeaveSubNav } from './leave/LeaveSubNav';
-import { useLeaveNav, resolveSection as resolveLeaveSection } from './leave/leaveNav';
+import { useLeaveNav, leaveNav, resolveSection as resolveLeaveSection } from './leave/leaveNav';
+import { WorkspaceTabs, type WsTab } from './shell/WorkspaceTabs';
 import { NavBadge } from './NavBadge';
 import { sumOf, useNavBadges } from '../services/navBadges';
 import { ModuleSubNav } from './moduleNav';
@@ -234,6 +237,47 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
     else if (activeModule === 'employee') page = labelOf(employeeNav, employeeState);
     return { section: pageTitle, page };
   })();
+  // Modules with their own section menu: a tab per section, and opening a tab picks that section again.
+  type NavRef = { setSection: (s: string) => void; st: { section: string; items: { key: string; label: string }[] }; resolve: (s: string, i: any[]) => string };
+  const NAVS: Partial<Record<HRAgentModule, NavRef>> = {
+    'leave-management': { setSection: (x) => leaveNav.setSection(x as any), st: leaveState as any, resolve: (x, i) => resolveLeaveSection(x as any, i as any) },
+    payroll: { setSection: (x) => payrollNav.setSection(x), st: payrollState, resolve: payrollNav.resolve },
+    people: { setSection: (x) => peopleNav.setSection(x), st: peopleState, resolve: peopleNav.resolve },
+    performance: { setSection: (x) => perfNav.setSection(x), st: pmState, resolve: perfNav.resolve },
+    tasks: { setSection: (x) => taskNav.setSection(x), st: taskState, resolve: taskNav.resolve },
+    hrbp: { setSection: (x) => hrbpNav.setSection(x), st: hrbpState, resolve: hrbpNav.resolve },
+    wellbeing: { setSection: (x) => wellbeingNav.setSection(x), st: wellbeingState, resolve: wellbeingNav.resolve },
+    employee: { setSection: (x) => employeeNav.setSection(x), st: employeeState, resolve: employeeNav.resolve },
+  };
+  const moduleTitle = (m: string) => (m === 'home' ? 'Home' : m === 'audit-trail' ? 'Audit Trail' : isHiringModule(m as HRAgentModule) ? 'Hiring' : pages.find((p) => p.id === m)?.label || 'HR Platform');
+  const currentTab: WsTab | null = (() => {
+    const nav = NAVS[activeModule];
+    if (nav) {
+      if (!nav.st.items.length) return null; // the module has not said which sections this person gets yet
+      const sec = nav.resolve(nav.st.section, nav.st.items);
+      const label = nav.st.items.find((i) => i.key === sec)?.label || pageTitle;
+      return { key: `${activeModule}:${sec}`, module: activeModule, section: sec, label, title: `${pageTitle} › ${label}` };
+    }
+    const label = activeModule === 'home' ? 'Home' : crumb?.page || crumb?.section || pageTitle;
+    return { key: activeModule, module: activeModule, label, title: crumb?.page ? `${crumb.section} › ${crumb.page}` : (activeModule === 'home' ? 'Home' : label) };
+  })();
+  const openTab = (t: { module: string; section?: string }) => {
+    if (t.section) NAVS[t.module as HRAgentModule]?.setSection(t.section);
+    onSelectModule(t.module as HRAgentModule);
+  };
+  const tabAllowed = (m: string) => m === 'home' || (m === 'audit-trail' && !!currentUser.isCompanyAdmin) || pages.some((p) => p.id === m);
+  const MODULE_ICONS: Record<string, React.FC<{ className?: string }>> = {
+    home: Home, policies: FileCheck2, 'document-version-control': Layers, 'leave-management': CalendarDays, payroll: Wallet, people: Users,
+    employee: Contact, hrbp: Layers, performance: Target, tasks: ListChecks, wellbeing: Gamepad2, administration: Settings2, 'audit-trail': ClipboardList,
+  };
+  const iconForModule = (m: string) => MODULE_ICONS[m] || (isHiringModule(m as HRAgentModule) ? (m === 'talent-acquisition-applications' || m === 'talent-acquisition-pipeline' ? UserCheck : Briefcase) : LayoutDashboard);
+  // Search: every page, plus the sections of modules that have published them.
+  const searchEntries: { id: HRAgentModule; section?: string; label: string }[] = [
+    ...pages,
+    ...(Object.keys(NAVS) as HRAgentModule[]).filter((m) => pages.some((p) => p.id === m)).flatMap((m) => NAVS[m]!.st.items.map((i) => ({ id: m, section: i.key, label: `${moduleTitle(m)} › ${i.label}` }))),
+  ];
+  const [isAppsOpen, setIsAppsOpen] = useState(false);
+  const focusSearch = () => { const el = document.getElementById('topbar-page-search') as HTMLInputElement | null; if (el) { el.focus(); el.select(); } };
   const [pageQuery, setPageQuery] = useState('');
   const [isAccountOpen, setIsAccountOpen] = useState(false);
   const [photo, setPhoto] = useState('');
@@ -241,7 +285,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
   const photoInput = useRef<HTMLInputElement>(null);
   // Side panel tab (icon only): can be dragged up and down the left edge; the position is remembered in this browser.
   const DOCK_KEY = 'hr-agent-dock-top';
-  const DOCK_MIN = 64;
+  const DOCK_MIN = 76;
   const dockBtn = useRef<HTMLButtonElement>(null);
   const dockDrag = useRef<{ startY: number; startTop: number; moved: boolean } | null>(null);
   const dockSkipClick = useRef(false);
@@ -251,7 +295,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
   };
   const [dockTop, setDockTop] = useState<number>(() => {
     try { const v = Number(localStorage.getItem(DOCK_KEY)); if (Number.isFinite(v) && v > 0) return v; } catch { /* storage blocked: use the default */ }
-    return 80;
+    return 76;
   });
   useEffect(() => {
     const fit = () => setDockTop((t) => clampDock(t));
@@ -306,7 +350,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
-  const pageMatches = pageQuery.trim() ? pages.filter((p) => p.label.toLowerCase().includes(pageQuery.trim().toLowerCase())).slice(0, 6) : [];
+  const pageMatches = pageQuery.trim() ? searchEntries.filter((p) => p.label.toLowerCase().includes(pageQuery.trim().toLowerCase())).slice(0, 8) : [];
   const initial = (currentUser.name || 'U').split(/\s+/).filter(Boolean).slice(0, 2).map((x) => x[0]?.toUpperCase()).join('') || 'U';
 
   const displayId = currentUser.empId || currentUser.loginId || currentUser.id || '';
@@ -330,7 +374,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
             <div className="flex flex-col">
               <span className="font-extrabold text-sm text-slate-900 tracking-tight flex items-center gap-1.5">
                 HR AI Agent
-                <span className="bg-[#6050D0]/10 text-[#6050D0] text-[9px] px-1.5 py-0.2 rounded font-bold border border-[#6050D0]/20">
+                <span className="bg-[#6A3DE8]/10 text-[#6A3DE8] text-[9px] px-1.5 py-0.2 rounded font-bold border border-[#6A3DE8]/20">
                   Platform
                 </span>
               </span>
@@ -346,6 +390,113 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
           {onLogout && <button type="button" onClick={onLogout} aria-label="Log out" title="Log out" className="p-2 rounded-lg text-slate-600 hover:text-rose-600 hover:bg-slate-100 cursor-pointer"><LogOut className="w-4 h-4" /></button>}
         </div>
       </div>
+
+      {/* TOP BAR (desktop): brand, search everything, help, notifications, apps, account */}
+      <header className="hidden lg:flex shrink-0 h-16 items-center gap-4 pr-5 bg-gradient-to-r from-[#211238] via-[#25143F] to-[#2A1748] border-b border-white/5 relative z-40">
+        <div className="w-64 shrink-0 h-full flex items-center gap-2.5 pl-5">
+          <AmaavigoLogo size="md" variant="mark" theme="dark" height={30} className="shrink-0" />
+          <span className="text-[19px] font-bold tracking-tight text-white whitespace-nowrap">Amaavigo HR</span>
+        </div>
+        <div className="flex-1 min-w-0 flex justify-center">
+          <div className="relative w-full max-w-[38rem] min-w-0">
+            <Search className="w-[18px] h-[18px] text-white/70 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden />
+            <input
+              id="topbar-page-search"
+              type="search"
+              value={pageQuery}
+              onChange={(e) => setPageQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && pageMatches[0]) { openTab({ module: pageMatches[0].id, section: pageMatches[0].section }); setPageQuery(''); }
+                if (e.key === 'Escape') setPageQuery('');
+              }}
+              placeholder="Search people, jobs, leaves, reports…"
+              aria-label="Search pages or ask HR (Ctrl + K)"
+              title="Press Ctrl + K to search from anywhere"
+              className="w-full h-11 pl-11 pr-20 rounded-xl border border-white/15 bg-white/10 text-[15px] text-white placeholder:text-white/65 focus:outline-none focus:bg-white/15 focus:border-white/30 [&::-webkit-search-cancel-button]:invert"
+            />
+            {!pageQuery && <span aria-hidden className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 flex items-center gap-1">
+              <kbd className="h-6 min-w-6 px-1.5 rounded-md bg-white/15 text-[11px] font-semibold text-white/85 flex items-center justify-center">Ctrl</kbd>
+              <kbd className="h-6 min-w-6 px-1.5 rounded-md bg-white/15 text-[11px] font-semibold text-white/85 flex items-center justify-center">K</kbd>
+            </span>}
+            {pageQuery.trim().length > 1 && (
+              <ul className="absolute left-0 right-0 top-12 z-50 rounded-xl border border-slate-200 bg-white shadow-lg py-1 overflow-hidden">
+                {pageMatches.map((p) => {
+                  const I = iconForModule(p.id);
+                  return (
+                    <li key={`${p.id}:${p.section || ''}`}>
+                      <button type="button" onClick={() => { openTab({ module: p.id, section: p.section }); setPageQuery(''); }} className="w-full flex items-center gap-2.5 text-left px-3 py-2 text-sm text-slate-700 hover:bg-brand-50 hover:text-[#6A3DE8] cursor-pointer"><I className="w-4 h-4 shrink-0 text-slate-400" /><span className="truncate">{p.label}</span></button>
+                    </li>
+                  );
+                })}
+                <li className={pageMatches.length ? 'border-t border-slate-100' : ''}>
+                  <button type="button" hidden={!hasPlanFeature(features, 'assistant')} onClick={() => { openAskHr(pageQuery.trim()); setPageQuery(''); }} className="w-full flex items-center gap-2.5 text-left px-3 py-2 text-sm text-slate-700 hover:bg-brand-50 hover:text-[#6A3DE8] cursor-pointer truncate"><Sparkles className="w-4 h-4 shrink-0 text-violet-500" />Ask HR: {pageQuery.trim()}</button>
+                </li>
+                {!pageMatches.length && !hasPlanFeature(features, 'assistant') && <li className="px-3 py-2 text-sm text-slate-500">No page matches.</li>}
+              </ul>
+            )}
+          </div>
+        </div>
+        <div className="shrink-0 flex items-center gap-2 text-white">
+          <span ref={setAskHrSlot} className="contents" />
+          {onOpenNotifications && (
+            <button type="button" onClick={onOpenNotifications} aria-label={notificationCount > 0 ? `Notifications (${notificationCount} unread)` : 'Notifications'} title="Notifications" className="relative w-10 h-10 rounded-xl flex items-center justify-center text-white/90 hover:bg-white/10 cursor-pointer">
+              <Bell className="w-[22px] h-[22px]" />
+              {notificationCount > 0 && <span aria-hidden className="absolute top-2 right-2.5 w-2.5 h-2.5 rounded-full bg-[#A78BFA] ring-2 ring-[#25143F]" />}
+            </button>
+          )}
+          <div className="relative">
+            <button type="button" onClick={() => setIsAppsOpen((v) => !v)} aria-haspopup="menu" aria-expanded={isAppsOpen} aria-label="All modules" title="All modules" className="w-10 h-10 rounded-xl flex items-center justify-center text-white/90 hover:bg-white/10 cursor-pointer"><LayoutGrid className="w-[22px] h-[22px]" /></button>
+            {isAppsOpen && (
+              <>
+                <div className="fixed inset-0 z-40" onClick={() => setIsAppsOpen(false)} aria-hidden />
+                <div role="menu" className="absolute right-0 top-12 z-50 w-[22rem] rounded-2xl border border-slate-200 bg-white p-3 shadow-xl">
+                  <div className="px-1 pb-2 text-xs font-semibold text-slate-500">Open a module</div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {pages.filter((p) => p.id === 'home' || p.id === 'talent-hiring' || !isHiringModule(p.id)).map((p) => {
+                      const I = iconForModule(p.id);
+                      return (
+                        <button key={p.id} type="button" role="menuitem" onClick={() => { setIsAppsOpen(false); onSelectModule(p.id); }}
+                          className={`flex flex-col items-center gap-1.5 rounded-xl px-2 py-3 text-center cursor-pointer ${activeModule === p.id ? 'bg-violet-50 text-[#6A3DE8]' : 'text-slate-700 hover:bg-slate-50'}`}>
+                          <span className="w-10 h-10 rounded-xl bg-[#F1ECFE] text-[#6A3DE8] flex items-center justify-center"><I className="w-5 h-5" /></span>
+                          <span className="text-[12px] font-semibold leading-tight line-clamp-2">{p.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+          <span aria-hidden className="mx-2 h-8 w-px bg-white/15" />
+          <div className="relative shrink-0">
+            <button type="button" onClick={() => setIsAccountOpen((v) => !v)} aria-haspopup="menu" aria-expanded={isAccountOpen} aria-label="Account menu" title={currentUser.name || 'Account'} className="flex items-center gap-3 cursor-pointer rounded-xl pl-1 pr-2 py-1 hover:bg-white/10">
+              <span className="w-10 h-10 rounded-full bg-violet-200 text-[#5A2FD0] font-bold text-sm flex items-center justify-center overflow-hidden ring-2 ring-white/20">{photo ? <img src={photo} alt="" className="h-full w-full object-cover" /> : initial}</span>
+              <span className="hidden xl:block text-left min-w-0 max-w-[10rem]">
+                <span className="block truncate text-[14.5px] font-semibold text-white">{currentUser.name || 'User'}</span>
+                <span className="block truncate text-[12.5px] text-white/70">{currentUser.title || (currentUser.isCompanyAdmin ? 'Company Admin' : authLabel)}</span>
+              </span>
+              <ChevronDown aria-hidden className="w-4 h-4 text-white/80" />
+            </button>
+            {isAccountOpen && (
+              <>
+                <div className="fixed inset-0 z-40" onClick={() => setIsAccountOpen(false)} aria-hidden />
+                <div role="menu" className="absolute right-0 top-12 z-50 w-64 rounded-xl border border-slate-200 bg-white p-3 shadow-lg text-slate-900">
+                  <div className="px-1 pb-2">
+                    <div className="truncate text-sm font-bold text-slate-900">{currentUser.name || 'User'}</div>
+                    <div className="truncate text-xs text-slate-500">{[displayId, currentUser.title].filter(Boolean).join(' · ')}</div>
+                    <div className="mt-1 text-[11px] text-slate-400">{authLabel}</div>
+                  </div>
+                  <input ref={photoInput} type="file" accept="image/*" className="hidden" aria-label="Choose a profile photo" onChange={(e) => void choosePhoto(e.target.files?.[0])} />
+                  <button type="button" role="menuitem" onClick={() => photoInput.current?.click()} className="flex w-full items-center gap-2 rounded-lg border-t border-slate-100 px-2 pt-3 pb-2 text-sm font-semibold text-slate-700 hover:text-[#6A3DE8] cursor-pointer"><Camera className="h-4 w-4" />{photo ? 'Change photo' : 'Upload photo'}</button>
+                  {photo && <button type="button" role="menuitem" onClick={() => void removePhoto()} className="flex w-full items-center gap-2 rounded-lg px-2 pb-2 text-sm font-semibold text-slate-700 hover:text-rose-600 cursor-pointer">Remove photo</button>}
+                  {photoMsg && <p className="px-2 pb-2 text-xs text-slate-600" role="status">{photoMsg}</p>}
+                  {onLogout && <button id="btn-sidebar-logout" type="button" role="menuitem" onClick={() => { setIsAccountOpen(false); onLogout(); }} className="flex w-full items-center gap-2 rounded-lg border-t border-slate-100 px-2 pt-3 pb-1 text-sm font-semibold text-slate-700 hover:text-rose-600 cursor-pointer"><LogOut className="h-4 w-4" />Log Out</button>}
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      </header>
 
       <div className="flex-1 flex min-h-0 overflow-hidden relative">
         {/* MOBILE BACKDROP */}
@@ -367,15 +518,15 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
             onPointerUp={onDockUp}
             onPointerCancel={onDockUp}
             style={{ top: dockTop }}
-            className={`hidden lg:flex fixed ${isSidebarOpen ? 'left-48' : 'left-0'} z-40 touch-none select-none bg-white/95 backdrop-blur-xs border border-l-0 border-slate-200 shadow-md py-2 px-1.5 rounded-r-xl hover:bg-brand-50 hover:text-[#6050D0] hover:border-brand-300 items-center text-xs font-bold text-slate-700 transition-colors cursor-pointer group`}
+            className={`hidden lg:flex fixed ${isSidebarOpen ? 'left-64' : 'left-0'} z-40 touch-none select-none bg-white/95 backdrop-blur-xs border border-l-0 border-slate-200 shadow-md py-2 px-1.5 rounded-r-xl hover:bg-brand-50 hover:text-[#6A3DE8] hover:border-brand-300 items-center text-xs font-bold text-slate-700 transition-colors cursor-pointer group`}
             title={`${isSidebarOpen ? 'Close' : 'Open'} side panel (drag to move up or down)`}
             aria-label={isSidebarOpen ? 'Close side panel' : 'Open side panel'}
             aria-expanded={isSidebarOpen}
             aria-controls="hr-agent-sidebar"
           >
             {isSidebarOpen
-              ? <PanelLeftClose className="w-4 h-4 text-slate-500 group-hover:text-[#6050D0] transition-colors" />
-              : <PanelLeftOpen className="w-4 h-4 text-slate-500 group-hover:text-[#6050D0] transition-colors" />}
+              ? <PanelLeftClose className="w-4 h-4 text-slate-500 group-hover:text-[#6A3DE8] transition-colors" />
+              : <PanelLeftOpen className="w-4 h-4 text-slate-500 group-hover:text-[#6A3DE8] transition-colors" />}
           </button>
 
         {/* ============================================================ */}
@@ -386,27 +537,27 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
           className={`
             fixed lg:relative inset-y-0 left-0 z-50 lg:z-30
             h-full shrink-0
-            overflow-hidden bg-gradient-to-b from-[#20143e] via-[#241744] to-[#322058] border-r border-white/5
+            overflow-hidden bg-gradient-to-b from-[#25143F] via-[#27153F] to-[#2B1748] border-r border-white/5
             flex flex-col
             transition-all duration-200 ease-in-out
             ${
               isMobileSidebarOpen
-                ? 'translate-x-0 w-48'
+                ? 'translate-x-0 w-64'
                 : '-translate-x-full lg:translate-x-0'
             }
             ${
               isSidebarOpen
-                ? 'lg:w-48 lg:border-r lg:opacity-100'
+                ? 'lg:w-64 lg:border-r lg:opacity-100'
                 : 'lg:w-0 lg:border-r-0 lg:overflow-hidden lg:pointer-events-none lg:opacity-0'
             }
           `}
         >
           {/* Top Section: Branding & Navigation Tree */}
-          <div className="relative z-10 flex flex-col flex-1 min-h-0 overflow-y-auto min-w-[12rem]">
+          <div className="relative z-10 flex flex-col flex-1 min-h-0 overflow-y-auto min-w-[16rem]">
             {/* Platform Brand Header */}
-            <div className="px-4 pt-4 pb-2 flex flex-col gap-3 shrink-0">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2.5 min-w-0"><AmaavigoLogo size="md" variant="mark" theme="dark" height={26} className="shrink-0" /><div className="text-[15px] font-bold tracking-tight text-white">Amaavigo HR</div></div>
+            <div className="px-4 pt-4 pb-2 flex flex-col gap-3 shrink-0 lg:pt-3">
+              <div className="flex items-center justify-between lg:hidden">
+                <div className="flex items-center gap-2.5 min-w-0 lg:hidden"><AmaavigoLogo size="md" variant="mark" theme="dark" height={26} className="shrink-0" /><div className="text-[15px] font-bold tracking-tight text-white">Amaavigo HR</div></div>
                 
                 <div className="flex items-center space-x-1">
                   {/* Mobile close button */}
@@ -425,7 +576,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
             </div>
 
             {/* Navigation Category Tree */}
-            <div className="px-2.5 py-4 flex-1 flex flex-col min-h-0 space-y-3">
+            <div className="px-3 pt-2 pb-4 lg:pt-1 flex-1 flex flex-col min-h-0 space-y-3">
               <nav className="space-y-1 flex-1">
                 {/* HOME: every person's own dashboard */}
                 {([
@@ -441,16 +592,16 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
                       id={`nav-module-${n.id}`}
                       type="button"
                       onClick={() => { onSelectModule(n.id); setIsMobileSidebarOpen(false); }}
-                      className={`w-full px-2.5 py-2 rounded-xl border flex items-center justify-between text-left transition-all cursor-pointer ${
+                      className={`w-full px-3 py-2.5 rounded-xl border flex items-center justify-between text-left transition-all cursor-pointer ${
                         active ? 'bg-gradient-to-r from-[#5931c8] to-[#7546df] border-transparent shadow-md shadow-black/20' : 'bg-transparent border-transparent hover:bg-white/10'
                       }`}
                     >
                       <div className="flex items-center space-x-2.5 min-w-0">
-                        <div className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 ${active ? 'bg-transparent text-white' : 'bg-transparent text-slate-300'}`}>
-                          <Icon className="w-[15px] h-[15px]" />
+                        <div className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${active ? 'bg-transparent text-white' : 'bg-transparent text-slate-300'}`}>
+                          <Icon className="w-5 h-5" />
                         </div>
                         <div className="truncate">
-                          <span className={`text-[13px] font-medium block truncate ${active ? 'text-white' : 'text-slate-100'}`}>{n.label}</span>
+                          <span className={`text-[15px] font-medium block truncate ${active ? 'text-white' : 'text-slate-100'}`}>{n.label}</span>
                           <span className="hidden">{n.hint}</span>
                         </div>
                       </div>
@@ -469,7 +620,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
                       onSelectModule('document-version-control');
                       setIsMobileSidebarOpen(false);
                     }}
-                    className={`w-full px-2.5 py-2 rounded-xl border flex items-center justify-between text-left transition-all cursor-pointer ${
+                    className={`w-full px-3 py-2.5 rounded-xl border flex items-center justify-between text-left transition-all cursor-pointer ${
                       activeModule === 'document-version-control'
                         ? 'bg-gradient-to-r from-[#5931c8] to-[#7546df] border-transparent text-white shadow-lg shadow-black/30'
                         : 'bg-transparent border-transparent text-slate-200 hover:bg-white/10'
@@ -477,18 +628,18 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
                   >
                     <div className="flex items-center space-x-2.5 min-w-0">
                       <div
-                        className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 ${
+                        className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
                           activeModule === 'document-version-control'
-                            ? 'bg-white/20 text-white'
-                            : 'bg-white/10 text-slate-300'
+                            ? 'bg-transparent text-white'
+                            : 'bg-transparent text-slate-300'
                         }`}
                       >
-                        <Layers className="w-4 h-4" />
+                        <Layers className="w-5 h-5" />
                       </div>
                       <div className="truncate">
                         <div className="flex items-center space-x-1.5">
                           <span
-                            className={`text-[13px] font-medium block truncate ${
+                            className={`text-[15px] font-medium block truncate ${
                               activeModule === 'document-version-control'
                                 ? 'text-white'
                                 : 'text-slate-100'
@@ -527,14 +678,14 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
                 >
                   <div className="flex items-center space-x-2.5 min-w-0">
                     <div
-                      className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 ${
+                      className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
                         activeModule === 'leave-management' ? 'bg-transparent text-white' : 'bg-transparent text-slate-300'
                       }`}
                     >
-                      <CalendarDays className="w-4 h-4" />
+                      <CalendarDays className="w-5 h-5" />
                     </div>
                     <div className="truncate">
-                      <span className={`text-[13px] font-medium block truncate ${activeModule === 'leave-management' ? 'text-white' : 'text-slate-100'}`}>
+                      <span className={`text-[15px] font-medium block truncate ${activeModule === 'leave-management' ? 'text-white' : 'text-slate-100'}`}>
                         Leave &amp; Attendance
                       </span>
                       <span className="hidden">Leave, holidays, attendance &amp; approvals</span>
@@ -542,7 +693,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
                   </div>
                   <NavBadge tone="dark" count={sumOf(badges.leave)} className="ml-1.5" />
                 </button>
-                {activeModule !== 'leave-management' && <ChevronRight aria-hidden className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />}
+                {activeModule !== 'leave-management' && <ChevronDown aria-hidden className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-300" />}
                 {activeModule === 'leave-management' && (
                   <button
                     id="nav-module-leave-toggle"
@@ -585,14 +736,14 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
                 >
                   <div className="flex items-center space-x-2.5 min-w-0">
                     <div
-                      className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 ${
+                      className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
                         activeModule === 'payroll' ? 'bg-transparent text-white' : 'bg-transparent text-slate-300'
                       }`}
                     >
-                      <Wallet className="w-4 h-4" />
+                      <Wallet className="w-5 h-5" />
                     </div>
                     <div className="truncate">
-                      <span className={`text-[13px] font-medium block truncate ${activeModule === 'payroll' ? 'text-white' : 'text-slate-100'}`}>
+                      <span className={`text-[15px] font-medium block truncate ${activeModule === 'payroll' ? 'text-white' : 'text-slate-100'}`}>
                         Payroll
                       </span>
                       <span className="hidden">Payslips, salary runs &amp; statutory setup</span>
@@ -600,7 +751,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
                   </div>
                   <NavBadge tone="dark" count={sumOf(badges.payroll)} className="ml-1.5" />
                 </button>
-                {activeModule !== 'payroll' && <ChevronRight aria-hidden className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />}
+                {activeModule !== 'payroll' && <ChevronDown aria-hidden className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-300" />}
                 {activeModule === 'payroll' && (
                   <button
                     id="nav-module-payroll-toggle"
@@ -624,6 +775,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
                 {/* ---------------------------------------------------- */}
                 {/* MY HIRING (everyone: refer a candidate, interviews you are on) and HRBP (HR business partners) */}
                 {/* ---------------------------------------------------- */}
+                <div aria-hidden className="my-3 mx-2 border-t border-white/10" />
                 {([
                   { key: 'hrbp' as const, title: 'HR Business Partner', sub: (hasAnyPerm(currentUser.perms, ['hrbp.manage', 'hrbp.view']) || !!currentUser.isCompanyAdmin) ? 'Org, talent, engagement & succession' : 'Surveys, recognition, learning & wellness', Icon: Layers, show: true },
                   { key: 'performance' as const, title: 'Performance', sub: 'Targets, reviews, check-ins & growth', Icon: Check, show: true },
@@ -648,16 +800,16 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
                     }`}
                   >
                     <div className="flex items-center space-x-2.5 min-w-0">
-                      <div className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 ${activeModule === m.key ? 'bg-transparent text-white' : 'bg-transparent text-slate-300'}`}>
-                        <m.Icon className="w-[15px] h-[15px]" />
+                      <div className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${activeModule === m.key ? 'bg-transparent text-white' : 'bg-transparent text-slate-300'}`}>
+                        <m.Icon className="w-5 h-5" />
                       </div>
                       <div className="truncate">
-                        <span className={`text-[13px] font-medium block truncate ${activeModule === m.key ? 'text-white' : 'text-slate-100'}`}>{m.title}</span>
+                        <span className={`text-[15px] font-medium block truncate ${activeModule === m.key ? 'text-white' : 'text-slate-100'}`}>{m.title}</span>
                         <span className="hidden">{m.sub}</span>
                       </div>
                     </div>
                   </button>
-                  {m.key === 'hrbp' && activeModule !== 'hrbp' && <ChevronRight aria-hidden className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />}
+                  {m.key === 'hrbp' && activeModule !== 'hrbp' && <ChevronDown aria-hidden className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-300" />}
                   {m.key === 'hrbp' && activeModule === 'hrbp' && (
                     <button
                       id="nav-module-hrbp-toggle"
@@ -671,7 +823,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
                       {isHrbpExpanded ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
                     </button>
                   )}
-                  {m.key === 'performance' && activeModule !== 'performance' && <ChevronRight aria-hidden className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />}
+                  {m.key === 'performance' && activeModule !== 'performance' && <ChevronDown aria-hidden className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-300" />}
                   {m.key === 'performance' && activeModule === 'performance' && (
                     <button
                       id="nav-module-performance-toggle"
@@ -685,7 +837,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
                       {isPmExpanded ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
                     </button>
                   )}
-                  {m.key === 'tasks' && activeModule !== 'tasks' && <ChevronRight aria-hidden className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />}
+                  {m.key === 'tasks' && activeModule !== 'tasks' && <ChevronDown aria-hidden className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-300" />}
                   {m.key === 'tasks' && activeModule === 'tasks' && (
                     <button
                       id="nav-module-tasks-toggle"
@@ -699,7 +851,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
                       {isTaskExpanded ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
                     </button>
                   )}
-                  {m.key === 'wellbeing' && activeModule !== 'wellbeing' && <ChevronRight aria-hidden className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />}
+                  {m.key === 'wellbeing' && activeModule !== 'wellbeing' && <ChevronDown aria-hidden className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-300" />}
                   {m.key === 'wellbeing' && activeModule === 'wellbeing' && (
                     <button
                       id="nav-module-wellbeing-toggle"
@@ -750,14 +902,14 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
                 >
                   <div className="flex items-center space-x-2.5 min-w-0">
                     <div
-                      className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 ${
+                      className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
                         activeModule === 'people' ? 'bg-transparent text-white' : 'bg-transparent text-slate-300'
                       }`}
                     >
-                      <Users className="w-4 h-4" />
+                      <Users className="w-5 h-5" />
                     </div>
                     <div className="truncate">
-                      <span className={`text-[13px] font-medium block truncate ${activeModule === 'people' ? 'text-white' : 'text-slate-100'}`}>
+                      <span className={`text-[15px] font-medium block truncate ${activeModule === 'people' ? 'text-white' : 'text-slate-100'}`}>
                         People
                       </span>
                       <span className="hidden">Directory, onboarding, exits &amp; letters</span>
@@ -765,7 +917,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
                   </div>
                   <NavBadge tone="dark" count={sumOf(badges.people)} className="ml-1.5" />
                 </button>
-                {activeModule !== 'people' && <ChevronRight aria-hidden className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />}
+                {activeModule !== 'people' && <ChevronDown aria-hidden className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-300" />}
                 {activeModule === 'people' && (
                   <button
                     id="nav-module-people-toggle"
@@ -806,14 +958,14 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
                 >
                   <div className="flex items-center space-x-2.5 min-w-0">
                     <div
-                      className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 ${
+                      className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
                         activeModule === 'employee' ? 'bg-transparent text-white' : 'bg-transparent text-slate-300'
                       }`}
                     >
-                      <Contact className="w-4 h-4" />
+                      <Contact className="w-5 h-5" />
                     </div>
                     <div className="truncate">
-                      <span className={`text-[13px] font-medium block truncate ${activeModule === 'employee' ? 'text-white' : 'text-slate-100'}`}>
+                      <span className={`text-[15px] font-medium block truncate ${activeModule === 'employee' ? 'text-white' : 'text-slate-100'}`}>
                         Employee
                       </span>
                       <span className="hidden">Master data, acknowledgements &amp; reports</span>
@@ -821,7 +973,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
                   </div>
                   <NavBadge tone="dark" count={sumOf(badges.employee)} className="ml-1.5" />
                 </button>
-                {activeModule !== 'employee' && <ChevronRight aria-hidden className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />}
+                {activeModule !== 'employee' && <ChevronDown aria-hidden className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-300" />}
                 {activeModule === 'employee' && (
                   <button
                     id="nav-module-employee-toggle"
@@ -844,6 +996,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
                 {/* ---------------------------------------------------- */}
                 {/* 3. ADMINISTRATION (people, departments, roles)       */}
                 {/* ---------------------------------------------------- */}
+                {hasAdminAccess && <div aria-hidden className="my-3 mx-2 border-t border-white/10" />}
                 {hasAdminAccess && (
                   <button
                     id="nav-module-administration"
@@ -852,7 +1005,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
                       onSelectModule('administration');
                       setIsMobileSidebarOpen(false);
                     }}
-                    className={`w-full px-2.5 py-2 rounded-xl border flex items-center justify-between text-left transition-all cursor-pointer ${
+                    className={`w-full px-3 py-2.5 rounded-xl border flex items-center justify-between text-left transition-all cursor-pointer ${
                       activeModule === 'administration'
                         ? 'bg-gradient-to-r from-[#5931c8] to-[#7546df] border-transparent text-white shadow-lg shadow-black/30'
                         : 'bg-transparent border-transparent text-slate-200 hover:bg-white/10'
@@ -860,14 +1013,14 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
                   >
                     <div className="flex items-center space-x-2.5 min-w-0">
                       <div
-                        className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 ${
+                        className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
                           activeModule === 'administration' ? 'bg-transparent text-white' : 'bg-transparent text-slate-300'
                         }`}
                       >
-                        <Settings2 className="w-4 h-4" />
+                        <Settings2 className="w-5 h-5" />
                       </div>
                       <div className="truncate">
-                        <span className={`text-[13px] font-medium block truncate ${activeModule === 'administration' ? 'text-white' : 'text-slate-100'}`}>
+                        <span className={`text-[15px] font-medium block truncate ${activeModule === 'administration' ? 'text-white' : 'text-slate-100'}`}>
                           Administration
                         </span>
                         <span className="hidden">People, departments &amp; roles</span>
@@ -882,7 +1035,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
           {/* ============================================================ */}
           {/* BOTTOM SECTION: CURRENT USER PROFILE & LOGOUT OPTION         */}
           {/* ============================================================ */}
-          <div className="relative z-10 shrink-0 p-3 min-w-[12rem]">
+          <div className="relative z-10 shrink-0 p-3 min-w-[16rem] lg:hidden">
             <div className="flex items-center gap-3 rounded-xl border border-white/10 bg-white/[0.06] px-3 py-2 text-[12px] font-medium text-slate-100">
               <HelpCircle className="w-3.5 h-3.5" aria-hidden />
               <span>Help &amp; Support</span>
@@ -894,88 +1047,15 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
         {/* RIGHT CONTENT AREA: HOSTS SELECTED MODULE                   */}
         {/* ============================================================ */}
         <div className="flex-1 min-w-0 h-full flex flex-col">
-          {/* TOP BAR (desktop): page title, jump-to-page search, notifications, account */}
-          <header className="hidden lg:flex shrink-0 h-14 items-center gap-4 px-6 bg-white border-b border-slate-200">
-            <div className="flex-1 basis-0 min-w-0">
-            {crumb && (
-              <nav aria-label="Breadcrumb" className="min-w-0">
-                <ol className="flex items-center gap-2 text-sm min-w-0">
-                  {crumb.page ? (
-                    <>
-                      <li className="text-slate-600 truncate">{crumb.section}</li>
-                      <li aria-hidden className="shrink-0 text-slate-400"><ChevronRight className="w-3.5 h-3.5" /></li>
-                      <li aria-current="page" className="font-semibold text-slate-900 truncate">{crumb.page}</li>
-                    </>
-                  ) : (
-                    <li aria-current="page" className="font-semibold text-slate-900 truncate">{crumb.section}</li>
-                  )}
-                </ol>
-              </nav>
-            )}
-            </div>
-            <div className="relative w-full max-w-[25rem] min-w-0">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden />
-              <input
-                id="topbar-page-search"
-                type="search"
-                value={pageQuery}
-                onChange={(e) => setPageQuery(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && pageMatches[0]) { onSelectModule(pageMatches[0].id); setPageQuery(''); }
-                  if (e.key === 'Escape') setPageQuery('');
-                }}
-                placeholder="Search pages or ask HR…"
-                aria-label="Search pages or ask HR (Ctrl + K)"
-                title="Press Ctrl + K to search from anywhere"
-                className="w-full h-10 pl-10 pr-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-800 placeholder:text-slate-500 shadow-[0_1px_2px_rgba(16,24,40,0.03)] focus:outline-none focus:border-[#6d4cf0] focus:ring-2 focus:ring-[#6d4cf0]/20"
-              />
-              {pageQuery.trim().length > 1 && (
-                <ul className="absolute left-0 right-0 top-11 z-50 rounded-xl border border-slate-200 bg-white shadow-lg py-1 overflow-hidden">
-                  {pageMatches.map((p) => (
-                    <li key={p.id}>
-                      <button type="button" onClick={() => { onSelectModule(p.id); setPageQuery(''); }} className="w-full text-left px-3 py-2 text-sm text-slate-700 hover:bg-brand-50 hover:text-[#6050D0] cursor-pointer">{p.label}</button>
-                    </li>
-                  ))}
-                  <li className={pageMatches.length ? 'border-t border-slate-100' : ''}>
-                    <button type="button" hidden={!hasPlanFeature(features, 'assistant')} onClick={() => { openAskHr(pageQuery.trim()); setPageQuery(''); }} className="w-full text-left px-3 py-2 text-sm text-slate-700 hover:bg-brand-50 hover:text-[#6050D0] cursor-pointer truncate">Ask HR: {pageQuery.trim()}</button>
-                  </li>
-                </ul>
-              )}
-            </div>
-            {/* Same width rule as the breadcrumb side, so the search box sits in the middle of the header. */}
-            <div className="flex-1 basis-0 min-w-max flex items-center justify-end gap-4">
-            <span ref={setAskHrSlot} className="contents" />
-            {onOpenNotifications && (
-              <button type="button" onClick={onOpenNotifications} aria-label={notificationCount > 0 ? `Notifications (${notificationCount} unread)` : 'Notifications'} title="Notifications" className="relative w-10 h-10 rounded-xl flex items-center justify-center text-slate-700 hover:bg-slate-100 cursor-pointer">
-                <Bell className="w-[22px] h-[22px]" />
-                {notificationCount > 0 && <span aria-hidden className="absolute top-2 right-2.5 w-2.5 h-2.5 rounded-full bg-[#6d4cf0] ring-2 ring-white" />}
-              </button>
-            )}
-            <div className="relative shrink-0">
-              <button type="button" onClick={() => setIsAccountOpen((v) => !v)} aria-haspopup="menu" aria-expanded={isAccountOpen} aria-label="Account menu" title={currentUser.name || 'Account'} className="flex items-center gap-1.5 cursor-pointer rounded-xl pr-1 hover:bg-slate-50">
-                <span className="w-10 h-10 rounded-full bg-violet-100 text-[#6d4cf0] font-bold text-sm flex items-center justify-center overflow-hidden ring-2 ring-white shadow-sm">{photo ? <img src={photo} alt="" className="h-full w-full object-cover" /> : initial}</span>
-                <ChevronDown aria-hidden className="w-4 h-4 text-slate-600" />
-              </button>
-              {isAccountOpen && (
-                <>
-                  <div className="fixed inset-0 z-40" onClick={() => setIsAccountOpen(false)} aria-hidden />
-                  <div role="menu" className="absolute right-0 top-11 z-50 w-64 rounded-xl border border-slate-200 bg-white p-3 shadow-lg">
-                    <div className="px-1 pb-2">
-                      <div className="truncate text-sm font-bold text-slate-900">{currentUser.name || 'User'}</div>
-                      <div className="truncate text-xs text-slate-500">{[displayId, currentUser.title].filter(Boolean).join(' · ')}</div>
-                      <div className="mt-1 text-[11px] text-slate-400">{authLabel}</div>
-                    </div>
-                    <input ref={photoInput} type="file" accept="image/*" className="hidden" aria-label="Choose a profile photo" onChange={(e) => void choosePhoto(e.target.files?.[0])} />
-                    <button type="button" role="menuitem" onClick={() => photoInput.current?.click()} className="flex w-full items-center gap-2 rounded-lg border-t border-slate-100 px-2 pt-3 pb-2 text-sm font-semibold text-slate-700 hover:text-[#6050D0] cursor-pointer"><Camera className="h-4 w-4" />{photo ? 'Change photo' : 'Upload photo'}</button>
-                    {photo && <button type="button" role="menuitem" onClick={() => void removePhoto()} className="flex w-full items-center gap-2 rounded-lg px-2 pb-2 text-sm font-semibold text-slate-700 hover:text-rose-600 cursor-pointer">Remove photo</button>}
-                    {photoMsg && <p className="px-2 pb-2 text-xs text-slate-600" role="status">{photoMsg}</p>}
-                    {onLogout && <button id="btn-sidebar-logout" type="button" role="menuitem" onClick={() => { setIsAccountOpen(false); onLogout(); }} className="flex w-full items-center gap-2 rounded-lg border-t border-slate-100 px-2 pt-3 pb-1 text-sm font-semibold text-slate-700 hover:text-rose-600 cursor-pointer"><LogOut className="h-4 w-4" />Log Out</button>}
-                  </div>
-                </>
-              )}
-            </div>
-            </div>
-          </header>
+          {/* OPEN PAGES as tabs (desktop) */}
+          <WorkspaceTabs
+            storageKey={`hr-ws-tabs:${currentUser.authUid || currentUser.id}`}
+            current={currentTab}
+            onOpen={openTab}
+            iconFor={iconForModule}
+            onNewTab={focusSearch}
+            isAllowed={tabAllowed}
+          />
           <main
             id="hr-agent-right-workspace"
             className="flex-1 min-h-0 min-w-0 overflow-y-auto bg-[#F8FAFC]"

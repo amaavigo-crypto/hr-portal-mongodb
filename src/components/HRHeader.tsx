@@ -43,7 +43,7 @@ export const HRHeader: React.FC<HRHeaderProps> = ({ activeTab, setActiveTab, sug
                   type="button"
                   onClick={() => setActiveTab(t.id)}
                   className={`px-4 py-2 rounded-xl text-sm font-bold transition-all flex items-center gap-2 cursor-pointer ${
-                    on ? 'bg-[#6d4cf0] text-white shadow-md shadow-violet-500/25' : 'text-slate-700 hover:bg-white hover:text-slate-900'
+                    on ? 'bg-[#6A3DE8] text-white shadow-md shadow-violet-500/25' : 'text-slate-700 hover:bg-white hover:text-slate-900'
                   }`}
                 >
                   <I className="w-4 h-4" />

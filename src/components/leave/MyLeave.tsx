@@ -133,7 +133,7 @@ export const MyLeave: React.FC<{ me: any; reload: () => void; onApply: (typeId?:
             <div className="relative h-36 w-36 shrink-0" role="img" aria-label={`${dayWord(taken)} taken`}>
               <svg viewBox="0 0 140 140" className="h-full w-full -rotate-90">
                 <circle cx="70" cy="70" r={R} fill="none" stroke="#ede9fe" strokeWidth="11" />
-                <circle cx="70" cy="70" r={R} fill="none" stroke="#6d4cf0" strokeWidth="11" strokeLinecap="round" strokeDasharray={`${sumTotal ? (taken / sumTotal) * C : 0} ${C}`} />
+                <circle cx="70" cy="70" r={R} fill="none" stroke="#6A3DE8" strokeWidth="11" strokeLinecap="round" strokeDasharray={`${sumTotal ? (taken / sumTotal) * C : 0} ${C}`} />
               </svg>
               <span className="absolute inset-0 flex flex-col items-center justify-center text-center"><span className="text-3xl font-bold text-slate-950">{taken}</span><span className="text-xs leading-tight text-slate-600">{taken === 1 ? 'Day' : 'Days'}<br />Taken</span></span>
             </div>

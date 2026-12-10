@@ -31,7 +31,7 @@ export const Setup: React.FC = () => {
             : { done: s.setupDone && !data.changed, hint: s.setupDone && !data.changed ? 'On' : 'An approver does this' };
         return (
           <div key={x.key} className="space-y-3">
-            <button type="button" aria-expanded={open} onClick={() => setStep(x.key)} className={`w-full min-h-[56px] flex flex-wrap items-center justify-between gap-2 text-left bg-white rounded-2xl px-5 py-3 border-2 ${open ? 'border-[#6050D0]' : 'border-slate-200'}`}>
+            <button type="button" aria-expanded={open} onClick={() => setStep(x.key)} className={`w-full min-h-[56px] flex flex-wrap items-center justify-between gap-2 text-left bg-white rounded-2xl px-5 py-3 border-2 ${open ? 'border-[#6A3DE8]' : 'border-slate-200'}`}>
               <span className="text-sm font-bold text-slate-900">{x.label}{info.done ? ' ✓' : ''}</span>
               <span className="text-xs text-slate-500">{info.hint}</span>
             </button>
@@ -91,7 +91,7 @@ const WeightBoxes: React.FC<{ w: any; onChange: (w: any) => void }> = ({ w, onCh
   </div>
 );
 const Toggle: React.FC<{ on: boolean; onClick: () => void; children: React.ReactNode }> = ({ on, onClick, children }) => (
-  <button type="button" aria-pressed={on} onClick={onClick} className={`px-2 py-0.5 rounded-full text-[11px] border ${on ? 'bg-[#6050D0] text-white border-[#6050D0]' : 'bg-white border-slate-300'}`}>{children}</button>
+  <button type="button" aria-pressed={on} onClick={onClick} className={`px-2 py-0.5 rounded-full text-[11px] border ${on ? 'bg-[#6A3DE8] text-white border-[#6A3DE8]' : 'bg-white border-slate-300'}`}>{children}</button>
 );
 
 const Weights: React.FC<{ data: any; reload: () => void }> = ({ data, reload }) => {

@@ -121,7 +121,7 @@ export const Reviews: React.FC<{ go: Go; hr: boolean; approver: boolean }> = ({ 
       </div>
       <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
         {([['Self-review', ['SELF']], ['With managers', ['MANAGER']], ['Waiting for HR', ['HR', 'DISPUTED']], ['Result shared', ['PUBLISHED', 'ACKNOWLEDGED', 'RESOLVED']]] as [string, string[]][]).map(([label, statuses]) => (
-          <div key={label} className={`bg-white rounded-2xl p-4 border-2 ${label === 'Waiting for HR' ? 'border-[#6050D0]' : 'border-slate-200'}`}>
+          <div key={label} className={`bg-white rounded-2xl p-4 border-2 ${label === 'Waiting for HR' ? 'border-[#6A3DE8]' : 'border-slate-200'}`}>
             <div className="text-2xl font-extrabold text-slate-900">{rv.data ? items.filter((r) => statuses.includes(r.status)).length : '-'}</div>
             <div className="text-xs font-bold text-slate-600">{label}</div>
           </div>
@@ -296,7 +296,7 @@ export const Reports: React.FC<{ hr: boolean }> = ({ hr }) => {
       </div>
       <Card title="Rating distribution (shared reviews)">
         <div className="space-y-1.5">{Object.entries(data.distribution as Record<string, number>).map(([band, n]) => (
-          <div key={band} className="flex items-center gap-2 text-sm"><span className="w-36 text-slate-600">{band}</span><div className="flex-1 bg-slate-100 rounded h-4"><div className="bg-[#6050D0] h-4 rounded" style={{ width: `${(n / maxDist) * 100}%` }} /></div><span className="w-8 text-right font-bold">{n}</span></div>
+          <div key={band} className="flex items-center gap-2 text-sm"><span className="w-36 text-slate-600">{band}</span><div className="flex-1 bg-slate-100 rounded h-4"><div className="bg-[#6A3DE8] h-4 rounded" style={{ width: `${(n / maxDist) * 100}%` }} /></div><span className="w-8 text-right font-bold">{n}</span></div>
         ))}</div>
       </Card>
       <Card title="By department">

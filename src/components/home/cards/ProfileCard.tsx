@@ -96,7 +96,7 @@ export const ProfileCard: React.FC<{ fallbackName: string; refreshKey: number }>
         {p && !p.reportingManager && !load.error && <p className="py-3 text-xs text-slate-500">No manager is set for you yet. HR approves your requests.</p>}
       </div>
       <div className="border-t border-slate-100 px-4 py-2">
-        <button type="button" className="text-xs font-bold text-[#6050D0] inline-flex items-center gap-1 hover:underline" onClick={() => setDatesOpen(true)}>
+        <button type="button" className="text-xs font-bold text-[#6A3DE8] inline-flex items-center gap-1 hover:underline" onClick={() => setDatesOpen(true)}>
           <CalendarHeart className="w-3.5 h-3.5" /> My birthday and dates
         </button>
       </div>

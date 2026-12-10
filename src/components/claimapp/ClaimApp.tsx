@@ -144,7 +144,7 @@ export const ClaimApp: React.FC<{ onLogout: () => void; currentUser: User; users
       <main className="mx-auto w-full max-w-lg flex-1 overflow-y-auto px-4 py-4">
         {tab === 'claim' && (
           <div className="space-y-4 pt-2">
-            <button onClick={() => setSnap(true)} className={`${bigBtn} bg-[#6d4cf0] py-8 text-xl text-white`}><Camera className="h-8 w-8" />Photograph a bill</button>
+            <button onClick={() => setSnap(true)} className={`${bigBtn} bg-[#6A3DE8] py-8 text-xl text-white`}><Camera className="h-8 w-8" />Photograph a bill</button>
             <p className="text-center text-sm text-slate-500">Take a photo, check the details, send. That is all.</p>
             <Waiting onSent={bump} />
           </div>
@@ -155,7 +155,7 @@ export const ClaimApp: React.FC<{ onLogout: () => void; currentUser: User; users
       </main>
       <nav className={`grid ${showHiring ? 'grid-cols-4' : 'grid-cols-3'} border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)]`}>
         {TABS.map(({ id, label, Icon }) => (
-          <button key={id} onClick={() => setTab(id)} className={`flex flex-col items-center gap-1 py-3 text-xs font-bold ${tab === id ? 'text-[#6d4cf0]' : 'text-slate-500'}`}><Icon className="h-6 w-6" />{label}</button>
+          <button key={id} onClick={() => setTab(id)} className={`flex flex-col items-center gap-1 py-3 text-xs font-bold ${tab === id ? 'text-[#6A3DE8]' : 'text-slate-500'}`}><Icon className="h-6 w-6" />{label}</button>
         ))}
       </nav>
       {snap && <QuickClaim inApp onClose={() => setSnap(false)} onSent={() => { bump(); }} onViewClaims={() => { setSnap(false); setTab('mine'); }} />}

@@ -72,7 +72,7 @@ export const PayslipViewer: React.FC<{ month: string; uid?: string; onClose?: ()
       {(l.historicalMovements || []).map((entry: any) => <div key={entry.id} className="mt-2 flex justify-between text-sm">
         <span>Historical correction · {monthLabel(entry.sourceMonth)}</span><span>{inr(entry.amount)}</span>
       </div>)}
-      <div className="mt-3 flex items-center justify-between rounded-lg bg-[#6d4cf0] text-white px-4 py-3">
+      <div className="mt-3 flex items-center justify-between rounded-lg bg-[#6A3DE8] text-white px-4 py-3">
         <span className="text-sm font-bold">Net pay</span>
         <span className="text-lg font-bold tabular-nums">{inr(l.net)}</span>
       </div>

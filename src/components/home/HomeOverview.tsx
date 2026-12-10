@@ -13,7 +13,7 @@ export const WelcomeBanner: React.FC<{ first: string }> = ({ first }) => (
     </div>
     <svg className="hidden md:block absolute right-0 bottom-0 h-full w-[420px]" viewBox="0 0 420 150" preserveAspectRatio="xMaxYMax meet" aria-hidden>
       <path d="M0 150 C 60 90 140 120 210 100 C 290 78 340 110 420 70 L420 150 Z" fill="#D7D2F7" opacity=".7" />
-      <g fill="#6050D0">
+      <g fill="#6A3DE8">
         <rect x="250" y="58" width="62" height="92" rx="3" opacity=".9" />
         <rect x="318" y="30" width="58" height="120" rx="3" />
         <rect x="214" y="96" width="40" height="54" rx="3" opacity=".65" />
@@ -40,7 +40,7 @@ export const HiringDonut: React.FC<{ widget: DashboardWidget; onOpen: (t: Widget
   const R = 52; const C = 2 * Math.PI * R;
   let offset = 0;
   return (
-    <Card title="Hiring" right={widget.target ? <button type="button" onClick={() => onOpen(widget.target!)} className="text-xs font-bold text-[#6050D0] inline-flex items-center gap-1 hover:underline">View <ArrowRight className="w-3 h-3" /></button> : undefined}>
+    <Card title="Hiring" right={widget.target ? <button type="button" onClick={() => onOpen(widget.target!)} className="text-xs font-bold text-[#6A3DE8] inline-flex items-center gap-1 hover:underline">View <ArrowRight className="w-3 h-3" /></button> : undefined}>
       <div className="flex items-center gap-6">
         <div className="relative w-36 h-36 shrink-0">
           <svg viewBox="0 0 140 140" className="w-full h-full -rotate-90" role="img" aria-label={`${total} requisitions waiting on you`}>

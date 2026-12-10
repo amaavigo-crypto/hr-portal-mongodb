@@ -4,6 +4,7 @@ import { User } from '../types';
 import { hasPerm } from '../../shared/permissions';
 import { leaveService } from '../services/leaveService';
 import { AttendanceTab, FixDayDrawer } from './leave/AttendanceTab';
+import { TeamAttendance } from './leave/TeamAttendance';
 import { AttendanceReportsPage } from './leave/AttendanceReportsPage';
 import { AttendanceApplicationPage } from './leave/AttendanceApplicationPage';
 import { HrPolicies } from './leave/HrPolicies';
@@ -19,6 +20,26 @@ import { leaveNav, leaveNavItems, LeaveSection, resolveSection, useLeaveNav } fr
 import { MyLeave } from './leave/MyLeave';
 import { Today } from './leave/Today';
 import { Card, EmptyState, Notice, Skeleton, ToastProvider } from './leave/ui';
+
+/** Attendance: people who can see others get the team view first, with a switch to their own. */
+const AttendancePage: React.FC<{ me: any; reload: () => void }> = ({ me, reload }) => {
+  const seesOthers = !!(me.canManage || me.canReport || me.isManager || me.isDelegate);
+  const [view, setView] = useState<'team' | 'mine'>(() => {
+    try { const v = localStorage.getItem('amaavigo_attendance_view'); if (v === 'team' || v === 'mine') return v; } catch { /* private mode */ }
+    return 'team';
+  });
+  const choose = (v: 'team' | 'mine') => { setView(v); try { localStorage.setItem('amaavigo_attendance_view', v); } catch { /* private mode */ } };
+  if (!seesOthers) return <AttendanceTab me={me} reload={reload} />;
+  const switcher = (
+    <div className="inline-flex h-11 items-center rounded-xl border border-[#E4E1EE] bg-white p-1 text-[14px] font-semibold" role="group" aria-label="Whose attendance">
+      {([['team', 'Team'], ['mine', 'Mine']] as const).map(([k, l]) => (
+        <button key={k} type="button" aria-pressed={view === k} onClick={() => choose(k)} className={`h-full rounded-lg px-4 cursor-pointer ${view === k ? 'bg-[#F1ECFE] text-[#6A3DE8]' : 'text-slate-600 hover:text-slate-900'}`}>{l}</button>
+      ))}
+    </div>
+  );
+  return view === 'team' ? <TeamAttendance me={me} switcher={switcher} /> : <AttendanceTab me={me} reload={reload} switcher={switcher} />;
+};
+
 
 type Admin = 'policies' | 'overview' | 'requests' | 'people' | 'balances' | 'reports' | 'exceptions' | 'audit' | 'yearend' | 'setup';
 const ADMIN_KEY = 'amaavigo_leave_admin_tab';
@@ -93,7 +114,7 @@ const LeaveScreens: React.FC<{ currentUser: User; inlineNav?: boolean }> = ({ cu
 
         {active === 'today' && <Today me={me} reload={reload} refreshKey={refreshKey} onApply={(typeId) => setApply({ open: true, typeId })} onOpen={(t) => leaveNav.setSection(t as LeaveSection)} />}
         {active === 'my' && <MyLeave me={me} reload={reload} refreshKey={refreshKey} onApply={(typeId) => setApply({ open: true, typeId })} />}
-        {active === 'attendance' && <AttendanceTab me={me} reload={reload} />}
+        {active === 'attendance' && <AttendancePage me={me} reload={reload} />}
         {active === 'regularization' && <RegularizationPage me={me} onChanged={reload} />}
         {active === 'application' && <AttendanceApplicationPage me={me} onChanged={reload} />}
         {active === 'reports' && <AttendanceReportsPage me={me} />}

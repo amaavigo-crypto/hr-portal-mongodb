@@ -97,7 +97,7 @@ const PartTabs: React.FC<{ value: number; onChange: (n: number) => void; items: 
   <div className="flex flex-wrap gap-2" role="tablist">
     {items.map((p, i) => (
       <button key={p.label} type="button" role="tab" aria-selected={value === i} onClick={() => onChange(i)}
-        className={`flex-1 min-w-[170px] min-h-[48px] rounded-xl border-2 text-sm font-bold ${value === i ? 'border-[#6050D0] bg-brand-50' : 'border-slate-200 bg-white hover:border-slate-300'}`}>
+        className={`flex-1 min-w-[170px] min-h-[48px] rounded-xl border-2 text-sm font-bold ${value === i ? 'border-[#6A3DE8] bg-brand-50' : 'border-slate-200 bg-white hover:border-slate-300'}`}>
         {p.label}{p.done ? ' ✓' : ''}
       </button>
     ))}
@@ -116,7 +116,7 @@ const OneGoal: React.FC<{ kpis: any[]; index: number; setIndex: (n: number) => v
         <div className="flex flex-wrap gap-1.5">
           {kpis.map((x, i) => (
             <button key={x.id} type="button" aria-label={`Goal ${i + 1}: ${x.kpi}${done(x.id) ? ', rated' : ', not rated'}`} aria-current={i === at ? 'step' : undefined} onClick={() => setIndex(i)}
-              className={`min-w-[36px] h-9 px-2 rounded-lg border-2 text-xs font-bold ${i === at ? 'border-[#6050D0] bg-brand-50' : 'border-slate-200 bg-white'}`}>{i + 1}{done(x.id) ? ' ✓' : ''}</button>
+              className={`min-w-[36px] h-9 px-2 rounded-lg border-2 text-xs font-bold ${i === at ? 'border-[#6A3DE8] bg-brand-50' : 'border-slate-200 bg-white'}`}>{i + 1}{done(x.id) ? ' ✓' : ''}</button>
           ))}
         </div>
       </div>
@@ -298,7 +298,7 @@ const ManagerForm: React.FC<{ rv: any; evidence: any[]; checkins: any[]; canAi: 
       )}
 
       <div className="bg-white border border-slate-200 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="text-sm"><b className="text-xl text-[#6050D0]">{score(live.overall)}</b> / 5 {live.overall !== null && <span className="font-bold">{live.band}</span>}
+        <div className="text-sm"><b className="text-xl text-[#6A3DE8]">{score(live.overall)}</b> / 5 {live.overall !== null && <span className="font-bold">{live.band}</span>}
           <span className="block text-xs text-slate-500">Results {score(live.results)} · Behaviour {score(live.behaviour)} · SOP {live.sop === null ? 'left out' : score(live.sop)}</span></div>
         {live.criticalBreach && <span className="text-xs font-bold text-rose-700 inline-flex items-center gap-1"><AlertTriangle className="w-4 h-4" />Critical SOP flagged for HR</span>}
         <span className="text-xs text-slate-500">"Not observed" is left out, never zero. {saved || 'Draft saves by itself.'}</span>
@@ -320,7 +320,7 @@ const ReadOnly: React.FC<{ rv: any; evidence: any[] }> = ({ rv, evidence }) => {
         <Card title={['PUBLISHED', 'DISPUTED', 'ACKNOWLEDGED', 'RESOLVED'].includes(rv.status) ? `${rv.cycleName} result` : 'Score so far'}>
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
-              <div className="flex items-baseline gap-1.5"><span className="text-4xl font-extrabold text-[#6050D0] tracking-tight">{score(rv.score.overall)}</span><span className="text-sm text-slate-500">/ 5</span></div>
+              <div className="flex items-baseline gap-1.5"><span className="text-4xl font-extrabold text-[#6A3DE8] tracking-tight">{score(rv.score.overall)}</span><span className="text-sm text-slate-500">/ 5</span></div>
               <p className="text-sm font-bold text-slate-800">{rv.score.band}</p>
             </div>
             <div className="grid grid-cols-3 gap-2 flex-1 min-w-[260px] max-w-md">

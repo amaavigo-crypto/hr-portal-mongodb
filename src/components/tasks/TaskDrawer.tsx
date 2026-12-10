@@ -48,7 +48,7 @@ export const TaskDrawer: React.FC<{ id: string; onClose: () => void }> = ({ id, 
                 <span className="text-xs font-semibold text-slate-500 mr-1">Move to</span>
                 {moves.map((s) => (
                   <button key={s.key} disabled={busy} onClick={() => move(s.key, !!can.moves[s.key].needsNote)}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-bold hover:bg-slate-50 disabled:opacity-50 ${asking === s.key ? 'border-[#6d4cf0] bg-violet-50' : 'border-slate-300 bg-white'}`}>
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-bold hover:bg-slate-50 disabled:opacity-50 ${asking === s.key ? 'border-[#6A3DE8] bg-violet-50' : 'border-slate-300 bg-white'}`}>
                     <span className={`w-2 h-2 rounded-full ${STATUS_LOOK[s.key].dot}`} />{s.key === 'DONE' && t.requiresReview && t.status === 'IN_REVIEW' ? 'Approve and finish' : s.label}
                   </button>
                 ))}

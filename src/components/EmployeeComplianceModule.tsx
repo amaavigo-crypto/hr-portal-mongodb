@@ -454,7 +454,7 @@ export const EmployeeComplianceModule: React.FC<EmployeeComplianceModuleProps> =
             id="btn-batch-remind-pending"
             onClick={() => handleBatchRemind()}
             disabled={totalPendingGlobal === 0 || actionLoadingId === 'batch'}
-            className="inline-flex items-center gap-2 bg-[#6d4cf0] hover:bg-[#5b3be0] disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold px-5 py-3 rounded-xl text-sm shadow-md shadow-violet-500/30 transition-all cursor-pointer"
+            className="inline-flex items-center gap-2 bg-[#6A3DE8] hover:bg-[#5b3be0] disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold px-5 py-3 rounded-xl text-sm shadow-md shadow-violet-500/30 transition-all cursor-pointer"
           >
             {actionLoadingId === 'batch' ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Mail className="w-4 h-4" />}
             <span>Remind All Pending ({totalPendingGlobal})</span>
@@ -507,7 +507,7 @@ export const EmployeeComplianceModule: React.FC<EmployeeComplianceModuleProps> =
               onClick={() => setViewMode('employees')}
               className={`px-4 py-2 rounded-xl text-sm font-bold transition-all flex items-center space-x-2 cursor-pointer ${
                 viewMode === 'employees'
-                  ? 'bg-[#6d4cf0] text-white shadow-md shadow-violet-500/25'
+                  ? 'bg-[#6A3DE8] text-white shadow-md shadow-violet-500/25'
                   : 'text-slate-700 hover:bg-white hover:text-slate-900'
               }`}
             >
@@ -519,7 +519,7 @@ export const EmployeeComplianceModule: React.FC<EmployeeComplianceModuleProps> =
               onClick={() => setViewMode('documents')}
               className={`px-4 py-2 rounded-xl text-sm font-bold transition-all flex items-center space-x-2 cursor-pointer ${
                 viewMode === 'documents'
-                  ? 'bg-[#6d4cf0] text-white shadow-md shadow-violet-500/25'
+                  ? 'bg-[#6A3DE8] text-white shadow-md shadow-violet-500/25'
                   : 'text-slate-700 hover:bg-white hover:text-slate-900'
               }`}
             >
@@ -548,7 +548,7 @@ export const EmployeeComplianceModule: React.FC<EmployeeComplianceModuleProps> =
               placeholder={viewMode === 'employees' ? 'Search employee, email, ID...' : 'Search policy, SOP title...'}
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full h-11 bg-white border border-slate-300 rounded-xl pl-10 pr-4 text-sm text-slate-900 placeholder-slate-400 focus:outline-hidden focus:ring-2 focus:ring-[#6d4cf0]/25 focus:border-[#6d4cf0] transition-all"
+              className="w-full h-11 bg-white border border-slate-300 rounded-xl pl-10 pr-4 text-sm text-slate-900 placeholder-slate-400 focus:outline-hidden focus:ring-2 focus:ring-[#6A3DE8]/25 focus:border-[#6A3DE8] transition-all"
             />
           </div>
 
@@ -558,7 +558,7 @@ export const EmployeeComplianceModule: React.FC<EmployeeComplianceModuleProps> =
               id="select-status-filter"
               value={selectedStatus}
               onChange={(e) => setSelectedStatus(e.target.value as any)}
-              className="w-full h-11 bg-white border border-slate-300 rounded-xl px-3.5 text-sm font-semibold text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-[#6d4cf0]/25 focus:border-[#6d4cf0] transition-all"
+              className="w-full h-11 bg-white border border-slate-300 rounded-xl px-3.5 text-sm font-semibold text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-[#6A3DE8]/25 focus:border-[#6A3DE8] transition-all"
             >
               <option value="ALL">All Statuses (Pending & Acked)</option>
               <option value="PENDING">Pending Sign-off Only</option>
@@ -572,7 +572,7 @@ export const EmployeeComplianceModule: React.FC<EmployeeComplianceModuleProps> =
               id="select-doc-filter"
               value={selectedDocId}
               onChange={(e) => setSelectedDocId(e.target.value)}
-              className="w-full h-11 bg-white border border-slate-300 rounded-xl px-3.5 text-sm font-semibold text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-[#6d4cf0]/25 focus:border-[#6d4cf0] transition-all truncate"
+              className="w-full h-11 bg-white border border-slate-300 rounded-xl px-3.5 text-sm font-semibold text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-[#6A3DE8]/25 focus:border-[#6A3DE8] transition-all truncate"
             >
               <option value="ALL">All Mandatory Policies</option>
               {publishedDocs.map((doc) => (
@@ -643,7 +643,7 @@ export const EmployeeComplianceModule: React.FC<EmployeeComplianceModuleProps> =
                         </div>
                         <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
                           <div
-                            className="h-full rounded-full transition-all duration-300 bg-[#6d4cf0]"
+                            className="h-full rounded-full transition-all duration-300 bg-[#6A3DE8]"
                             style={{ width: `${complianceRate}%` }}
                           />
                         </div>
@@ -880,7 +880,7 @@ export const EmployeeComplianceModule: React.FC<EmployeeComplianceModuleProps> =
                         </div>
                         <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
                           <div
-                            className="h-full rounded-full transition-all duration-300 bg-[#6d4cf0]"
+                            className="h-full rounded-full transition-all duration-300 bg-[#6A3DE8]"
                             style={{ width: `${complianceRate}%` }}
                           />
                         </div>
@@ -944,7 +944,7 @@ export const EmployeeComplianceModule: React.FC<EmployeeComplianceModuleProps> =
 
                               <div className="shrink-0">
                                 {isAcked ? (
-                                  <span className="p-1 rounded-full bg-slate-100 text-[#6d4cf0] inline-block border border-slate-200" title={`Signed v${ack.versionNumber}`}>
+                                  <span className="p-1 rounded-full bg-slate-100 text-[#6A3DE8] inline-block border border-slate-200" title={`Signed v${ack.versionNumber}`}>
                                     <CheckCircle2 className="w-4 h-4" />
                                   </span>
                                 ) : (
@@ -978,7 +978,7 @@ export const EmployeeComplianceModule: React.FC<EmployeeComplianceModuleProps> =
           <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full space-y-4">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <div className="flex items-center space-x-2 text-slate-900">
-                <PenTool className="w-5 h-5 text-[#6d4cf0]" />
+                <PenTool className="w-5 h-5 text-[#6A3DE8]" />
                 <h3 className="text-base font-bold text-slate-900">Record Manual Physical Sign-Off</h3>
               </div>
               <button
@@ -1012,7 +1012,7 @@ export const EmployeeComplianceModule: React.FC<EmployeeComplianceModuleProps> =
                 placeholder="e.g., Physical signature signed on onboarding paper packet / Confirmed during orientation."
                 value={manualSignOffNotes}
                 onChange={(e) => setManualSignOffNotes(e.target.value)}
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs text-slate-900 placeholder-slate-400 focus:outline-hidden focus:ring-2 focus:ring-[#6d4cf0]/25 focus:border-[#6d4cf0] focus:bg-white"
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs text-slate-900 placeholder-slate-400 focus:outline-hidden focus:ring-2 focus:ring-[#6A3DE8]/25 focus:border-[#6A3DE8] focus:bg-white"
               />
             </div>
 
@@ -1027,7 +1027,7 @@ export const EmployeeComplianceModule: React.FC<EmployeeComplianceModuleProps> =
                 id="btn-confirm-manual-signoff"
                 onClick={handleConfirmManualSignOff}
                 disabled={actionLoadingId === manualSignOffAck.id}
-                className="px-4 py-2 rounded-xl bg-[#6d4cf0] hover:bg-[#5b3be0] text-white text-xs font-bold shadow-md shadow-violet-500/30 flex items-center space-x-1.5 transition-colors disabled:opacity-50"
+                className="px-4 py-2 rounded-xl bg-[#6A3DE8] hover:bg-[#5b3be0] text-white text-xs font-bold shadow-md shadow-violet-500/30 flex items-center space-x-1.5 transition-colors disabled:opacity-50"
               >
                 {actionLoadingId === manualSignOffAck.id ? (
                   <RefreshCw className="w-4 h-4 animate-spin" />

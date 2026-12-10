@@ -183,7 +183,8 @@ export const HrbpModule: React.FC<{ currentUser: User; users: User[] }> = ({ cur
   };
 
   return (
-    <div className={`flex-1 min-w-0 overflow-y-auto ${section==='planner'?'':'bg-slate-50/70'}`}>
+    // The AI project manager and planner keep their own look: the app-wide styles skip anything inside .ws-untouched.
+    <div className={`flex-1 min-w-0 overflow-y-auto ${section==='planner'?'':'bg-slate-50/70'} ${section==='planner'||section==='manager'?'ws-untouched':''}`}>
       <div className="mx-auto w-full max-w-7xl space-y-5 p-4 md:p-6">
         {!section.startsWith('bp') && <div className="rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-sm">
           <div className="text-xs font-semibold uppercase tracking-widest text-orange-600">People &amp; business</div>
