@@ -29,7 +29,7 @@ const LOADERS: Record<SectionModule, { nav: Pick<ModuleNav, 'getState' | 'publis
   'leave-management': { nav: leaveNav as any, load: async () => leaveNavItems(await leaveService.me()) as NavItem[] },
   payroll: { nav: payrollNav, load: async () => payrollNavItems(await payrollService.me()) },
   people: { nav: peopleNav, load: async () => peopleNavItems(await lifecycleService.me()) },
-  employee: { nav: employeeNav, load: async (u) => employeeNavItems(isAdmin(u) || hasAnyPerm(u.perms, ['lifecycle.manage', 'leave.manage'])) },
+  employee: { nav: employeeNav, load: async (u) => employeeNavItems(isAdmin(u) || hasAnyPerm(u.perms, ['lifecycle.manage', 'leave.manage']), isAdmin(u)) },
   hrbp: {
     nav: hrbpNav,
     load: async (u) => {

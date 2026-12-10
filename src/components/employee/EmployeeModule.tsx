@@ -33,7 +33,8 @@ export const EmployeeModule: React.FC<{ currentUser: User; canPick?: boolean; on
   const [pickedUid, setPickedUid] = useState<string | undefined>(undefined);
   const [tab, setTab] = useState<'Transaction' | 'Reports'>('Transaction');
   const [profileTab, setProfileTab] = useState<ProfileTab>('basic');
-  useEffect(() => { employeeNav.publish(employeeNavItems(canPick)); }, [canPick]);
+  const flat = !!currentUser.isCompanyAdmin;
+  useEffect(() => { employeeNav.publish(employeeNavItems(canPick, flat)); }, [canPick, flat]);
   useEffect(() => () => employeeNav.publish([]), []);
 
   const active = employeeNav.resolve(section, employeeNavItems(canPick));

@@ -19,8 +19,8 @@ export const employeeNav = createModuleNav('amaavigo_employee_tab', EMPLOYEE_SEC
   all360: UserSearch, biometric: FileBarChart, weekoff: FileBarChart, exitclearance: ClipboardCheck,
 });
 
-/** Employee 360 is only for people who may open anyone's profile. */
-export const employeeNavItems = (canPick = false): NavItem[] => [
+/** Employee 360 is only for people who may open anyone's profile. Company admins get one flat list (no Transaction / Reports groups). */
+export const employeeNavItems = (canPick = false, flat = false): NavItem[] => [
   { key: 'overview', label: 'Overview' },
-  ...EMPLOYEE_ENTRIES.filter((e) => canPick || !['all360','biometric'].includes(e.key)).map((e) => ({ key: e.key, label: e.label, group: e.group })),
+  ...EMPLOYEE_ENTRIES.filter((e) => canPick || !['all360','biometric'].includes(e.key)).map((e) => (flat ? { key: e.key, label: e.label } : { key: e.key, label: e.label, group: e.group })),
 ];
