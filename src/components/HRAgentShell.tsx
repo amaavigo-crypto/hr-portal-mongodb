@@ -122,6 +122,12 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
 }) => {
   const isHR = currentUser.role === UserRole.CREATOR;
 
+  // Apply the redesigned sidebar only in Document Version Control.
+  const dvcSidebar = activeModule === 'document-version-control';
+  const sidebarLabelSize = dvcSidebar ? 'text-[13px]' : 'text-[12px]';
+  const sidebarInnerWidth = dvcSidebar ? 'min-w-[12rem]' : 'min-w-[14rem]';
+  const sidebarActiveGradient = dvcSidebar ? 'from-[#5931c8] to-[#7546df]' : 'from-[#6c4de6] to-[#8567f4]';
+
   // Check authorization in database for Talent Acquisition & Document Version Control
   const hasTalentAccess = hasModulePermission(currentUser, 'talent-acquisition');
   const hasDocGovAccess = hasModulePermission(currentUser, 'document-version-control');
@@ -365,7 +371,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
             onPointerUp={onDockUp}
             onPointerCancel={onDockUp}
             style={{ top: dockTop }}
-            className={`hidden lg:flex fixed ${isSidebarOpen ? 'left-56' : 'left-0'} z-40 touch-none select-none bg-white/95 backdrop-blur-xs border border-l-0 border-slate-200 shadow-md py-2 px-1.5 rounded-r-xl hover:bg-brand-50 hover:text-[#6050D0] hover:border-brand-300 items-center text-xs font-bold text-slate-700 transition-colors cursor-pointer group`}
+            className={`hidden lg:flex fixed ${isSidebarOpen ? (dvcSidebar ? 'left-48' : 'left-56') : 'left-0'} z-40 touch-none select-none bg-white/95 backdrop-blur-xs border border-l-0 border-slate-200 shadow-md py-2 px-1.5 rounded-r-xl hover:bg-brand-50 hover:text-[#6050D0] hover:border-brand-300 items-center text-xs font-bold text-slate-700 transition-colors cursor-pointer group`}
             title={`${isSidebarOpen ? 'Close' : 'Open'} side panel (drag to move up or down)`}
             aria-label={isSidebarOpen ? 'Close side panel' : 'Open side panel'}
             aria-expanded={isSidebarOpen}
@@ -384,23 +390,23 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
           className={`
             fixed lg:relative inset-y-0 left-0 z-50 lg:z-30
             h-full shrink-0
-            overflow-hidden bg-gradient-to-b from-[#1a1b36] via-[#1a1c3b] to-[#171a3f] border-r border-white/5
+            overflow-hidden bg-gradient-to-b ${dvcSidebar ? 'from-[#20143e] via-[#241744] to-[#322058]' : 'from-[#1a1b36] via-[#1a1c3b] to-[#171a3f]'} border-r border-white/5
             flex flex-col
             transition-all duration-200 ease-in-out
             ${
               isMobileSidebarOpen
-                ? 'translate-x-0 w-56'
+                ? (dvcSidebar ? 'translate-x-0 w-48' : 'translate-x-0 w-56')
                 : '-translate-x-full lg:translate-x-0'
             }
             ${
               isSidebarOpen
-                ? 'lg:w-56 lg:border-r lg:opacity-100'
+                ? (dvcSidebar ? 'lg:w-48 lg:border-r lg:opacity-100' : 'lg:w-56 lg:border-r lg:opacity-100')
                 : 'lg:w-0 lg:border-r-0 lg:overflow-hidden lg:pointer-events-none lg:opacity-0'
             }
           `}
         >
           {/* Top Section: Branding & Navigation Tree */}
-          <div className="relative z-10 flex flex-col flex-1 min-h-0 overflow-y-auto min-w-[14rem]">
+          <div className={`relative z-10 flex flex-col flex-1 min-h-0 overflow-y-auto ${sidebarInnerWidth}`}>
             {/* Platform Brand Header */}
             <div className="px-4 pt-4 pb-2 flex flex-col gap-3 shrink-0">
               <div className="flex items-center justify-between">
@@ -423,8 +429,8 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
             </div>
 
             {/* Navigation Category Tree */}
-            <div className="px-3 py-3 flex-1 flex flex-col min-h-0 space-y-3">
-              <nav className="space-y-0.5 flex-1">
+            <div className={`${dvcSidebar ? 'px-2.5 py-4' : 'px-3 py-3'} flex-1 flex flex-col min-h-0 space-y-3`}>
+              <nav className={`${dvcSidebar ? 'space-y-1' : 'space-y-0.5'} flex-1`}>
                 {/* HOME: every person's own dashboard */}
                 {([
                   { id: 'home' as const, label: 'Home', hint: 'What needs you today', icon: Home, show: true, badge: 0 },
@@ -448,7 +454,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
                           <Icon className="w-[15px] h-[15px]" />
                         </div>
                         <div className="truncate">
-                          <span className={`text-[12px] font-medium block truncate ${active ? 'text-white' : 'text-slate-100'}`}>{n.label}</span>
+                          <span className={`${sidebarLabelSize} font-medium block truncate ${active ? 'text-white' : 'text-slate-100'}`}>{n.label}</span>
                           <span className="hidden">{n.hint}</span>
                         </div>
                       </div>
@@ -469,7 +475,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
                     }}
                     className={`w-full px-2.5 py-2 rounded-xl border flex items-center justify-between text-left transition-all cursor-pointer ${
                       activeModule === 'document-version-control'
-                        ? 'bg-gradient-to-r from-[#6c4de6] to-[#8567f4] border-transparent text-white shadow-lg shadow-black/30'
+                        ? `bg-gradient-to-r ${sidebarActiveGradient} border-transparent text-white shadow-lg shadow-black/30`
                         : 'bg-transparent border-transparent text-slate-200 hover:bg-white/10'
                     }`}
                   >
@@ -486,7 +492,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
                       <div className="truncate">
                         <div className="flex items-center space-x-1.5">
                           <span
-                            className={`text-[12px] font-medium block truncate ${
+                            className={`${sidebarLabelSize} font-medium block truncate ${
                               activeModule === 'document-version-control'
                                 ? 'text-white'
                                 : 'text-slate-100'
@@ -519,7 +525,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
                   }}
                   className={`w-full ${activeModule === 'leave-management' ? 'pl-3 pr-10' : 'px-3'} py-2.5 rounded-xl border flex items-center justify-between text-left transition-all cursor-pointer ${
                     activeModule === 'leave-management'
-                      ? 'bg-gradient-to-r from-[#6c4de6] to-[#8567f4] border-transparent text-white shadow-lg shadow-black/30'
+                      ? `bg-gradient-to-r ${sidebarActiveGradient} border-transparent text-white shadow-lg shadow-black/30`
                       : 'bg-transparent border-transparent text-slate-200 hover:bg-white/10'
                   }`}
                 >
@@ -532,7 +538,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
                       <CalendarDays className="w-4 h-4" />
                     </div>
                     <div className="truncate">
-                      <span className={`text-[12px] font-medium block truncate ${activeModule === 'leave-management' ? 'text-white' : 'text-slate-100'}`}>
+                      <span className={`${sidebarLabelSize} font-medium block truncate ${activeModule === 'leave-management' ? 'text-white' : 'text-slate-100'}`}>
                         Leave &amp; Attendance
                       </span>
                       <span className="hidden">Leave, holidays, attendance &amp; approvals</span>
@@ -577,7 +583,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
                   }}
                   className={`w-full ${activeModule === 'payroll' ? 'pl-3 pr-10' : 'px-3'} py-2.5 rounded-xl border flex items-center justify-between text-left transition-all cursor-pointer ${
                     activeModule === 'payroll'
-                      ? 'bg-gradient-to-r from-[#6c4de6] to-[#8567f4] border-transparent text-white shadow-lg shadow-black/30'
+                      ? `bg-gradient-to-r ${sidebarActiveGradient} border-transparent text-white shadow-lg shadow-black/30`
                       : 'bg-transparent border-transparent text-slate-200 hover:bg-white/10'
                   }`}
                 >
@@ -590,7 +596,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
                       <Wallet className="w-4 h-4" />
                     </div>
                     <div className="truncate">
-                      <span className={`text-[12px] font-medium block truncate ${activeModule === 'payroll' ? 'text-white' : 'text-slate-100'}`}>
+                      <span className={`${sidebarLabelSize} font-medium block truncate ${activeModule === 'payroll' ? 'text-white' : 'text-slate-100'}`}>
                         Payroll
                       </span>
                       <span className="hidden">Payslips, salary runs &amp; statutory setup</span>
@@ -642,7 +648,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
                       setIsMobileSidebarOpen(false);
                     }}
                     className={`w-full ${activeModule === m.key ? (m.key === 'hrbp' || m.key === 'performance' || m.key === 'tasks' || m.key === 'wellbeing' ? 'pl-3 pr-10' : 'pl-3 pr-3') : 'px-3'} py-2.5 rounded-xl border flex items-center justify-between text-left transition-all cursor-pointer ${
-                      activeModule === m.key ? 'bg-gradient-to-r from-[#6c4de6] to-[#8567f4] border-transparent text-white shadow-lg shadow-black/30' : 'bg-transparent border-transparent text-slate-200 hover:bg-white/10'
+                      activeModule === m.key ? `bg-gradient-to-r ${sidebarActiveGradient} border-transparent text-white shadow-lg shadow-black/30` : 'bg-transparent border-transparent text-slate-200 hover:bg-white/10'
                     }`}
                   >
                     <div className="flex items-center space-x-2.5 min-w-0">
@@ -650,7 +656,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
                         <m.Icon className="w-[15px] h-[15px]" />
                       </div>
                       <div className="truncate">
-                        <span className={`text-[12px] font-medium block truncate ${activeModule === m.key ? 'text-white' : 'text-slate-100'}`}>{m.title}</span>
+                        <span className={`${sidebarLabelSize} font-medium block truncate ${activeModule === m.key ? 'text-white' : 'text-slate-100'}`}>{m.title}</span>
                         <span className="hidden">{m.sub}</span>
                       </div>
                     </div>
@@ -742,7 +748,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
                   }}
                   className={`w-full ${activeModule === 'people' ? 'pl-3 pr-10' : 'px-3'} py-2.5 rounded-xl border flex items-center justify-between text-left transition-all cursor-pointer ${
                     activeModule === 'people'
-                      ? 'bg-gradient-to-r from-[#6c4de6] to-[#8567f4] border-transparent text-white shadow-lg shadow-black/30'
+                      ? `bg-gradient-to-r ${sidebarActiveGradient} border-transparent text-white shadow-lg shadow-black/30`
                       : 'bg-transparent border-transparent text-slate-200 hover:bg-white/10'
                   }`}
                 >
@@ -755,7 +761,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
                       <Users className="w-4 h-4" />
                     </div>
                     <div className="truncate">
-                      <span className={`text-[12px] font-medium block truncate ${activeModule === 'people' ? 'text-white' : 'text-slate-100'}`}>
+                      <span className={`${sidebarLabelSize} font-medium block truncate ${activeModule === 'people' ? 'text-white' : 'text-slate-100'}`}>
                         People
                       </span>
                       <span className="hidden">Directory, onboarding, exits &amp; letters</span>
@@ -798,7 +804,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
                   }}
                   className={`w-full ${activeModule === 'employee' ? 'pl-3 pr-10' : 'px-3'} py-2.5 rounded-xl border flex items-center justify-between text-left transition-all cursor-pointer ${
                     activeModule === 'employee'
-                      ? 'bg-gradient-to-r from-[#6c4de6] to-[#8567f4] border-transparent text-white shadow-lg shadow-black/30'
+                      ? `bg-gradient-to-r ${sidebarActiveGradient} border-transparent text-white shadow-lg shadow-black/30`
                       : 'bg-transparent border-transparent text-slate-200 hover:bg-white/10'
                   }`}
                 >
@@ -811,7 +817,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
                       <Contact className="w-4 h-4" />
                     </div>
                     <div className="truncate">
-                      <span className={`text-[12px] font-medium block truncate ${activeModule === 'employee' ? 'text-white' : 'text-slate-100'}`}>
+                      <span className={`${sidebarLabelSize} font-medium block truncate ${activeModule === 'employee' ? 'text-white' : 'text-slate-100'}`}>
                         Employee
                       </span>
                       <span className="hidden">Master data, acknowledgements &amp; reports</span>
@@ -852,7 +858,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
                     }}
                     className={`w-full px-2.5 py-2 rounded-xl border flex items-center justify-between text-left transition-all cursor-pointer ${
                       activeModule === 'administration'
-                        ? 'bg-gradient-to-r from-[#6c4de6] to-[#8567f4] border-transparent text-white shadow-lg shadow-black/30'
+                        ? `bg-gradient-to-r ${sidebarActiveGradient} border-transparent text-white shadow-lg shadow-black/30`
                         : 'bg-transparent border-transparent text-slate-200 hover:bg-white/10'
                     }`}
                   >
@@ -865,7 +871,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
                         <Settings2 className="w-4 h-4" />
                       </div>
                       <div className="truncate">
-                        <span className={`text-[12px] font-medium block truncate ${activeModule === 'administration' ? 'text-white' : 'text-slate-100'}`}>
+                        <span className={`${sidebarLabelSize} font-medium block truncate ${activeModule === 'administration' ? 'text-white' : 'text-slate-100'}`}>
                           Administration
                         </span>
                         <span className="hidden">People, departments &amp; roles</span>
@@ -880,7 +886,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
           {/* ============================================================ */}
           {/* BOTTOM SECTION: CURRENT USER PROFILE & LOGOUT OPTION         */}
           {/* ============================================================ */}
-          <div className="relative z-10 shrink-0 p-3 min-w-[14rem]">
+          <div className={`relative z-10 shrink-0 p-3 ${sidebarInnerWidth}`}>
             <div className="flex items-center gap-3 rounded-xl border border-white/10 bg-white/[0.06] px-3 py-2 text-[12px] font-medium text-slate-100">
               <HelpCircle className="w-3.5 h-3.5" aria-hidden />
               <span>Help &amp; Support</span>
