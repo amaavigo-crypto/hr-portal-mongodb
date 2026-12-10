@@ -103,3 +103,7 @@ button.e360-stat:hover,button.e360-stat[aria-pressed=true] { border-color:#b8aaf
 .e360-work-summary svg { color:#6050d0;flex-shrink:0; }
 @media(max-width:900px){ .e360-expanded-layout { grid-template-columns:minmax(0,1fr); gap:14px; } .e360-connected-list::before,.e360-connected-list::after,.e360-connected-card::before,.e360-connection-dot{display:none;} }
 @media(prefers-reduced-motion:reduce){ .e360-progress span{transition:none;} }
+
+.e360-collapsed-layout { flex:1; min-width:0; }
+.e360-interactive-card:not(.e360-expanded-card) { cursor:pointer; }
+.e360-interactive-card .e360-card-toggle > span:first-child { width:100%; }

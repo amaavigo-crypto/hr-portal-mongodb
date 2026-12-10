@@ -508,7 +508,7 @@ assert.equal((await call(FOREIGN, 'GET', 'profile', {}, { uid: 'u_emp' })).statu
 
 // Quick overview never returns identity numbers and retains existing tenant/profile permission boundaries.
 {
-  const uid='u_emp';
+  const uid='u_360';
   fdb.seed('employeeIdentities', CID+'__'+uid+'__PAN', {companyId:CID,uid,type:'PAN',number:'ABCDE1234F',status:'APPROVED'});
   fdb.seed('employeeIdentities', CID+'__'+uid+'__PASSPORT', {companyId:CID,uid,type:'PASSPORT',pendingNumber:'A1234567',status:'PENDING'});
   const result=await ok(HR,'GET','directory-document-summary',{}, {uid});

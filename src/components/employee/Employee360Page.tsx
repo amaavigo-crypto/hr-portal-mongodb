@@ -246,9 +246,10 @@ export const Employee360Page: React.FC<{ currentUser: User }> = ({ currentUser }
     {data&&rows.length>0&&(view==='grid'?<LayoutGroup><div className="e360-grid e360-interactive-grid">{visible.map(p=>{
       const expanded = expandedUid === p.uid;
       const manager = people.find(x=>x.uid===p.managerUid);
-      return <motion.article key={p.uid} layout={reducedMotion ? false : 'position'} transition={{layout:{duration:0.32,ease:[0.22,1,0.36,1]}}}
-        className={`e360-employee-card e360-interactive-card ${expanded?'e360-expanded-card':''}`}>
-        <div className={expanded?'e360-expanded-layout':''}>
+      return <motion.article key={p.uid} layout={reducedMotion ? false : true} style={{borderRadius:13}} transition={{layout:{duration:0.32,ease:[0.22,1,0.36,1]}}}
+        className={`e360-employee-card e360-interactive-card ${expanded?'e360-expanded-card':''}`}
+        onClick={e=>{if(!expanded && !(e.target as Element).closest('button,a,input,select'))toggleExpanded(p.uid);}}>
+        <motion.div layout={reducedMotion?false:'position'} className={expanded?'e360-expanded-layout':'e360-collapsed-layout'}>
           <div className={expanded?'e360-expanded-person':'e360-card-main'}>
             <button type="button" className="e360-card-toggle" aria-expanded={expanded} aria-label={`${expanded?'Collapse':'Expand'} ${p.name}`} aria-controls={expanded?`employee-quick-${p.uid}`:undefined} onClick={()=>toggleExpanded(p.uid)}>
               <span className="flex items-start gap-4 min-w-0">
@@ -264,7 +265,7 @@ export const Employee360Page: React.FC<{ currentUser: User }> = ({ currentUser }
             <button type="button" className="e360-profile-link" aria-label={`View profile of ${p.name}`} onClick={()=>setOpen(p)}>{expanded?'View full profile':'View profile'} <ArrowRight size={17}/></button>
           </div>
           {expanded&&<EmployeeQuickView key={p.uid} id={`employee-quick-${p.uid}`} person={p} manager={manager} currentUser={currentUser} revision={revision}/>}
-        </div>
+        </motion.div>
       </motion.article>;
     })}</div></LayoutGroup>:<div className="e360-table-wrap"><table className="e360-table"><thead><tr>{['Employee','Code','Designation','Department','Location','Manager','Joined','Status',''].map((v,i)=><th key={i} scope="col">{v||<span className="sr-only">Action</span>}</th>)}</tr></thead><tbody>{visible.map(p=><tr key={p.uid}><td><div className="flex items-center gap-2"><Avatar name={p.name} photo={photos[p.uid]}/><button type="button" className="font-semibold text-slate-900 hover:text-[#6050D0] text-left" onClick={()=>setOpen(p)}>{p.name}</button></div></td><td>{p.empId||'—'}</td><td>{p.title||'—'}</td><td>{p.department||'—'}</td><td>{p.location||'—'}</td><td>{p.managerName||'—'}</td><td>{p.joinDate?niceDate(p.joinDate):'—'}</td><td>{statusBadge(p)}</td><td><button type="button" className="e360-text-link" onClick={()=>setOpen(p)} aria-label={`View profile of ${p.name}`}>View <ArrowRight size={15}/></button></td></tr>)}</tbody></table></div>)}
     {rows.length>0&&<footer className="e360-pagination"><span>Showing {(current-1)*PAGE_SIZE+1}–{Math.min(current*PAGE_SIZE, rows.length)} of {rows.length}</span><div className="flex items-center gap-2"><button type="button" className="e360-icon-button" aria-label="Previous page" disabled={current===1} onClick={()=>setPage(current-1)}><ChevronLeft size={18}/></button><span>Page {current} of {pages}</span><button type="button" className="e360-icon-button" aria-label="Next page" disabled={current===pages} onClick={()=>setPage(current+1)}><ChevronRight size={18}/></button></div></footer>}
