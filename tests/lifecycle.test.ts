@@ -474,4 +474,36 @@ assert.equal((await call(FOREIGN, 'GET', 'profile', {}, { uid: 'u_emp' })).statu
   assert.equal((await call(EMP, 'POST', 'separation-file-set', { uid: 'u_new', dataUrl: pdf, fileName: 'x.pdf' })).status, 403);
 }
 
+// ---- Employee 360 directory: permission-gated summary fields and paged photos.
+{
+  const today = istToday();
+  const uid = 'u_360';
+  fdb.seed('employees', uid, {companyId: CID, authUid: uid, name: 'Directory Test', email: 'directory@example.test', active: true, departmentName: 'Ops', empId: '360', title: 'Engineer'});
+  fdb.seed('leaveProfiles', `${CID}__${uid}`, {companyId: CID, uid, locationId: 'office', joinDate: today});
+  fdb.seed('leaveSettings', CID, {locations:[{id:'office',name:'Mumbai',weeklyOff:[0,6],holidays:[]}]});
+  fdb.seed('leaveRequests', 'directory-approved', {companyId:CID,uid,status:'APPROVED',from:today,to:today,detail:[{date:today,value:0.5}]});
+  fdb.seed('hrbpItems', 'directory-probation', {companyId:CID,uid,kind:'prob',status:'ACTIVE',joinDate:today});
+  fdb.seed('profilePhotos', `${CID}__${uid}`, {companyId:CID,uid,photo:JPEG});
+  fdb.seed('employees', 'u_foreign360', {companyId:'c2',authUid:'u_foreign360',name:'Other tenant',active:true});
+  fdb.seed('profilePhotos', 'c2__u_foreign360', {companyId:'c2',uid:'u_foreign360',photo:JPEG});
+  const regular=await ok(EMP,'GET','directory');
+  const basic=regular.people.find((p:any)=>p.uid===uid);
+  assert.ok(basic && !('onLeave' in basic) && !('onProbation' in basic) && !('location' in basic));
+  assert.equal((await call(EMP,'GET','directory',{},{overview:'1',all:'1'})).status,403);
+  assert.equal((await call(EMP,'GET','directory-photos',{},{uids:uid})).status,403);
+  const admin=tokenFor('u_hr',['lifecycle.manage','leave.manage']);
+  const enriched=await ok(admin,'GET','directory',{}, {overview:'1',all:'1'});
+  const row=enriched.people.find((p:any)=>p.uid===uid);
+  assert.equal(row.location,'Mumbai'); assert.equal(row.onLeave,true); assert.equal(row.onProbation,true);
+  assert.equal(enriched.today,today); assert.ok(!('photo' in row));
+  assert.ok(!enriched.people.some((p:any)=>p.uid==='u_foreign360'));
+  const hrOnly=await ok(HR,'GET','directory',{}, {overview:'1'});
+  assert.equal(hrOnly.people.find((p:any)=>p.uid===uid).onLeave,null,'leave data requires existing leave access');
+  const photos=await ok(admin,'GET','directory-photos',{}, {uids:uid+',u_foreign360'});
+  assert.deepEqual(photos.photos,{[uid]:JPEG});
+  assert.equal((await call(admin,'GET','directory-photos',{}, {uids:Array.from({length:13},(_,i)=>'x'+i).join(',')})).status,400);
+  const foreign=await ok(FOREIGN,'GET','directory-photos',{}, {uids:uid});
+  assert.deepEqual(foreign.photos,{});
+}
+
 console.log('lifecycle tests passed');

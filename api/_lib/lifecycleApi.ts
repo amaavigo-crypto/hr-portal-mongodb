@@ -745,9 +745,9 @@ async function directory(w: Who, q: any): Promise<Result> {
     canSeeProbation ? db().collection('hrbpItems').where('companyId', '==', w.cid).where('kind', '==', 'prob').where('status', '==', 'ACTIVE').get() : Promise.resolve(null),
   ]);
   const leave = new Set<string>();
-  leaveSnap?.docs.forEach(d => { const r = d.data() as LeaveRequest; if (r.from <= today && today <= r.to && (r.detail || []).some(x => x.date === today && x.value > 0)) leave.add(r.uid); });
+  leaveSnap?.docs.forEach((d: any) => { const r = d.data() as LeaveRequest; if (r.from <= today && today <= r.to && (r.detail || []).some(x => x.date === today && x.value > 0)) leave.add(r.uid); });
   const probation = new Set<string>();
-  probSnap?.docs.forEach(d => { const p = d.data() as any; if (p.uid && (!p.joinDate || p.joinDate <= today)) probation.add(String(p.uid)); });
+  probSnap?.docs.forEach((d: any) => { const p = d.data() as any; if (p.uid && (!p.joinDate || p.joinDate <= today)) probation.add(String(p.uid)); });
   const locations = new Map(leaveSettings.settings.locations.map(l => [l.id, l.name]));
   return ok({ ...base, today, canSeeLeave, canSeeProbation, people: baseRows.map(r => ({ ...r,
     location: locations.get(profiles.get(r.uid)?.locationId || '') || '',
