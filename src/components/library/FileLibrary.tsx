@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ArrowLeft, ChevronRight, Download, File as FileIcon, FileText, Film, Folder, FolderInput, FolderPlus, Library as LibraryIcon, Loader2, Pencil,
+  ArrowLeft, ChevronRight, Download, File as FileIcon, FileText, Film, Folder, FolderInput, FolderPlus, LayoutGrid, Library as LibraryIcon, List, Loader2, Pencil,
   RotateCcw, Search, Share2, Trash2, Upload, Users, X,
 } from 'lucide-react';
 import {
@@ -22,11 +22,22 @@ const KINDS: Record<FileKind | 'all', string> = { all: 'All types', word: 'Word'
 const sizeLabel = (n = 0) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : n >= 1024 ? `${(n / 1024).toFixed(1)} KB` : `${n} B`);
 const dateLabel = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' });
 
-const EntryIcon: React.FC<{ entry: LibraryEntry }> = ({ entry }) => {
-  if (entry.kind === 'folder') return entry.access && entry.access !== 'private' ? <Users className="w-5 h-5 text-[#6A3DE8] shrink-0" /> : <Folder className="w-5 h-5 text-violet-400 fill-violet-100 shrink-0" />;
+const EntryIcon: React.FC<{ entry: LibraryEntry; size?: string }> = ({ entry, size = 'w-5 h-5' }) => {
+  if (entry.kind === 'folder') return entry.access && entry.access !== 'private' ? <Users className={`${size} text-[#6A3DE8] shrink-0`} /> : <Folder className={`${size} text-violet-400 fill-violet-100 shrink-0`} />;
   const I = kindOf(entry.name) === 'video' ? Film : kindOf(entry.name) === 'other' ? FileIcon : FileText;
-  return <I className="w-5 h-5 text-slate-500 shrink-0" />;
+  return <I className={`${size} text-slate-500 shrink-0`} />;
 };
+
+/** Grid tile colours by kind: folders violet, Word blue, PDF rose, video amber, the rest slate. */
+const tileTone = (entry: LibraryEntry) => {
+  if (entry.kind === 'folder') return 'bg-violet-50 border-violet-100';
+  const k = kindOf(entry.name);
+  return k === 'word' ? 'bg-sky-50 border-sky-100' : k === 'pdf' ? 'bg-rose-50 border-rose-100' : k === 'video' ? 'bg-amber-50 border-amber-100' : 'bg-slate-50 border-slate-100';
+};
+
+const VIEW_KEY = 'amaavigo_library_view';
+type View = 'grid' | 'list';
+const readView = (): View => { try { return localStorage.getItem(VIEW_KEY) === 'list' ? 'list' : 'grid'; } catch { return 'grid'; } };
 
 interface UploadState { key: string; name: string; progress: number; error?: string; note?: string; done?: boolean }
 type Dialog = { kind: 'folder' } | { kind: 'rename' | 'share'; entry: LibraryEntry } | { kind: 'move' | 'purge'; ids: string[] };
@@ -55,6 +66,9 @@ export const FileLibrary: React.FC<FileLibraryProps> = ({ onPick, pickable, file
   const [preview, setPreview] = useState<LibraryEntry | null>(null);
   const [uploads, setUploads] = useState<UploadState[]>([]);
   const [hover, setHover] = useState<string | null | undefined>(undefined);
+  // Grid by default; the choice is remembered in this browser.
+  const [view, setViewState] = useState<View>(readView);
+  const setView = (v: View) => { setViewState(v); try { localStorage.setItem(VIEW_KEY, v); } catch { /* storage blocked */ } };
   const picker = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
@@ -163,6 +177,33 @@ export const FileLibrary: React.FC<FileLibraryProps> = ({ onPick, pickable, file
     </th>
   );
 
+  const rowActions = (entry: LibraryEntry) => inTrash ? (
+    <>
+      <button type="button" className={iconBtn} title="Restore" aria-label={`Restore ${entry.name}`} onClick={() => run(() => library.restore([entry.id]), { text: 'Restored.' })}><RotateCcw className="w-4 h-4" /></button>
+      <button type="button" className={iconBtn} title="Delete for good" aria-label={`Delete ${entry.name} for good`} onClick={() => setDialog({ kind: 'purge', ids: [entry.id] })}><Trash2 className="w-4 h-4" /></button>
+    </>
+  ) : (
+    <>
+      {entry.kind === 'file' && <button type="button" className={iconBtn} title="Download" aria-label={`Download ${entry.name}`} onClick={() => library.download(entry.id).catch((e) => setError(e.message))}><Download className="w-4 h-4" /></button>}
+      {entry.canEdit && entry.kind === 'folder' && <button type="button" className={iconBtn} title="Who can see this" aria-label={`Share ${entry.name}`} onClick={() => setDialog({ kind: 'share', entry })}><Share2 className="w-4 h-4" /></button>}
+      {entry.canEdit && (
+        <>
+          <button type="button" className={iconBtn} title="Rename" aria-label={`Rename ${entry.name}`} onClick={() => setDialog({ kind: 'rename', entry })}><Pencil className="w-4 h-4" /></button>
+          <button type="button" className={iconBtn} title="Move to…" aria-label={`Move ${entry.name}`} onClick={() => setDialog({ kind: 'move', ids: [entry.id] })}><FolderInput className="w-4 h-4" /></button>
+          <button type="button" className={iconBtn} title="Move to Trash" aria-label={`Move ${entry.name} to Trash`} onClick={() => remove([entry.id])}><Trash2 className="w-4 h-4" /></button>
+        </>
+      )}
+    </>
+  );
+  const viewToggle = (
+    <div className="inline-flex h-10 items-center rounded-xl border border-slate-300 bg-white p-1" role="group" aria-label="View">
+      {([['grid', LayoutGrid, 'Grid view'], ['list', List, 'List view']] as const).map(([v, I, label]) => (
+        <button key={v} type="button" aria-pressed={view === v} aria-label={label} title={label} onClick={() => setView(v)}
+          className={`h-full w-9 rounded-lg flex items-center justify-center cursor-pointer ${view === v ? 'bg-[#F1ECFE] text-[#6A3DE8]' : 'text-slate-500 hover:text-slate-800'}`}><I className="w-4 h-4" /></button>
+      ))}
+    </div>
+  );
+
   return (
     <div className="flex flex-col gap-4" {...dropTarget(current)}>
       {!picking && (
@@ -198,8 +239,17 @@ export const FileLibrary: React.FC<FileLibraryProps> = ({ onPick, pickable, file
             </>
           )}
           {searching && <button type="button" className="text-sm font-bold text-[#6A3DE8] cursor-pointer" onClick={() => setFilters(noFilters)}>Clear</button>}
+          {view === 'grid' && (
+            <select className={select} aria-label="Sort by" value={`${sort.key}:${sort.desc ? 'desc' : 'asc'}`} onChange={(e) => { const [key, dir] = e.target.value.split(':'); setSort({ key: key as SortKey, desc: dir === 'desc' }); }}>
+              <option value="name:asc">Name A–Z</option><option value="name:desc">Name Z–A</option>
+              <option value="date:desc">Newest first</option><option value="date:asc">Oldest first</option>
+              <option value="size:desc">Largest first</option><option value="size:asc">Smallest first</option>
+            </select>
+          )}
+          {viewToggle}
         </div>
       )}
+      {inTrash && <div className="flex justify-end">{viewToggle}</div>}
 
       {!inTrash && (
         <nav aria-label="Folder path" className="flex flex-wrap items-center gap-1 text-sm font-bold text-slate-900">
@@ -240,13 +290,49 @@ export const FileLibrary: React.FC<FileLibraryProps> = ({ onPick, pickable, file
         </div>
       )}
 
-      <div className={tbl.wrap}>
+      <div className={view === 'grid' && data && shown.length ? '' : tbl.wrap}>
         {!data ? (
           <p className="flex items-center justify-center gap-2 py-10 text-sm text-slate-500">{error ? 'The Library is not available.' : <><Loader2 className="w-4 h-4 animate-spin" /> Loading…</>}</p>
         ) : !shown.length ? (
           <p className="py-10 text-center text-sm text-slate-500">
             {inTrash ? 'The Trash is empty.' : searching ? 'No matches. Try another search or clear the filters.' : picking ? 'No usable files here.' : 'This folder is empty. Drop files here, or use Upload files or New folder.'}
           </p>
+        ) : view === 'grid' ? (
+          <>
+            {!picking && (
+              <label className="mb-2 inline-flex items-center gap-2 text-xs font-semibold text-slate-600 cursor-pointer">
+                <input type="checkbox" checked={chosen.length === shown.length} onChange={(e) => setSelected(new Set(e.target.checked ? shown.map((x) => x.id) : []))} /> Select all
+              </label>
+            )}
+            <ul className="grid gap-3 grid-cols-[repeat(auto-fill,minmax(13rem,1fr))]" aria-label="Library items">
+              {shown.map((entry) => {
+                const on = selected.has(entry.id) || hover === entry.id;
+                return (
+                  <li key={entry.id} {...draggable(entry)} {...(entry.kind === 'folder' ? dropTarget(entry.id) : {})}
+                    className={`group relative flex flex-col rounded-2xl border bg-white p-3 transition-shadow hover:shadow-md ${on ? 'border-violet-300 ring-2 ring-violet-200' : 'border-[#EBE8F3]'}`}>
+                    {!picking && (
+                      <input type="checkbox" aria-label={`Select ${entry.name}`} checked={selected.has(entry.id)} onChange={() => toggle(entry.id)}
+                        className={`absolute left-3 top-3 z-10 h-4 w-4 cursor-pointer ${selected.has(entry.id) ? '' : 'opacity-0 group-hover:opacity-100 focus:opacity-100'}`} />
+                    )}
+                    <button type="button" onClick={() => open(entry)} className="flex flex-col text-left cursor-pointer min-w-0" title={entry.name}>
+                      <span className={`flex h-28 items-center justify-center rounded-xl border ${tileTone(entry)}`}><EntryIcon entry={entry} size="w-12 h-12" /></span>
+                      <span className="mt-2.5 flex items-center gap-2 min-w-0">
+                        <span className="truncate font-bold text-slate-900">{entry.name}</span>
+                        {(entry.copies || 1) > 1 && <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800" title={`${entry.copies} files have identical content`}>Duplicate</span>}
+                      </span>
+                      <span className="block truncate text-xs text-slate-500">
+                        {subtitle(entry) || (entry.kind === 'file' ? sizeLabel(entry.size) : '')}
+                      </span>
+                      <span className="mt-1 block truncate text-xs text-slate-500">
+                        {entry.ownerName} · {inTrash ? `deleted for good in ${daysLeft(entry.deletedAt!)} days` : dateLabel(entry.createdAt)}{entry.kind === 'file' && subtitle(entry) ? ` · ${sizeLabel(entry.size)}` : ''}
+                      </span>
+                    </button>
+                    {!picking && <div className="mt-2 flex items-center justify-end gap-0.5 border-t border-slate-100 pt-2">{rowActions(entry)}</div>}
+                  </li>
+                );
+              })}
+            </ul>
+          </>
         ) : (
           <div className="overflow-x-auto">
             <table className={tbl.table}>
@@ -279,28 +365,7 @@ export const FileLibrary: React.FC<FileLibraryProps> = ({ onPick, pickable, file
                     <td className={`${tbl.td} text-slate-600 whitespace-nowrap`}>{entry.ownerName}</td>
                     <td className={`${tbl.td} text-slate-600 whitespace-nowrap`}>{inTrash ? `${daysLeft(entry.deletedAt!)} days` : dateLabel(entry.createdAt)}</td>
                     <td className={`${tbl.td} text-slate-600 whitespace-nowrap`}>{entry.kind === 'file' ? sizeLabel(entry.size) : '—'}</td>
-                    {!picking && (
-                      <td className={`${tbl.td} whitespace-nowrap text-right`}>
-                        {inTrash ? (
-                          <>
-                            <button type="button" className={iconBtn} title="Restore" aria-label={`Restore ${entry.name}`} onClick={() => run(() => library.restore([entry.id]), { text: 'Restored.' })}><RotateCcw className="w-4 h-4" /></button>
-                            <button type="button" className={iconBtn} title="Delete for good" aria-label={`Delete ${entry.name} for good`} onClick={() => setDialog({ kind: 'purge', ids: [entry.id] })}><Trash2 className="w-4 h-4" /></button>
-                          </>
-                        ) : (
-                          <>
-                            {entry.kind === 'file' && <button type="button" className={iconBtn} title="Download" aria-label={`Download ${entry.name}`} onClick={() => library.download(entry.id).catch((e) => setError(e.message))}><Download className="w-4 h-4" /></button>}
-                            {entry.canEdit && entry.kind === 'folder' && <button type="button" className={iconBtn} title="Who can see this" aria-label={`Share ${entry.name}`} onClick={() => setDialog({ kind: 'share', entry })}><Share2 className="w-4 h-4" /></button>}
-                            {entry.canEdit && (
-                              <>
-                                <button type="button" className={iconBtn} title="Rename" aria-label={`Rename ${entry.name}`} onClick={() => setDialog({ kind: 'rename', entry })}><Pencil className="w-4 h-4" /></button>
-                                <button type="button" className={iconBtn} title="Move to…" aria-label={`Move ${entry.name}`} onClick={() => setDialog({ kind: 'move', ids: [entry.id] })}><FolderInput className="w-4 h-4" /></button>
-                                <button type="button" className={iconBtn} title="Move to Trash" aria-label={`Move ${entry.name} to Trash`} onClick={() => remove([entry.id])}><Trash2 className="w-4 h-4" /></button>
-                              </>
-                            )}
-                          </>
-                        )}
-                      </td>
-                    )}
+                    {!picking && <td className={`${tbl.td} whitespace-nowrap text-right`}>{rowActions(entry)}</td>}
                   </tr>
                 ))}
               </tbody>
