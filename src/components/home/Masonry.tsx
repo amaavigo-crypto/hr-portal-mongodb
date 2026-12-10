@@ -13,7 +13,8 @@ const Cell: React.FC<{ gap: number; children: React.ReactNode }> = ({ gap, child
     const el = inner.current;
     if (!o || !el) return;
     const fit = () => {
-      const h = Math.ceil(el.getBoundingClientRect().height);
+      // offsetHeight is in layout px, like the grid rows; getBoundingClientRect is scaled by the app zoom and would come up short.
+      const h = el.offsetHeight;
       o.style.gridRowEnd = `span ${h > 0 ? h + gap : 1}`;
     };
     fit();

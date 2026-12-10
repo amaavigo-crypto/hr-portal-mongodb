@@ -276,8 +276,8 @@ export const LeaveBalanceCard: React.FC<{ refreshKey: number; onOpen: (t: Widget
             const total = Math.max(b.credited, b.balance + b.used + (b.pending || 0), 1);
             const pct = Math.max(0, Math.min(100, Math.round((b.balance / total) * 100)));
             return (
-              <li key={b.typeId} className="grid grid-cols-[6rem_1fr_5rem] items-center gap-2.5 text-xs">
-                <span className="truncate text-slate-900">{b.name}</span>
+              <li key={b.typeId} className="grid grid-cols-[minmax(6rem,11rem)_1fr_5rem] items-center gap-2.5 text-xs">
+                <span className="truncate text-slate-900" title={b.name}>{b.name}</span>
                 <span className="h-1.5 overflow-hidden rounded-full bg-slate-100" title={`${b.balance} of ${total} days left`}><span className="block h-full rounded-full bg-[#8b7df3]" style={{ width: `${pct}%` }} /></span>
                 <span className="text-right text-slate-800">{b.balance} / {total} days</span>
               </li>

@@ -44,7 +44,7 @@ export const HomeCard: React.FC<{
 /** Small tab row used inside cards. */
 export function Tabs<T extends string>({ value, onChange, items }: { value: T; onChange: (v: NoInfer<T>) => void; items: { value: NoInfer<T>; label: string; count?: number }[] }) {
   return (
-    <div className="flex gap-1 border-b border-slate-200 mb-3 overflow-x-auto" role="tablist">
+    <div className="flex gap-1 border-b border-slate-200 mb-3 overflow-x-auto overflow-y-hidden" role="tablist">
       {items.map((t) => {
         const on = t.value === value;
         return (
