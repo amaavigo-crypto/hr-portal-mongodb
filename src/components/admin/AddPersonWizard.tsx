@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Check, ChevronLeft, ChevronRight, Copy, Loader2, Plus, X } from 'lucide-react';
+import { Briefcase, Building2, Check, ChevronLeft, ChevronRight, Copy, Loader2, Plus, UserPlus, X } from 'lucide-react';
 import type { Department, User } from '../../types';
 import type { RoleDef } from '../../../shared/permissions';
 import { adminApi } from '../../services/adminService';
@@ -21,6 +21,7 @@ const ghostBtn = 'inline-flex items-center gap-1.5 h-10 rounded-xl border border
 const arrowBtn = 'w-10 h-10 rounded-xl border border-slate-200 bg-white flex items-center justify-center text-slate-700 hover:bg-slate-50 disabled:opacity-35 disabled:cursor-default cursor-pointer';
 
 const STEPS = ['Add a person', 'Role Overview', 'Organization Details'] as const;
+const STEP_ICONS = [UserPlus, Briefcase, Building2];
 const SALUTATIONS = ['Mr', 'Ms', 'Mrs', 'Dr'];
 const FALLBACK_TYPES = ['Permanent', 'Probation', 'Contract', 'Intern', 'Trainee', 'Consultant', 'Part-time'];
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -170,18 +171,27 @@ export const AddPersonWizard: React.FC<{
   const last = step === STEPS.length - 1;
   return (
     <Shell title={STEPS[step]} onClose={onClose}>
-      {/* Step indicator */}
-      <ol className="mb-5 grid grid-cols-3" aria-label="Steps">
+      {/* Step indicator: three segment cards, each with an icon and a fill bar */}
+      <ol className="mb-5 grid grid-cols-3 gap-2 rounded-2xl bg-slate-100/80 p-1.5" aria-label="Steps">
         {STEPS.map((s, i) => {
-          const done = i < step; const on = i === step;
+          const done = i < step; const on = i === step; const Icon = STEP_ICONS[i];
           return (
-            <li key={s} className="relative flex flex-col items-center text-center">
-              {i > 0 && <span aria-hidden className={`absolute top-4 right-1/2 w-full h-0.5 ${i <= step ? 'bg-[#6A3DE8]' : 'bg-slate-200'}`} />}
+            <li key={s}>
               <button type="button" disabled={i > reached || busy} onClick={() => go(i)} aria-current={on ? 'step' : undefined}
-                className={`relative z-10 w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold border-2 cursor-pointer disabled:cursor-default ${done ? 'bg-[#6A3DE8] border-[#6A3DE8] text-white' : on ? 'bg-white border-[#6A3DE8] text-[#6A3DE8]' : 'bg-white border-slate-300 text-slate-400'}`}>
-                {done ? <Check className="w-4 h-4" /> : i + 1}
+                className={`group w-full h-full rounded-xl px-3 py-2.5 text-left transition cursor-pointer disabled:cursor-default ${on ? 'bg-white shadow-sm ring-1 ring-[#6A3DE8]/25' : done ? 'bg-white/60 hover:bg-white' : 'bg-transparent'}`}>
+                <span className="flex items-center gap-2.5">
+                  <span className={`shrink-0 w-8 h-8 rounded-lg flex items-center justify-center ${on ? 'bg-[#6A3DE8] text-white' : done ? 'bg-emerald-100 text-emerald-700' : 'bg-white text-slate-400'}`}>
+                    {done ? <Check className="w-4 h-4" /> : <Icon className="w-4 h-4" />}
+                  </span>
+                  <span className="min-w-0">
+                    <span className={`block text-[10px] font-semibold uppercase tracking-wider ${on ? 'text-[#6A3DE8]' : 'text-slate-400'}`}>{done ? 'Done' : `Step ${i + 1}`}</span>
+                    <span className={`block truncate text-xs font-bold ${on ? 'text-slate-900' : done ? 'text-slate-700' : 'text-slate-500'}`}>{s}</span>
+                  </span>
+                </span>
+                <span aria-hidden className="mt-2 block h-1 rounded-full bg-slate-200/80 overflow-hidden">
+                  <span className={`block h-full rounded-full transition-all duration-300 ${done ? 'w-full bg-emerald-500' : on ? 'w-1/2 bg-[#6A3DE8]' : 'w-0'}`} />
+                </span>
               </button>
-              <span className={`mt-1.5 text-[11px] font-bold ${on ? 'text-slate-900' : 'text-slate-500'}`}>{s}</span>
             </li>
           );
         })}
