@@ -403,8 +403,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
       {/* TOP BAR (desktop): brand, search everything, help, notifications, apps, account */}
       <header className="hidden lg:flex shrink-0 h-16 items-center gap-4 pr-5 bg-gradient-to-r from-[#211238] via-[#25143F] to-[#2A1748] border-b border-white/5 relative z-40">
         <div className="w-64 shrink-0 h-full flex items-center gap-2.5 pl-5">
-          <AmaavigoLogo size="md" variant="mark" theme="dark" height={30} className="shrink-0" />
-          <span className="text-[19px] font-bold tracking-tight text-white whitespace-nowrap">Amaavigo HR</span>
+          <span className="inline-flex items-center bg-white rounded-lg px-2 py-1 shadow-sm"><img src="/amaavigo-brand-tagline.png" alt="Amaavigo - Where Brand takes Flight" className="h-9 w-auto block" /></span>
         </div>
         <div className="flex-1 min-w-0 flex justify-center">
           <div className="relative w-full max-w-[38rem] min-w-0">
@@ -566,7 +565,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
             {/* Platform Brand Header */}
             <div className="px-4 pt-4 pb-2 flex flex-col gap-3 shrink-0 lg:pt-3">
               <div className="flex items-center justify-between lg:hidden">
-                <div className="flex items-center gap-2.5 min-w-0 lg:hidden"><AmaavigoLogo size="md" variant="mark" theme="dark" height={26} className="shrink-0" /><div className="text-[15px] font-bold tracking-tight text-white">Amaavigo HR</div></div>
+                <div className="flex items-center gap-2.5 min-w-0 lg:hidden"><span className="inline-flex items-center bg-white rounded-lg px-2 py-1 shadow-sm"><img src="/amaavigo-brand-tagline.png" alt="Amaavigo - Where Brand takes Flight" className="h-8 w-auto block" /></span></div>
                 
                 <div className="flex items-center space-x-1">
                   {/* Mobile close button */}
