@@ -1,4 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { LayoutGroup, motion, useReducedMotion } from 'motion/react';
+import { ChevronDown, ChevronUp } from 'lucide-react';
+import { EmployeeQuickView } from './EmployeeQuickView';
 import { FilePreview } from './FilePreview';
 import { ArrowLeft, ArrowRight, Briefcase, Building2, CalendarDays, ChevronLeft, ChevronRight, Download, Eye, EyeOff, IdCard, Image as ImageIcon, LayoutGrid, List, MapPin, Plus, RefreshCw, Search, UserPlus, Users, UserCheck } from 'lucide-react';
 import { lifecycleService } from '../../services/lifecycleService';
@@ -13,7 +16,7 @@ import { UserModal } from '../AdminModule';
 import { PHOTO_EVENT } from '../../utils/profilePhoto';
 import './employee360.css';
 
-interface Person { uid: string; name: string; empId: string; department: string; title: string; active: boolean; managerName: string; joinDate: string; email: string; location?: string; onLeave?: boolean | null; onProbation?: boolean | null }
+interface Person { uid: string; name: string; empId: string; department: string; title: string; active: boolean; managerName: string; managerUid?: string; directReports?: number; joinDate: string; email: string; location?: string; onLeave?: boolean | null; onProbation?: boolean | null }
 interface DirectoryData { people: Person[]; today: string; canSeeLeave: boolean; canSeeProbation: boolean }
 const PAGE_SIZE = 12;
 type Status = 'all' | 'active' | 'inactive' | 'leave' | 'probation';
@@ -166,6 +169,9 @@ export const Employee360Page: React.FC<{ currentUser: User }> = ({ currentUser }
   const [view, setView] = useState<'grid' | 'list'>('grid');
   const [page, setPage] = useState(1);
   const [open, setOpen] = useState<Person | null>(null);
+  const [expandedUid, setExpandedUid] = useState<string | null>(null);
+  const reducedMotion = useReducedMotion();
+  const toggleExpanded = (uid: string) => setExpandedUid(prev => prev === uid ? null : uid);
   const [photos, setPhotos] = useState<Record<string,string>>({});
   const [adding, setAdding] = useState(false);
   const [flash, setFlash] = useState('');
@@ -199,6 +205,7 @@ export const Employee360Page: React.FC<{ currentUser: User }> = ({ currentUser }
   const current = Math.min(page, pages);
   const visible = rows.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE);
   const visibleIds = JSON.stringify(visible.map(p => p.uid));
+  useEffect(() => { if (expandedUid && !JSON.parse(visibleIds).includes(expandedUid)) setExpandedUid(null); }, [visibleIds, expandedUid]);
   useEffect(() => {
     let alive = true;
     setPhotos({});
@@ -231,12 +238,35 @@ export const Employee360Page: React.FC<{ currentUser: User }> = ({ currentUser }
       {filters.map(f=><select className="e360-control" key={f.label} aria-label={f.label} value={f.value} onChange={e=>change(()=>f.set(e.target.value))}><option value="">{f.label}</option>{f.items.map(v=><option key={v} value={v}>{v}</option>)}</select>)}
       <select className="e360-control" aria-label="Employment status" value={status} onChange={e=>change(()=>setStatus(e.target.value as Status))}><option value="all">All statuses</option><option value="active">Active</option><option value="inactive">Inactive</option>{data?.canSeeLeave&&<option value="leave">On leave</option>}{data?.canSeeProbation&&<option value="probation">Probation</option>}</select>
       <div className="e360-tools"><button type="button" className="e360-icon-button" aria-label="Refresh employees" title="Refresh employees" disabled={loading} onClick={reload}><RefreshCw size={19} className={loading?'animate-spin':''}/></button><button type="button" className="e360-icon-button" aria-label="Export filtered employees as CSV" title="Export CSV" disabled={!rows.length||loading} onClick={()=>downloadCsv(rows)}><Download size={18}/></button>
-      <div className="e360-view" role="group" aria-label="Directory layout"><button type="button" aria-pressed={view==='grid'} aria-label="Grid view" title="Grid view" onClick={()=>setView('grid')}><LayoutGrid size={19}/></button><button type="button" aria-pressed={view==='list'} aria-label="List view" title="List view" onClick={()=>setView('list')}><List size={20}/></button></div></div>
+      <div className="e360-view" role="group" aria-label="Directory layout"><button type="button" aria-pressed={view==='grid'} aria-label="Grid view" title="Grid view" onClick={()=>setView('grid')}><LayoutGrid size={19}/></button><button type="button" aria-pressed={view==='list'} aria-label="List view" title="List view" onClick={()=>{setExpandedUid(null);setView('list');}}><List size={20}/></button></div></div>
     </div>
     <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500"><span aria-live="polite">{data ? `${rows.length} of ${people.length} employees` : loading ? 'Loading employees…' : 'Employees unavailable'}</span>{(q||dept||title||location||status!=='all')&&<button className="e360-text-link" type="button" onClick={clear}>Clear filters</button>}</div>
     {!data&&loading&&<div className="e360-grid" role="status" aria-label="Loading employees">{Array.from({length:6},(_,i)=><div className="e360-employee-card h-[196px] animate-pulse" key={i}><div className="flex gap-4"><div className="h-20 w-20 rounded-full bg-slate-100"/><div className="flex-1 space-y-3"><div className="h-4 w-3/4 rounded bg-slate-100"/>{[0,1,2,3].map(n=><div key={n} className="h-3 w-2/3 rounded bg-slate-100"/>)}</div></div></div>)}</div>}
     {data&&rows.length===0&&<div className="e360-empty"><Users size={38} className="mx-auto mb-3 text-violet-300"/><h2 className="font-semibold text-slate-900">No employees found</h2><p className="mt-1 text-sm text-slate-500">Try a different search or clear the filters.</p><button type="button" className="e360-text-link mt-3" onClick={clear}>Clear filters</button></div>}
-    {data&&rows.length>0&&(view==='grid'?<div className="e360-grid">{visible.map(p=><article key={p.uid} className="e360-employee-card"><div className="flex items-start gap-4 min-w-0"><div className="e360-avatar"><Avatar name={p.name} size="xl" photo={photos[p.uid]}/></div><div className="min-w-0 flex-1"><div className="flex items-start flex-wrap justify-between gap-1.5"><h2 className="min-w-0 text-[16px] font-bold leading-snug text-[#24173e] break-words">{p.name}</h2>{statusBadge(p)}</div><dl className="mt-3 space-y-1.5">{[{icon:IdCard,label:'Employee code',value:p.empId},{icon:Briefcase,label:'Designation',value:p.title},{icon:Building2,label:'Department',value:p.department},{icon:MapPin,label:'Location',value:p.location}].map(v=><div key={v.label} className="flex items-start gap-2.5 text-sm text-slate-700"><v.icon size={16} aria-hidden className="mt-0.5 shrink-0 text-[#75638f]"/><dt className="sr-only">{v.label}</dt><dd className="min-w-0 break-words">{v.value||'—'}</dd></div>)}</dl></div></div><button type="button" className="e360-profile-link" aria-label={`View profile of ${p.name}`} onClick={()=>setOpen(p)}>View profile <ArrowRight size={17}/></button></article>)}</div>:<div className="e360-table-wrap"><table className="e360-table"><thead><tr>{['Employee','Code','Designation','Department','Location','Manager','Joined','Status',''].map((v,i)=><th key={i} scope="col">{v||<span className="sr-only">Action</span>}</th>)}</tr></thead><tbody>{visible.map(p=><tr key={p.uid}><td><div className="flex items-center gap-2"><Avatar name={p.name} photo={photos[p.uid]}/><button type="button" className="font-semibold text-slate-900 hover:text-[#6050D0] text-left" onClick={()=>setOpen(p)}>{p.name}</button></div></td><td>{p.empId||'—'}</td><td>{p.title||'—'}</td><td>{p.department||'—'}</td><td>{p.location||'—'}</td><td>{p.managerName||'—'}</td><td>{p.joinDate?niceDate(p.joinDate):'—'}</td><td>{statusBadge(p)}</td><td><button type="button" className="e360-text-link" onClick={()=>setOpen(p)} aria-label={`View profile of ${p.name}`}>View <ArrowRight size={15}/></button></td></tr>)}</tbody></table></div>)}
+    {data&&rows.length>0&&(view==='grid'?<LayoutGroup><div className="e360-grid e360-interactive-grid">{visible.map(p=>{
+      const expanded = expandedUid === p.uid;
+      const manager = people.find(x=>x.uid===p.managerUid);
+      return <motion.article key={p.uid} layout={reducedMotion ? false : 'position'} transition={{layout:{duration:0.32,ease:[0.22,1,0.36,1]}}}
+        className={`e360-employee-card e360-interactive-card ${expanded?'e360-expanded-card':''}`}>
+        <div className={expanded?'e360-expanded-layout':''}>
+          <div className={expanded?'e360-expanded-person':'e360-card-main'}>
+            <button type="button" className="e360-card-toggle" aria-expanded={expanded} aria-label={`${expanded?'Collapse':'Expand'} ${p.name}`} aria-controls={expanded?`employee-quick-${p.uid}`:undefined} onClick={()=>toggleExpanded(p.uid)}>
+              <span className="flex items-start gap-4 min-w-0">
+                <span className="e360-avatar"><Avatar name={p.name} size="xl" photo={photos[p.uid]}/></span>
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-start flex-wrap justify-between gap-1.5"><span className="min-w-0 text-[16px] font-bold leading-snug text-[#24173e] break-words">{p.name}</span>{statusBadge(p)}</span>
+                  <span className="mt-3 flex flex-col gap-1.5">{[{icon:IdCard,label:'Employee code',value:p.empId},{icon:Briefcase,label:'Designation',value:p.title},{icon:Building2,label:'Department',value:p.department},{icon:MapPin,label:'Location',value:p.location},...(expanded?[{icon:CalendarDays,label:'Joined',value:p.joinDate?niceDate(p.joinDate):''}]:[])].map(v=><span key={v.label} className="flex items-start gap-2.5 text-sm text-slate-700"><v.icon size={16} aria-hidden className="mt-0.5 shrink-0 text-[#75638f]"/><span className="sr-only">{v.label}: </span><span className="min-w-0 break-words">{v.value||'—'}</span></span>)}</span>
+                </span>
+              </span>
+              <span className="e360-expand-indicator">{expanded?<><ChevronUp size={14}/> Collapse overview</>:<><ChevronDown size={14}/> Quick overview</>}</span>
+            </button>
+            {expanded&&<dl className="e360-quick-contact"><div><dt>Email</dt><dd>{p.email||'—'}</dd></div><div><dt>Reporting manager</dt><dd>{p.managerName||'Not assigned'}</dd></div></dl>}
+            <button type="button" className="e360-profile-link" aria-label={`View profile of ${p.name}`} onClick={()=>setOpen(p)}>{expanded?'View full profile':'View profile'} <ArrowRight size={17}/></button>
+          </div>
+          {expanded&&<EmployeeQuickView key={p.uid} id={`employee-quick-${p.uid}`} person={p} manager={manager} currentUser={currentUser} revision={revision}/>}
+        </div>
+      </motion.article>;
+    })}</div></LayoutGroup>:<div className="e360-table-wrap"><table className="e360-table"><thead><tr>{['Employee','Code','Designation','Department','Location','Manager','Joined','Status',''].map((v,i)=><th key={i} scope="col">{v||<span className="sr-only">Action</span>}</th>)}</tr></thead><tbody>{visible.map(p=><tr key={p.uid}><td><div className="flex items-center gap-2"><Avatar name={p.name} photo={photos[p.uid]}/><button type="button" className="font-semibold text-slate-900 hover:text-[#6050D0] text-left" onClick={()=>setOpen(p)}>{p.name}</button></div></td><td>{p.empId||'—'}</td><td>{p.title||'—'}</td><td>{p.department||'—'}</td><td>{p.location||'—'}</td><td>{p.managerName||'—'}</td><td>{p.joinDate?niceDate(p.joinDate):'—'}</td><td>{statusBadge(p)}</td><td><button type="button" className="e360-text-link" onClick={()=>setOpen(p)} aria-label={`View profile of ${p.name}`}>View <ArrowRight size={15}/></button></td></tr>)}</tbody></table></div>)}
     {rows.length>0&&<footer className="e360-pagination"><span>Showing {(current-1)*PAGE_SIZE+1}–{Math.min(current*PAGE_SIZE, rows.length)} of {rows.length}</span><div className="flex items-center gap-2"><button type="button" className="e360-icon-button" aria-label="Previous page" disabled={current===1} onClick={()=>setPage(current-1)}><ChevronLeft size={18}/></button><span>Page {current} of {pages}</span><button type="button" className="e360-icon-button" aria-label="Next page" disabled={current===pages} onClick={()=>setPage(current+1)}><ChevronRight size={18}/></button></div></footer>}
     {adding&&canAdd&&<UserModal user={null} currentUser={currentUser} departments={departmentsForAdd} roles={roles} onClose={()=>{setAdding(false);reload();}} onDone={msg=>{setAdding(false);setFlash(msg);clear();reload();}}/>}
   </section>;

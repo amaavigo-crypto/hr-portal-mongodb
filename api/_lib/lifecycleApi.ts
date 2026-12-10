@@ -756,6 +756,21 @@ async function directory(w: Who, q: any): Promise<Result> {
   })) });
 }
 
+/** Employee 360 quick view: status only, never government ID numbers or file contents. */
+async function directoryDocumentSummary(w: Who, q: any): Promise<Result> {
+  if (!canSeeProfiles(w)) return fail(403, 'You cannot open Employee 360.');
+  const uid = str(q?.uid, 128);
+  if (!uid) return fail(400, 'Choose an employee.');
+  if (!(await personByUid(w.cid, uid))) return fail(404, 'Employee not found.');
+  const snap = await db().collection('employeeIdentities').where('companyId', '==', w.cid).where('uid', '==', uid).get();
+  const have = new Map<string, IdentityDoc>(snap.docs.map((d: any) => [String(d.data().type), d.data() as IdentityDoc]));
+  return ok({ items: IDENTITY_TYPES.map(t => {
+    const d = have.get(t.key);
+    const status = d?.status === 'PENDING' ? 'pending' : d?.number ? 'recorded' : 'missing';
+    return { type: t.key, label: t.label, status };
+  }) });
+}
+
 /** Return only requested, same-company profile photos; cap each batch to keep responses small. */
 async function directoryPhotos(w: Who, q: any): Promise<Result> {
   if (!canSeeProfiles(w)) return fail(403, 'You cannot open Employee 360.');
@@ -1471,6 +1486,7 @@ export async function routeLifecycle(r: LifecycleRequestIn): Promise<Result> {
       case 'profile-photo-save': return POST ? await profilePhotoSave(w, body) : wrong;
       case 'directory': return GET ? await directory(w, r.query) : wrong;
       case 'directory-photos': return GET ? await directoryPhotos(w, r.query) : wrong;
+      case 'directory-document-summary': return GET ? await directoryDocumentSummary(w, r.query) : wrong;
       case 'set-manager': return POST ? await setManager(w, body) : wrong;
       case 'set-emp-id': return POST ? await setEmpId(w, body) : wrong;
       default: return wrong;

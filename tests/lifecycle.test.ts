@@ -506,4 +506,20 @@ assert.equal((await call(FOREIGN, 'GET', 'profile', {}, { uid: 'u_emp' })).statu
   assert.deepEqual(foreign.photos,{});
 }
 
+// Quick overview never returns identity numbers and retains existing tenant/profile permission boundaries.
+{
+  const uid='u_emp';
+  fdb.seed('employeeIdentities', CID+'__'+uid+'__PAN', {companyId:CID,uid,type:'PAN',number:'ABCDE1234F',status:'APPROVED'});
+  fdb.seed('employeeIdentities', CID+'__'+uid+'__PASSPORT', {companyId:CID,uid,type:'PASSPORT',pendingNumber:'A1234567',status:'PENDING'});
+  const result=await ok(HR,'GET','directory-document-summary',{}, {uid});
+  assert.equal(result.items.find((i:any)=>i.type==='PAN').status,'recorded');
+  assert.equal(result.items.find((i:any)=>i.type==='PASSPORT').status,'pending');
+  assert.equal(result.items.find((i:any)=>i.type==='AADHAAR').status,'missing');
+  assert.ok(result.items.every((i:any)=>Object.keys(i).sort().join(',')==='label,status,type'));
+  assert.ok(!JSON.stringify(result).includes('ABCDE1234F'));
+  assert.equal((await call(EMP,'GET','directory-document-summary',{}, {uid})).status,403);
+  assert.equal((await call(FOREIGN,'GET','directory-document-summary',{}, {uid})).status,404);
+  assert.equal((await call(HR,'GET','directory-document-summary',{}, {})).status,400);
+}
+
 console.log('lifecycle tests passed');
