@@ -33,6 +33,7 @@ import {
   type ClearanceDept, type ClearanceItem, type ExitReason, type ExitStatus, type LetterTemplate, type TaskAssignee, type TaskKind, type TaskTemplate,
 } from '../../shared/lifecycleEngine.js';
 import { toNameCase } from '../../shared/nameCase.js';
+import { MAX_LETTER_HTML, MAX_LETTER_TEXT, letterFormat, renderHtmlTemplate, sanitizeLetterHtml } from '../../shared/letterHtml.js';
 
 export interface LifecycleRequestIn {
   method: string;
@@ -119,10 +120,13 @@ function cleanSettings(raw: any): LifecycleSettings {
   used.clear();
   const letters = (Array.isArray(raw?.letters) ? raw.letters : []).slice(0, 30).map((l: any, i: number): LetterTemplate => {
     const name = str(l?.name, 80);
-    const body = String(l?.body ?? '').slice(0, 20000);
+    const format = letterFormat(l?.format);
+    const raw = String(l?.body ?? '');
+    if (format === 'html' && raw.length > MAX_LETTER_HTML) throw new LcError(400, `The HTML of "${name || `letter ${i + 1}`}" is too large (up to ${Math.round(MAX_LETTER_HTML / 1000)} KB).`);
+    const body = format === 'html' ? sanitizeLetterHtml(raw) : raw.slice(0, MAX_LETTER_TEXT);
     if (!name || !body.trim()) throw new LcError(400, `Letter ${i + 1} needs a name and some text.`);
     const kind = (['OFFER', 'APPOINTMENT', 'EXPERIENCE', 'RELIEVING', 'CUSTOM'] as const).includes(l?.kind) ? l.kind : 'CUSTOM';
-    return { id: uniq(idOf(str(l?.id, 30) || name, `l${i + 1}`)), kind, name, body };
+    return { id: uniq(idOf(str(l?.id, 30) || name, `l${i + 1}`)), kind, name, body, ...(format === 'html' ? { format } : {}) };
   });
   if (!tpl.length || !clr.length || !letters.length) throw new LcError(400, 'Keep at least one onboarding task, one clearance department and one letter.');
   const nd = Number(raw?.noticeDays);
@@ -606,6 +610,8 @@ export interface LetterDoc {
   number: string;
   recipient: string;
   text: string;
+  /** 'html' when issued from an HTML template; missing means plain text. */
+  format?: 'text' | 'html';
   issuedBy: string;
   issuedAt: string;
 }
@@ -649,14 +655,15 @@ async function letterPreview(w: Who, body: any): Promise<Result> {
   });
   const values = { ...auto, ...typed };
   if (!uid && str(body?.recipient, 120)) values.employee_name = values.employee_name || toNameCase(str(body.recipient, 120));
-  const r = renderTemplate(tpl.body, values);
+  const html = tpl.format === 'html';
+  const r = html ? renderHtmlTemplate(tpl.body, values) : renderTemplate(tpl.body, values);
   const warnings: string[] = [];
   if (uid && ['EXPERIENCE', 'RELIEVING'].includes(tpl.kind)) {
     const e = await loadExit(w.cid, uid);
     if (!e || !['APPROVED', 'COMPLETED'].includes(e.status)) warnings.push('This person has no accepted exit yet, so the last working day is blank.');
     else if (tpl.kind === 'RELIEVING' && e.status !== 'COMPLETED') warnings.push('The exit is not completed yet (clearance may be pending).');
   }
-  return ok({ text: r.text, missing: r.missing, values, fields: fieldsIn(tpl.body), warnings, catalog: MERGE_FIELDS });
+  return ok({ text: r.text, format: html ? 'html' : 'text', missing: r.missing, values, fields: fieldsIn(tpl.body), warnings, catalog: MERGE_FIELDS });
 }
 
 async function letterIssue(w: Who, body: any): Promise<Result> {
@@ -669,7 +676,10 @@ async function letterIssue(w: Who, body: any): Promise<Result> {
   const recipient = (uid ? (await personByUid(w.cid, uid))?.name : '') || toNameCase(str(body?.recipient, 120));
   if (!recipient) return fail(400, 'Enter the name of the person this letter is for.');
   // HR may have edited the wording in the preview; otherwise use what the template produces
-  const edited = typeof body?.text === 'string' && body.text.trim() ? String(body.text).slice(0, 30000) : '';
+  const html = tpl.format === 'html';
+  const rawEdit = typeof body?.text === 'string' && body.text.trim() ? String(body.text) : '';
+  if (html && rawEdit.length > MAX_LETTER_HTML) return fail(400, 'The letter HTML is too large.');
+  const edited = !rawEdit ? '' : html ? sanitizeLetterHtml(rawEdit) : rawEdit.slice(0, 30000);
   const text = edited || prev.json.text;
   if (!edited && prev.json.missing.length && body?.allowMissing !== true) return fail(409, `Fill these in first: ${prev.json.missing.join(', ')}.`);
   if (/\{\{[a-z0-9_]+\}\}/i.test(text) && body?.allowMissing !== true) return fail(409, 'The letter still has {{fields}} that are not filled in.');
@@ -679,7 +689,7 @@ async function letterIssue(w: Who, body: any): Promise<Result> {
   const seq = existing.docs.filter((d: any) => String(d.get('number') || '').startsWith(`${prefix}/${year}/`)).length + 1;
   const number = `${prefix}/${year}/${String(seq).padStart(4, '0')}`;
   const doc: LetterDoc = {
-    companyId: w.cid, uid, templateId: tpl.id, kind: tpl.kind, title: tpl.name, number, recipient, text, issuedBy: await actorOf(w), issuedAt: nowIso(),
+    companyId: w.cid, uid, templateId: tpl.id, kind: tpl.kind, title: tpl.name, number, recipient, text, ...(html ? { format: 'html' as const } : {}), issuedBy: await actorOf(w), issuedAt: nowIso(),
   };
   const ref = db().collection('lifecycleLetters').doc();
   await ref.set(clean(doc));
@@ -687,7 +697,7 @@ async function letterIssue(w: Who, body: any): Promise<Result> {
 }
 
 const letterRow = (id: string, d: LetterDoc, withText: boolean) => ({
-  id, number: d.number, title: d.title, kind: d.kind, recipient: d.recipient, uid: d.uid, issuedBy: d.issuedBy, issuedAt: d.issuedAt, ...(withText ? { text: d.text } : {}),
+  id, number: d.number, title: d.title, kind: d.kind, recipient: d.recipient, uid: d.uid, issuedBy: d.issuedBy, issuedAt: d.issuedAt, format: d.format || 'text', ...(withText ? { text: d.text } : {}),
 });
 
 async function lettersList(w: Who, q: any): Promise<Result> {

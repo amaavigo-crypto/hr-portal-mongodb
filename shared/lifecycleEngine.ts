@@ -115,6 +115,8 @@ export interface LetterTemplate {
   kind: 'OFFER' | 'APPOINTMENT' | 'EXPERIENCE' | 'RELIEVING' | 'CUSTOM';
   name: string;
   body: string;
+  /** 'html': body is an HTML document (merge values are escaped). Missing means plain text. */
+  format?: 'text' | 'html';
 }
 
 export const MERGE_FIELDS: { key: string; label: string; source: 'auto' | 'manual' }[] = [

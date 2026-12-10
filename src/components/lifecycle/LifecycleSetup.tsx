@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { lifecycleService } from '../../services/lifecycleService';
 import { ASSIGNEE_LABEL, TASK_KIND_LABEL } from '../../../shared/lifecycleEngine';
 import { Card, Field, Notice, btnDanger, btnGhost, btnPrimary, input, useRunner } from '../leave/ui';
+import { MAX_LETTER_HTML, htmlToText, textToHtml } from '../../../shared/letterHtml';
+import { LetterFrame } from './LetterFrame';
 
 /** Onboarding task templates, no-dues departments, notice days and letter wording. */
 export const LifecycleSetup: React.FC<{ onSaved: () => void }> = ({ onSaved }) => {
@@ -15,6 +17,17 @@ export const LifecycleSetup: React.FC<{ onSaved: () => void }> = ({ onSaved }) =
   const upd = (key: 'taskTemplates' | 'clearance' | 'letters', i: number, patch: any) => set({ [key]: s[key].map((x: any, j: number) => (j === i ? { ...x, ...patch } : x)) });
   const letter = s.letters.find((l: any) => l.id === letterId) || s.letters[0];
   const li = s.letters.indexOf(letter);
+  const isHtml = letter?.format === 'html';
+  const setFormat = (format: 'text' | 'html') => {
+    if (format === (isHtml ? 'html' : 'text')) return;
+    if (format === 'html') upd('letters', li, { format: 'html', body: textToHtml(letter.body) });
+    else if (window.confirm('Switch to plain text? The design is removed and only the words are kept.')) upd('letters', li, { format: undefined, body: htmlToText(letter.body) });
+  };
+  const uploadHtml = (file?: File) => {
+    if (!file) return;
+    if (file.size > MAX_LETTER_HTML) { window.alert(`That file is too large. HTML templates can be up to ${Math.round(MAX_LETTER_HTML / 1000)} KB.`); return; }
+    file.text().then((body) => upd('letters', li, { format: 'html', body }));
+  };
 
   return (
     <div className="space-y-4">
@@ -57,7 +70,28 @@ export const LifecycleSetup: React.FC<{ onSaved: () => void }> = ({ onSaved }) =
           <Field label="Name"><input className={input} value={letter.name} onChange={(e) => upd('letters', li, { name: e.target.value })} /></Field>
           {s.letters.length > 1 && <button className={btnDanger} onClick={() => { const rest = s.letters.filter((_: any, j: number) => j !== li); set({ letters: rest }); setLetterId(rest[0].id); }}>Delete</button>}
         </div>
-        <textarea className={`${input} font-mono text-xs leading-5`} rows={16} value={letter.body} onChange={(e) => upd('letters', li, { body: e.target.value })} />
+        <div className="flex flex-wrap items-center gap-2 mb-2">
+          <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5" role="group" aria-label="Template format">
+            {(['text', 'html'] as const).map((f) => (
+              <button key={f} type="button" aria-pressed={(isHtml ? 'html' : 'text') === f} onClick={() => setFormat(f)}
+                className={`px-3 py-1 rounded-md text-xs font-bold cursor-pointer ${(isHtml ? 'html' : 'text') === f ? 'bg-[#F1ECFE] text-[#6A3DE8]' : 'text-slate-500 hover:text-slate-800'}`}>{f === 'text' ? 'Plain text' : 'HTML'}</button>
+            ))}
+          </div>
+          {isHtml && (
+            <label className={`${btnGhost} cursor-pointer`}>Upload .html file
+              <input type="file" accept=".html,.htm,text/html" className="hidden" onChange={(e) => { uploadHtml(e.target.files?.[0]); e.target.value = ''; }} />
+            </label>
+          )}
+          {isHtml && <span className="text-[11px] text-slate-500">Scripts and forms are removed when saved. Letters print with this layout ("Save as PDF").</span>}
+        </div>
+        {isHtml ? (
+          <div className="grid gap-3 lg:grid-cols-2">
+            <textarea className={`${input} font-mono text-xs leading-5`} rows={24} spellCheck={false} aria-label="Letter HTML" value={letter.body} onChange={(e) => upd('letters', li, { body: e.target.value })} />
+            <LetterFrame html={letter.body} height={520} />
+          </div>
+        ) : (
+          <textarea className={`${input} font-mono text-xs leading-5`} rows={16} value={letter.body} onChange={(e) => upd('letters', li, { body: e.target.value })} />
+        )}
         <p className="text-[11px] text-slate-500 mt-2">Merge fields: {r.catalog.map((c: any) => `{{${c.key}}}`).join('  ')}. Any other {'{{name}}'} you type becomes a blank to fill when issuing.</p>
       </Card>
 
