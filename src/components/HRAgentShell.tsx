@@ -357,7 +357,7 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
   const authLabel = hasTalentAccess && hasDocGovAccess ? 'All Modules' : hasTalentAccess ? 'Talent Acquisition' : hasDocGovAccess ? 'Document Version Control' : 'Employee Portal';
 
   return (
-    <div className="h-screen w-full bg-[#F8FAFC] flex flex-col font-sans text-slate-900 overflow-hidden">
+    <div className="app-zoom h-screen w-full bg-[#F8FAFC] flex flex-col font-sans text-slate-900 overflow-hidden">
       {/* MOBILE TOP BAR (Only visible on small screens to toggle sidebar) */}
       <div className="lg:hidden bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between sticky top-0 z-30 shadow-2xs shrink-0">
         <div className="flex items-center space-x-3">
@@ -1059,8 +1059,6 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
           <main
             id="hr-agent-right-workspace"
             className="flex-1 min-h-0 min-w-0 overflow-y-auto bg-[#F8FAFC]"
-            // Home and Hiring Pipeline are already built at the compact size; every other screen is scaled to match them.
-            style={activeModule === 'home' || isHiringModule(activeModule) ? undefined : { zoom: 0.86 }}
           >
             {children}
           </main>

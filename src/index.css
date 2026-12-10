@@ -44,6 +44,11 @@
   --color-brand-500: #7B6DDD; --color-brand-600: #6050D0; --color-brand-700: #5142B5; --color-brand-800: #433793; --color-brand-900: #382F75; --color-brand-950: #221C47;
 }
 
+/* The signed-in app is drawn at 80% on desktop so more fits on screen; the height is stretched back to fill the window. */
+@media (min-width: 1024px) {
+  .app-zoom { zoom: 0.8; height: calc(100vh / 0.8); }
+}
+
 /* Workspace tabs bar under the top bar */
 .ws-tab { transition: background-color .15s, color .15s, box-shadow .15s; }
 .ws-tab-active { background: linear-gradient(90deg, #6A3DE8 0%, #7C4DF0 100%); color: #fff; box-shadow: 0 4px 12px -4px rgba(106, 61, 232, 0.55); }
