@@ -28,7 +28,7 @@ const PROFILE_TABS: { key: ProfileTab; label: string }[] = [
 const EXISTING: Record<string, { label: string; open: (go: (m: HRAgentModule) => void) => void }> = {
 };
 
-export const EmployeeModule: React.FC<{ currentUser: User; canPick?: boolean; onOpenModule: (m: HRAgentModule) => void }> = ({ canPick = false, onOpenModule }) => {
+export const EmployeeModule: React.FC<{ currentUser: User; canPick?: boolean; onOpenModule: (m: HRAgentModule) => void }> = ({ currentUser, canPick = false, onOpenModule }) => {
   const { section } = employeeNav.useNav();
   const [pickedUid, setPickedUid] = useState<string | undefined>(undefined);
   const [tab, setTab] = useState<'Transaction' | 'Reports'>('Transaction');
@@ -42,7 +42,7 @@ export const EmployeeModule: React.FC<{ currentUser: User; canPick?: boolean; on
 
   return (
     <div className="flex-1 overflow-y-auto">
-      <div className="max-w-5xl mx-auto w-full p-4 md:p-6 space-y-4">
+      <div className={`${entry?.key === 'all360' ? 'max-w-[1600px]' : 'max-w-5xl'} mx-auto w-full p-4 md:p-6 space-y-4`}>
         {!entry && (
           <div>
             <div className="flex gap-4 border-b border-slate-200 mb-4" role="tablist">
@@ -85,7 +85,7 @@ export const EmployeeModule: React.FC<{ currentUser: User; canPick?: boolean; on
             </div>
           </div>
         )}
-        {entry?.key === 'all360' && canPick && <Employee360Page />}
+        {entry?.key === 'all360' && canPick && <Employee360Page key={currentUser.companyId} currentUser={currentUser} />}
         {entry?.key === 'weekoff' && <WeekoffReportPage />}
         {entry?.key === 'biometric' && canPick && <BiometricReportPage />}
         {entry?.key === 'exitclearance' && <ExitClearanceReportPage />}

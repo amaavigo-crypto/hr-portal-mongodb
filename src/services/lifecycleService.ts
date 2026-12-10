@@ -72,7 +72,8 @@ export const lifecycleService = {
   separationFile: (uid?: string) => get('separation-file', { uid }),
   deleteSeparationFile: (uid?: string) => post('separation-file-delete', { uid }),
   // directory
-  directory: (all = false) => get('directory', { all: all ? '1' : undefined }),
+  directory: (all = false, overview = false) => get('directory', { all: all ? '1' : undefined, overview: overview ? '1' : undefined }),
+  directoryPhotos: (uids: string[]) => get<{ photos: Record<string, string> }>('directory-photos', { uids: uids.join(',') }),
   setManager: (uid: string, managerUid: string) => post('set-manager', { uid, managerUid }),
   /** Drop a hand-picked manager: the person reports to their department's head again. */
   useDepartmentHead: (uid: string) => post('set-manager', { uid, auto: true }),
