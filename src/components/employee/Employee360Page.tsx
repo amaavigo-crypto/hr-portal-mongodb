@@ -1,17 +1,32 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { LayoutGroup, motion, useReducedMotion } from 'motion/react';
+import { ChevronDown, ChevronUp } from 'lucide-react';
+import { EmployeeQuickView } from './EmployeeQuickView';
 import { FilePreview } from './FilePreview';
-import { ArrowLeft, Download, Eye, EyeOff, Image as ImageIcon, Search } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Briefcase, Building2, CalendarDays, ChevronLeft, ChevronRight, Download, Eye, EyeOff, IdCard, Image as ImageIcon, LayoutGrid, List, MapPin, Plus, RefreshCw, Search, UserPlus, Users, UserCheck } from 'lucide-react';
 import { lifecycleService } from '../../services/lifecycleService';
 import { maskIdentity } from '../../../shared/employeeIdentity';
 import { PERSONAL_FIELDS, PERSONAL_GROUPS } from '../../../shared/employeePersonal';
-import { Card, Notice, Segmented, btnGhost, input, niceDate } from '../leave/ui';
+import { Card, Notice, btnGhost, niceDate } from '../leave/ui';
+import { Avatar } from '../home/parts';
+import type { User, Department } from '../../types';
+import { hasPerm, type RoleDef } from '../../../shared/permissions';
+import { subscribeToDepartments, subscribeToRoles } from '../../services/adminService';
+import { UserModal } from '../AdminModule';
+import { PHOTO_EVENT } from '../../utils/profilePhoto';
+import './employee360.css';
 
-interface Person { uid: string; name: string; empId: string; department: string; title: string; active: boolean; managerName: string; joinDate: string; email: string }
+interface Person { uid: string; name: string; empId: string; department: string; title: string; active: boolean; managerName: string; managerUid?: string; directReports?: number; joinDate: string; email: string; location?: string; onLeave?: boolean | null; onProbation?: boolean | null }
+interface DirectoryData { people: Person[]; today: string; canSeeLeave: boolean; canSeeProbation: boolean }
+const PAGE_SIZE = 12;
+type Status = 'all' | 'active' | 'inactive' | 'leave' | 'probation';
+const statusOf = (p: Person) => !p.active ? 'Inactive' : p.onLeave ? 'On leave' : p.onProbation ? 'Probation' : 'Active';
+const statusTone = (p: Person) => !p.active ? 'inactive' : p.onLeave ? 'leave' : p.onProbation ? 'probation' : 'active';
 
-const csvCell = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+const csvCell = (v: unknown) => { let s = String(v ?? ''); if (/^[\s]*[=+@-]/.test(s)) s = "'" + s; return `"${s.replace(/"/g, '""')}"`; };
 function downloadCsv(rows: Person[]) {
-  const head = ['Employee Code', 'Name', 'Department', 'Title', 'Reporting Manager', 'Joining Date', 'Status'];
-  const lines = [head.map(csvCell).join(','), ...rows.map((p) => [p.empId, p.name, p.department, p.title, p.managerName, p.joinDate, p.active ? 'Active' : 'Inactive'].map(csvCell).join(','))];
+  const head = ['Employee Code', 'Name', 'Department', 'Title', 'Reporting Manager', 'Joining Date', 'Location', 'Status'];
+  const lines = [head.map(csvCell).join(','), ...rows.map((p) => [p.empId, p.name, p.department, p.title, p.managerName, p.joinDate, p.location || '', statusOf(p)].map(csvCell).join(','))];
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob(['﻿' + lines.join('\n')], { type: 'text/csv' }));
   a.download = 'employees.csv';
@@ -140,54 +155,120 @@ const Detail: React.FC<{ person: Person; onBack: () => void }> = ({ person, onBa
   );
 };
 
-/** Employee 360: HR and admins find anyone and see everything held about them. */
-export const Employee360Page: React.FC = () => {
-  const [people, setPeople] = useState<Person[] | null>(null);
+/** Directory landing: all detail actions still use the original Employee 360 profile. */
+export const Employee360Page: React.FC<{ currentUser: User }> = ({ currentUser }) => {
+  const [data, setData] = useState<DirectoryData | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [revision, setRevision] = useState(0);
   const [q, setQ] = useState('');
-  const [status, setStatus] = useState<'active' | 'all'>('active');
+  const [status, setStatus] = useState<Status>('active');
   const [dept, setDept] = useState('');
+  const [title, setTitle] = useState('');
+  const [location, setLocation] = useState('');
+  const [view, setView] = useState<'grid' | 'list'>('grid');
+  const [page, setPage] = useState(1);
   const [open, setOpen] = useState<Person | null>(null);
+  const [expandedUid, setExpandedUid] = useState<string | null>(null);
+  const reducedMotion = useReducedMotion();
+  const toggleExpanded = (uid: string) => setExpandedUid(prev => prev === uid ? null : uid);
+  const [photos, setPhotos] = useState<Record<string,string>>({});
+  const [adding, setAdding] = useState(false);
+  const [flash, setFlash] = useState('');
+  const [departmentsForAdd, setDepartmentsForAdd] = useState<Department[]>([]);
+  const [roles, setRoles] = useState<RoleDef[]>([]);
+  const canAdd = hasPerm(currentUser.perms, 'users.manage');
+  const reload = () => setRevision(n => n + 1);
 
-  useEffect(() => { lifecycleService.directory(true).then((r) => setPeople(r.people)).catch((e) => setErr(e?.message || 'Could not load employees.')); }, []);
-  const departments = useMemo(() => [...new Set((people || []).map((p) => p.department).filter(Boolean))].sort(), [people]);
+  useEffect(() => {
+    let alive = true;
+    setLoading(true); setErr(null);
+    lifecycleService.directory(true, true).then((r: DirectoryData) => { if (alive) setData(r); }).catch(e => { if (alive) setErr(e?.message || 'Could not load employees.'); }).finally(() => { if (alive) setLoading(false); });
+    return () => { alive = false; };
+  }, [revision, currentUser.companyId]);
+  useEffect(() => {
+    if (!canAdd || !adding) return;
+    setDepartmentsForAdd([]); setRoles([]);
+    const stopD = subscribeToDepartments(setDepartmentsForAdd);
+    const stopR = subscribeToRoles(setRoles);
+    return () => { stopD(); stopR(); };
+  }, [canAdd, adding, currentUser.companyId]);
+  useEffect(() => { const changed = () => setRevision(n => n + 1); window.addEventListener(PHOTO_EVENT, changed); return () => window.removeEventListener(PHOTO_EVENT, changed); }, []);
+
+  const people = useMemo(() => data?.people || [], [data]);
+  const options = (field: 'department' | 'title' | 'location') => [...new Set(people.map(p => p[field] || '').filter(Boolean))].sort((a,b) => a.localeCompare(b));
   const rows = useMemo(() => {
     const n = q.trim().toLowerCase();
-    return (people || []).filter((p) => (status === 'all' || p.active) && (!dept || p.department === dept) && (!n || `${p.name} ${p.empId} ${p.email} ${p.title}`.toLowerCase().includes(n)));
-  }, [people, q, status, dept]);
-
+    return people.filter(p => (status === 'all' || (status === 'active' ? p.active : status === 'inactive' ? !p.active : status === 'leave' ? p.active && p.onLeave : p.active && p.onProbation)) && (!dept || p.department === dept) && (!title || p.title === title) && (!location || p.location === location) && (!n || `${p.name} ${p.empId} ${p.email} ${p.title}`.toLowerCase().includes(n)));
+  }, [people,q,status,dept,title,location]);
+  const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+  const current = Math.min(page, pages);
+  const visible = rows.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE);
+  const visibleIds = JSON.stringify(visible.map(p => p.uid));
+  useEffect(() => { if (expandedUid && !JSON.parse(visibleIds).includes(expandedUid)) setExpandedUid(null); }, [visibleIds, expandedUid]);
+  useEffect(() => {
+    let alive = true;
+    setPhotos({});
+    const ids: string[] = JSON.parse(visibleIds);
+    if (ids.length) lifecycleService.directoryPhotos(ids).then(r => { if (alive) setPhotos(r.photos || {}); }).catch(() => { /* initials are the fallback */ });
+    return () => { alive = false; };
+  }, [visibleIds, revision, currentUser.companyId]);
+  const change = (fn: () => void) => { fn(); setPage(1); };
+  const clear = () => change(() => { setQ(''); setDept(''); setTitle(''); setLocation(''); setStatus('all'); });
+  const newJoiners = data ? people.filter(p => p.active && p.joinDate && p.joinDate.slice(0,7) === data.today.slice(0,7) && p.joinDate <= data.today).length : null;
+  const statusBadge = (p:Person) => <span className={`e360-status e360-status-${statusTone(p)}`}><span aria-hidden />{statusOf(p)}</span>;
+  const filters = [{ label:'Department',value:dept,set:setDept,items:options('department') },{label:'Designation',value:title,set:setTitle,items:options('title')},{label:'Location',value:location,set:setLocation,items:options('location')}];
+  const stats = [
+    { label:'Total employees', value:data?people.length:'—', icon:Users, tone:'purple', filter:'all' as Status },
+    { label:'Active', value:data?people.filter(p=>p.active).length:'—', icon:UserCheck, tone:'green', filter:'active' as Status },
+    ...(data?.canSeeLeave ? [{ label:'On leave today',value:people.filter(p=>p.active&&p.onLeave).length,icon:CalendarDays,tone:'orange',filter:'leave' as Status }] : []),
+    {label:'New joiners (this month)',value:newJoiners??'—',icon:UserPlus,tone:'purple',filter:null},
+  ];
   if (open) return <Detail person={open} onBack={() => setOpen(null)} />;
-  return (
-    <div className="space-y-3">
-      <p className="text-xs text-slate-500">Everything held about an employee, in one place. Read only. Open a row to see their details; identity numbers stay hidden until you reveal them.</p>
-      {err && <Notice tone="error">{err}</Notice>}
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="relative flex-1 min-w-[220px] max-w-sm"><Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" aria-hidden /><input className={`${input} pl-9`} placeholder="Search name, code, email or title" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search employees" /></div>
-        <select className={`${input} !w-auto`} value={dept} onChange={(e) => setDept(e.target.value)} aria-label="Department"><option value="">All departments</option>{departments.map((d) => <option key={d}>{d}</option>)}</select>
-        <Segmented size="sm" value={status} onChange={setStatus} options={[{ value: 'active', label: 'Active' }, { value: 'all', label: 'Including former' }]} />
-        <button type="button" className={`${btnGhost} ml-auto`} disabled={!rows.length} onClick={() => downloadCsv(rows)}><Download className="w-3.5 h-3.5" />CSV ({rows.length})</button>
-      </div>
-      {!people && !err && <p className="text-sm text-slate-500">Loading…</p>}
-      {people && (
-        <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead><tr className="text-left text-[11px] uppercase text-slate-500 border-b border-slate-200"><th className="px-3 py-2">Code</th><th className="px-3 py-2">Name</th><th className="px-3 py-2">Department</th><th className="px-3 py-2 hidden md:table-cell">Title</th><th className="px-3 py-2 hidden lg:table-cell">Manager</th><th className="px-3 py-2 hidden lg:table-cell">Joined</th></tr></thead>
-            <tbody>
-              {rows.map((p) => (
-                <tr key={p.uid} className="border-b border-slate-100 last:border-0 hover:bg-slate-50 cursor-pointer" onClick={() => setOpen(p)}>
-                  <td className="px-3 py-2 text-slate-500">{p.empId}</td>
-                  <td className="px-3 py-2"><button type="button" className="font-bold text-slate-800 hover:text-[#6A3DE8] text-left" onClick={() => setOpen(p)}>{p.name}</button>{!p.active && <span className="ml-2 text-[10px] font-bold text-slate-400">Inactive</span>}</td>
-                  <td className="px-3 py-2 text-slate-600">{p.department}</td>
-                  <td className="px-3 py-2 text-slate-600 hidden md:table-cell">{p.title}</td>
-                  <td className="px-3 py-2 text-slate-600 hidden lg:table-cell">{p.managerName}</td>
-                  <td className="px-3 py-2 text-slate-600 hidden lg:table-cell">{p.joinDate && niceDate(p.joinDate)}</td>
-                </tr>
-              ))}
-              {rows.length === 0 && <tr><td colSpan={6} className="px-3 py-6 text-center text-slate-400">No employees match.</td></tr>}
-            </tbody>
-          </table>
-        </div>
-      )}
+  return <section className="e360" aria-label="Employee 360 directory">
+    <header className="e360-header">
+      <div className="flex min-w-0 items-center gap-3"><div className="e360-header-icon"><Users size={27} aria-hidden /></div><div><h1 className="text-[30px] font-bold leading-tight tracking-tight text-[#24173e]">Employee 360</h1><p className="mt-1 text-sm text-slate-600">Search, filter and manage your workforce</p></div></div>
+      {canAdd && <button type="button" className="e360-primary" onClick={()=>{setFlash('');setAdding(true);}}><Plus size={19}/> Add New Employee</button>}
+    </header>
+    <div className="e360-stats" aria-label="Workforce summary">{stats.map(s => { const Icon = s.icon; const contents=<><span className="e360-stat-icon"><Icon size={24} aria-hidden/></span><span className="min-w-0"><span className="block text-sm font-medium text-slate-700">{s.label}</span><span className="mt-1 block text-2xl font-bold tabular-nums text-slate-950">{s.value}</span></span></>;return s.filter ? <button type="button" key={s.label} className={`e360-stat e360-${s.tone}`} aria-pressed={status===s.filter} onClick={()=>change(()=>setStatus(s.filter!))}>{contents}</button>:<div key={s.label} className={`e360-stat e360-${s.tone}`}>{contents}</div>;})}</div>
+    {err && <Notice tone="error">{err} <button type="button" className="underline" onClick={reload}>Retry</button></Notice>}
+    {flash && <div role="status" className="rounded-lg border border-violet-200 bg-violet-50 px-4 py-3 text-sm text-slate-800">{flash}</div>}
+    <div className="e360-toolbar">
+      <label className="e360-search"><Search size={19} aria-hidden/><input value={q} onChange={e=>change(()=>setQ(e.target.value))} placeholder="Search by employee name or employee ID" aria-label="Search employees"/></label>
+      {filters.map(f=><select className="e360-control" key={f.label} aria-label={f.label} value={f.value} onChange={e=>change(()=>f.set(e.target.value))}><option value="">{f.label}</option>{f.items.map(v=><option key={v} value={v}>{v}</option>)}</select>)}
+      <select className="e360-control" aria-label="Employment status" value={status} onChange={e=>change(()=>setStatus(e.target.value as Status))}><option value="all">All statuses</option><option value="active">Active</option><option value="inactive">Inactive</option>{data?.canSeeLeave&&<option value="leave">On leave</option>}{data?.canSeeProbation&&<option value="probation">Probation</option>}</select>
+      <div className="e360-tools"><button type="button" className="e360-icon-button" aria-label="Refresh employees" title="Refresh employees" disabled={loading} onClick={reload}><RefreshCw size={19} className={loading?'animate-spin':''}/></button><button type="button" className="e360-icon-button" aria-label="Export filtered employees as CSV" title="Export CSV" disabled={!rows.length||loading} onClick={()=>downloadCsv(rows)}><Download size={18}/></button>
+      <div className="e360-view" role="group" aria-label="Directory layout"><button type="button" aria-pressed={view==='grid'} aria-label="Grid view" title="Grid view" onClick={()=>setView('grid')}><LayoutGrid size={19}/></button><button type="button" aria-pressed={view==='list'} aria-label="List view" title="List view" onClick={()=>{setExpandedUid(null);setView('list');}}><List size={20}/></button></div></div>
     </div>
-  );
+    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500"><span aria-live="polite">{data ? `${rows.length} of ${people.length} employees` : loading ? 'Loading employees…' : 'Employees unavailable'}</span>{(q||dept||title||location||status!=='all')&&<button className="e360-text-link" type="button" onClick={clear}>Clear filters</button>}</div>
+    {!data&&loading&&<div className="e360-grid" role="status" aria-label="Loading employees">{Array.from({length:6},(_,i)=><div className="e360-employee-card h-[196px] animate-pulse" key={i}><div className="flex gap-4"><div className="h-20 w-20 rounded-full bg-slate-100"/><div className="flex-1 space-y-3"><div className="h-4 w-3/4 rounded bg-slate-100"/>{[0,1,2,3].map(n=><div key={n} className="h-3 w-2/3 rounded bg-slate-100"/>)}</div></div></div>)}</div>}
+    {data&&rows.length===0&&<div className="e360-empty"><Users size={38} className="mx-auto mb-3 text-violet-300"/><h2 className="font-semibold text-slate-900">No employees found</h2><p className="mt-1 text-sm text-slate-500">Try a different search or clear the filters.</p><button type="button" className="e360-text-link mt-3" onClick={clear}>Clear filters</button></div>}
+    {data&&rows.length>0&&(view==='grid'?<LayoutGroup><div className="e360-grid e360-interactive-grid">{visible.map(p=>{
+      const expanded = expandedUid === p.uid;
+      const manager = people.find(x=>x.uid===p.managerUid);
+      return <motion.article key={p.uid} layout={reducedMotion ? false : true} style={{borderRadius:13}} transition={{layout:{duration:0.32,ease:[0.22,1,0.36,1]}}}
+        className={`e360-employee-card e360-interactive-card ${expanded?'e360-expanded-card':''}`}
+        onClick={e=>{if(!expanded && !(e.target as Element).closest('button,a,input,select'))toggleExpanded(p.uid);}}>
+        <motion.div layout={reducedMotion?false:'position'} className={expanded?'e360-expanded-layout':'e360-collapsed-layout'}>
+          <div className={expanded?'e360-expanded-person':'e360-card-main'}>
+            <button type="button" className="e360-card-toggle" aria-expanded={expanded} aria-label={`${expanded?'Collapse':'Expand'} ${p.name}`} aria-controls={expanded?`employee-quick-${p.uid}`:undefined} onClick={()=>toggleExpanded(p.uid)}>
+              <span className="flex items-start gap-4 min-w-0">
+                <span className="e360-avatar"><Avatar name={p.name} size="xl" photo={photos[p.uid]}/></span>
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-start flex-wrap justify-between gap-1.5"><span className="min-w-0 text-[16px] font-bold leading-snug text-[#24173e] break-words">{p.name}</span>{statusBadge(p)}</span>
+                  <span className="mt-3 flex flex-col gap-1.5">{[{icon:IdCard,label:'Employee code',value:p.empId},{icon:Briefcase,label:'Designation',value:p.title},{icon:Building2,label:'Department',value:p.department},{icon:MapPin,label:'Location',value:p.location},...(expanded?[{icon:CalendarDays,label:'Joined',value:p.joinDate?niceDate(p.joinDate):''}]:[])].map(v=><span key={v.label} className="flex items-start gap-2.5 text-sm text-slate-700"><v.icon size={16} aria-hidden className="mt-0.5 shrink-0 text-[#75638f]"/><span className="sr-only">{v.label}: </span><span className="min-w-0 break-words">{v.value||'—'}</span></span>)}</span>
+                </span>
+              </span>
+              <span className="e360-expand-indicator">{expanded?<><ChevronUp size={14}/> Collapse overview</>:<><ChevronDown size={14}/> Quick overview</>}</span>
+            </button>
+            {expanded&&<dl className="e360-quick-contact"><div><dt>Email</dt><dd>{p.email||'—'}</dd></div><div><dt>Reporting manager</dt><dd>{p.managerName||'Not assigned'}</dd></div></dl>}
+            <button type="button" className="e360-profile-link" aria-label={`View profile of ${p.name}`} onClick={()=>setOpen(p)}>{expanded?'View full profile':'View profile'} <ArrowRight size={17}/></button>
+          </div>
+          {expanded&&<EmployeeQuickView key={p.uid} id={`employee-quick-${p.uid}`} person={p} manager={manager} currentUser={currentUser} revision={revision}/>}
+        </motion.div>
+      </motion.article>;
+    })}</div></LayoutGroup>:<div className="e360-table-wrap"><table className="e360-table"><thead><tr>{['Employee','Code','Designation','Department','Location','Manager','Joined','Status',''].map((v,i)=><th key={i} scope="col">{v||<span className="sr-only">Action</span>}</th>)}</tr></thead><tbody>{visible.map(p=><tr key={p.uid}><td><div className="flex items-center gap-2"><Avatar name={p.name} photo={photos[p.uid]}/><button type="button" className="font-semibold text-slate-900 hover:text-[#6A3DE8] text-left" onClick={()=>setOpen(p)}>{p.name}</button></div></td><td>{p.empId||'—'}</td><td>{p.title||'—'}</td><td>{p.department||'—'}</td><td>{p.location||'—'}</td><td>{p.managerName||'—'}</td><td>{p.joinDate?niceDate(p.joinDate):'—'}</td><td>{statusBadge(p)}</td><td><button type="button" className="e360-text-link" onClick={()=>setOpen(p)} aria-label={`View profile of ${p.name}`}>View <ArrowRight size={15}/></button></td></tr>)}</tbody></table></div>)}
+    {rows.length>0&&<footer className="e360-pagination"><span>Showing {(current-1)*PAGE_SIZE+1}–{Math.min(current*PAGE_SIZE, rows.length)} of {rows.length}</span><div className="flex items-center gap-2"><button type="button" className="e360-icon-button" aria-label="Previous page" disabled={current===1} onClick={()=>setPage(current-1)}><ChevronLeft size={18}/></button><span>Page {current} of {pages}</span><button type="button" className="e360-icon-button" aria-label="Next page" disabled={current===pages} onClick={()=>setPage(current+1)}><ChevronRight size={18}/></button></div></footer>}
+    {adding&&canAdd&&<UserModal user={null} currentUser={currentUser} departments={departmentsForAdd} roles={roles} onClose={()=>{setAdding(false);reload();}} onDone={msg=>{setAdding(false);setFlash(msg);clear();reload();}}/>}
+  </section>;
 };

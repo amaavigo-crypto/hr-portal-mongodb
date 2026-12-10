@@ -15,7 +15,7 @@ import { authErrorResponse, requireActiveTenant, type AuthContext, featureGate }
 import { readProfilePhoto, writeProfilePhoto } from './profilePhoto.js';
 import { hasPerm } from '../../shared/permissions.js';
 import {
-  audit, db, loadPeople, loadProfiles, notify, nowIso, personByUid, profileId, profileOf, str, companyLabel, type Person, type Profile,
+  audit, db, loadPeople, loadProfiles, notify, nowIso, personByUid, profileId, profileOf, str, companyLabel, loadSettings as loadLeaveSettings, type Person, type Profile, type LeaveRequest,
 } from './leaveCore.js';
 import { IDENTITY_TYPES, MAX_IDENTITY_FILES, checkAttachment, identityProblem, identityTypeKeys, maskIdentity, normalizeIdentity } from '../../shared/employeeIdentity.js';
 import type { PersonRow } from '../../shared/employeeAgentTools.js';
@@ -716,6 +716,8 @@ async function letterGet(w: Who, q: any): Promise<Result> {
 // ------------------------------------------------------------------ directory
 
 async function directory(w: Who, q: any): Promise<Result> {
+  const overview = q?.overview === '1';
+  if (overview && !canSeeProfiles(w)) return fail(403, 'You cannot open Employee 360.');
   const [people, profiles] = await Promise.all([loadPeople(w.cid), loadProfiles(w.cid)]);
   const by = nameMap(people);
   const showAll = w.canManage && q?.all === '1';
@@ -729,7 +731,54 @@ async function directory(w: Who, q: any): Promise<Result> {
     .sort((a, b) => a.name.localeCompare(b.name));
   const counts = new Map<string, number>();
   rows.forEach((r) => r.managerUid && counts.set(r.managerUid, (counts.get(r.managerUid) || 0) + 1));
-  return ok({ people: rows.map((r) => ({ ...r, directReports: counts.get(r.uid) || 0 })), canEdit: w.canManage || hasPerm(w.ctx.perms, 'leave.manage') || w.ctx.isCompanyAdmin, me: w.uid });
+  const baseRows = rows.map((r) => ({ ...r, directReports: counts.get(r.uid) || 0 }));
+  const base = { people: baseRows, canEdit: w.canManage || hasPerm(w.ctx.perms, 'leave.manage') || w.ctx.isCompanyAdmin, me: w.uid };
+  if (!overview) return ok(base);
+
+  // Additional directory fields are opt-in, tenant-scoped, and restricted to Employee 360 viewers.
+  const today = istToday();
+  const canSeeLeave = w.ctx.isCompanyAdmin || hasPerm(w.ctx.perms, 'leave.manage') || hasPerm(w.ctx.perms, 'leave.report');
+  const canSeeProbation = w.ctx.isCompanyAdmin || hasPerm(w.ctx.perms, 'hrbp.manage') || hasPerm(w.ctx.perms, 'lifecycle.manage');
+  const [leaveSettings, leaveSnap, probSnap] = await Promise.all([
+    loadLeaveSettings(w.cid),
+    canSeeLeave ? db().collection('leaveRequests').where('companyId', '==', w.cid).where('status', 'in', ['APPROVED', 'CANCEL_REQUESTED']).get() : Promise.resolve(null),
+    canSeeProbation ? db().collection('hrbpItems').where('companyId', '==', w.cid).where('kind', '==', 'prob').where('status', '==', 'ACTIVE').get() : Promise.resolve(null),
+  ]);
+  const leave = new Set<string>();
+  leaveSnap?.docs.forEach((d: any) => { const r = d.data() as LeaveRequest; if (r.from <= today && today <= r.to && (r.detail || []).some(x => x.date === today && x.value > 0)) leave.add(r.uid); });
+  const probation = new Set<string>();
+  probSnap?.docs.forEach((d: any) => { const p = d.data() as any; if (p.uid && (!p.joinDate || p.joinDate <= today)) probation.add(String(p.uid)); });
+  const locations = new Map(leaveSettings.settings.locations.map(l => [l.id, l.name]));
+  return ok({ ...base, today, canSeeLeave, canSeeProbation, people: baseRows.map(r => ({ ...r,
+    location: locations.get(profiles.get(r.uid)?.locationId || '') || '',
+    onLeave: canSeeLeave ? r.active && leave.has(r.uid) : null,
+    onProbation: canSeeProbation ? r.active && probation.has(r.uid) : null,
+  })) });
+}
+
+/** Employee 360 quick view: status only, never government ID numbers or file contents. */
+async function directoryDocumentSummary(w: Who, q: any): Promise<Result> {
+  if (!canSeeProfiles(w)) return fail(403, 'You cannot open Employee 360.');
+  const uid = str(q?.uid, 128);
+  if (!uid) return fail(400, 'Choose an employee.');
+  if (!(await personByUid(w.cid, uid))) return fail(404, 'Employee not found.');
+  const snap = await db().collection('employeeIdentities').where('companyId', '==', w.cid).where('uid', '==', uid).get();
+  const have = new Map<string, IdentityDoc>(snap.docs.map((d: any) => [String(d.data().type), d.data() as IdentityDoc]));
+  return ok({ items: IDENTITY_TYPES.map(t => {
+    const d = have.get(t.key);
+    const status = d?.status === 'PENDING' ? 'pending' : d?.number ? 'recorded' : 'missing';
+    return { type: t.key, label: t.label, status };
+  }) });
+}
+
+/** Return only requested, same-company profile photos; cap each batch to keep responses small. */
+async function directoryPhotos(w: Who, q: any): Promise<Result> {
+  if (!canSeeProfiles(w)) return fail(403, 'You cannot open Employee 360.');
+  const ids = [...new Set(String(q?.uids || '').split(',').map(v => v.trim()).filter(v => v && v.length <= 128))];
+  if (ids.length > 12) return fail(400, 'Request at most 12 employee photos.');
+  const allowed = new Set((await loadPeople(w.cid)).filter(p => w.canManage || p.active).map(p => p.uid));
+  const entries = await Promise.all(ids.filter(uid => allowed.has(uid)).map(async uid => [uid, await readProfilePhoto(w.cid, uid)] as const));
+  return ok({ photos: Object.fromEntries(entries) });
 }
 
 async function setManager(w: Who, body: any): Promise<Result> {
@@ -1436,6 +1485,8 @@ export async function routeLifecycle(r: LifecycleRequestIn): Promise<Result> {
       case 'profile-save': return POST ? await profileSave(w, body) : wrong;
       case 'profile-photo-save': return POST ? await profilePhotoSave(w, body) : wrong;
       case 'directory': return GET ? await directory(w, r.query) : wrong;
+      case 'directory-photos': return GET ? await directoryPhotos(w, r.query) : wrong;
+      case 'directory-document-summary': return GET ? await directoryDocumentSummary(w, r.query) : wrong;
       case 'set-manager': return POST ? await setManager(w, body) : wrong;
       case 'set-emp-id': return POST ? await setEmpId(w, body) : wrong;
       default: return wrong;

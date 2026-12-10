@@ -393,7 +393,7 @@ const PeopleTab: React.FC<{ users: User[]; departments: Department[]; roles: Rol
   );
 };
 
-const UserModal: React.FC<{
+export const UserModal: React.FC<{
   user: User | null; departments: Department[]; roles: RoleDef[]; currentUser: User;
   onClose: () => void; onDone: (msg: string) => void;
 }> = ({ user, departments, roles, currentUser, onClose, onDone }) => {
