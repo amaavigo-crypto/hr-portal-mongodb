@@ -53,7 +53,7 @@ export const Increments: React.FC = () => {
     const head = ['Employee', 'Department', 'Final rating', 'Band', 'Raise %', 'Promote', 'New title', 'Current CTC', 'New CTC', 'Status'];
     const lines = data.rows.filter((r: any) => r.increment?.status === 'APPROVED').map((r: any) => [r.name, r.department, r.final, r.band, r.increment.pct, r.increment.promote ? 'Yes' : 'No', r.increment.newTitle || '', r.increment.ctc ?? '', r.newCtc ?? '', r.increment.status]);
     const text = [head, ...lines].map((l) => l.map((x: any) => `"${String(x ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
-    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv' })); a.download = `increments-${data.cycle.name.replace(/\W+/g, '-')}.csv`; a.click();
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv' })); a.download = `increments-${String(data.cycle.name || 'cycle').replace(/\W+/g, '-')}.csv`; a.click();
   };
   return (
     <div className="space-y-5">

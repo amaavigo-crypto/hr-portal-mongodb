@@ -37,7 +37,7 @@ const Meeting: React.FC<{ m: any; me: string; onSaved: () => void }> = ({ m, onS
     <div className="space-y-5">
       <Card>
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div><h2 className="text-lg font-bold">{m.otherName} · {m.recurrence === 'NONE' ? 'one-off' : m.recurrence.toLowerCase()} 1:1</h2><div className="text-sm text-slate-500">{dmy(m.date)}, {m.time}{m.link ? <> · <a className="text-violet-700 underline" href={m.link} target="_blank" rel="noreferrer">Join</a></> : null}</div></div>
+          <div><h2 className="text-lg font-bold">{m.otherName} · {m.recurrence === 'NONE' ? 'one-off' : String(m.recurrence || 'weekly').toLowerCase()} 1:1</h2><div className="text-sm text-slate-500">{dmy(m.date)}, {m.time}{m.link ? <> · <a className="text-violet-700 underline" href={m.link} target="_blank" rel="noreferrer">Join</a></> : null}</div></div>
           <div className="flex gap-2">{done ? <Pill tone="green">Done</Pill> : <button className={btnPrimary} disabled={busy} onClick={() => save({ status: 'DONE' }, m.recurrence !== 'NONE' ? 'Marked done. Next 1:1 booked.' : 'Marked done')}><Check className="w-4 h-4" />Mark done</button>}</div>
         </div>
       </Card>

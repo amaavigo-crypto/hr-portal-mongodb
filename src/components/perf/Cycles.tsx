@@ -107,7 +107,7 @@ export const Cycles: React.FC = () => {
         <Table cols={['Cycle', 'Period', 'Progress', 'Status', '']} rows={data.cycles.length} empty={<EmptyState title="No review cycles yet" text="Create one to start reviews." />}>
           {data.cycles.map((c: any) => (
             <tr key={c.id}>
-              <td className="px-3 py-3"><div className="font-semibold">{c.name}</div><div className="text-xs text-slate-500">{c.frequency.replace('_', '-').toLowerCase()} · goals {c.goalTimeframe}</div></td>
+              <td className="px-3 py-3"><div className="font-semibold">{c.name}</div><div className="text-xs text-slate-500">{String(c.frequency || 'quarterly').replace('_', '-').toLowerCase()} · goals {c.goalTimeframe || '—'}</div></td>
               <td className="px-3 py-3 text-xs text-slate-600 whitespace-nowrap">{dmy(c.periodFrom)} – {dmy(c.periodTo)}</td>
               <td className="px-3 py-3 text-xs text-slate-600">{c.total ? `${c.selfDone}/${c.total} self · ${c.managerDone}/${c.total} manager` : '—'}</td>
               <td className="px-3 py-3"><Pill tone={STATUS[c.status]?.tone}>{STATUS[c.status]?.t}</Pill></td>

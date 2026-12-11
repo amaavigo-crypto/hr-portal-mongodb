@@ -29,16 +29,26 @@ const COLL = { goals: 'perfGoals', checkins: 'perfCheckins', feedback: 'perfFeed
 type Coll = keyof typeof COLL;
 type Doc = Record<string, any> & { id: string; companyId: string };
 
+/**
+ * perfCycles and perfReviews were also used by the earlier Performance module (Oct 2026), so old records with a
+ * different shape can sit in the same collections. They are skipped here so they never reach the new screens.
+ */
+const isCurrent = (coll: Coll, d: Doc): boolean => {
+  if (coll === 'cycles') return typeof d.frequency === 'string' && !!d.sections && !!d.reviewers;
+  if (coll === 'reviews') return typeof d.stage === 'string' && Array.isArray(d.peerUids) && !!d.cycleId;
+  return true;
+};
+
 async function list(cid: string, coll: Coll, eq: Record<string, string> = {}): Promise<Doc[]> {
   let q: any = db().collection(COLL[coll]).where('companyId', '==', cid);
   for (const [k, v] of Object.entries(eq)) q = q.where(k, '==', v);
-  return (await q.get()).docs.map((d: any) => d.data() as Doc);
+  return (await q.get()).docs.map((d: any) => d.data() as Doc).filter((d: Doc) => isCurrent(coll, d));
 }
 async function get(cid: string, coll: Coll, id: string): Promise<Doc | null> {
   if (!id) return null;
   const s = await db().collection(COLL[coll]).doc(id).get();
   const d = s.exists ? (s.data() as Doc) : null;
-  return d && d.companyId === cid ? d : null;
+  return d && d.companyId === cid && isCurrent(coll, d) ? d : null;
 }
 async function put(coll: Coll, d: Doc): Promise<Doc> {
   const next = clean({ ...d, updatedAt: nowIso(), createdAt: d.createdAt || nowIso() });
