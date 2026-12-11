@@ -51,7 +51,7 @@ export const TasksModule: React.FC<{ currentUser: User; users: User[] }> = () =>
   };
   return (
     <ToastProvider>
-      <div className="flex-1 overflow-auto p-4 md:p-6 max-w-6xl w-full mx-auto">
+      <div className={`flex-1 overflow-auto p-4 md:p-6 w-full mx-auto ${section === 'board' ? 'max-w-none' : 'max-w-6xl'}`}>
         {!shown ? <Loading error={error} loading={loading} /> : (
           <TasksContext.Provider value={shown}>
             {body()}
