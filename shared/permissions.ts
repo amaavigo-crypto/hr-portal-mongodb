@@ -271,6 +271,24 @@ export function claimsFitLimit(claims: TenantClaims): boolean {
   return JSON.stringify(claims).length <= CLAIMS_BYTE_LIMIT;
 }
 
+/**
+ * Short token form of an administrator's permission list: '*' (every permission) followed by '-key' for each one left out
+ * (e.g. a module that is switched off). Used only when the full list would not fit in the token.
+ */
+export function compactAdminPerms(perms: string[]): string[] {
+  const have = new Set(perms);
+  return ['*', ...ALL_PERMISSION_KEYS.filter((k) => !have.has(k)).map((k) => `-${k}`)];
+}
+
+/** Reads the permission list from token claims, expanding the compact '*' form. */
+export function expandClaimPerms(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const list = raw.map(String);
+  if (list[0] !== '*') return list;
+  const left = new Set(list.slice(1).filter((x) => x.startsWith('-')).map((x) => x.slice(1)));
+  return ALL_PERMISSION_KEYS.filter((k) => !left.has(k)).sort();
+}
+
 /** Roles a user may grant: every permission in the role must already be held by the actor (no privilege escalation). */
 export function canGrantPermissions(actorPerms: string[], actorIsAdmin: boolean, requested: string[]): boolean {
   if (actorIsAdmin) return requested.every(isKnownPermission);

@@ -22,7 +22,7 @@ import { firestoreService } from './firestoreService';
 import { setTenant } from './tenant';
 import { Company, User, UserRole } from '../types';
 import { normalizeAuthorizedModules } from '../utils/authorization';
-import type { TenantClaims } from '../../shared/permissions';
+import { expandClaimPerms, type TenantClaims } from '../../shared/permissions';
 
 export type SessionState =
   | { kind: 'loading' }
@@ -194,7 +194,7 @@ async function loadSession(fb: FirebaseUser): Promise<SessionState> {
     planFeatures,
     companyId: company.id,
     companyName: company.name,
-    perms: Array.isArray(claims.perms) ? claims.perms : [],
+    perms: expandClaimPerms(claims.perms),
     isCompanyAdmin: claims.adm === true,
     isGroupAdmin: claims.ga === true,
     homeCompanyId: claims.ga === true ? company.id : undefined,

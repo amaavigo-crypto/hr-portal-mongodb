@@ -33,3 +33,18 @@ assert.equal(canGrantPermissions([], true, ['not.a.perm']), false);
 
 console.log('permissions tests passed; admin claims bytes =',
   JSON.stringify({ cid: 'c_' + 'x'.repeat(28), cs: 'ACTIVE', perms: adminPerms, adm: true }).length);
+
+// group administrator: full admin list + account fields can overflow; the compact '*' form fits and expands back exactly
+{
+  const { compactAdminPerms, expandClaimPerms } = await import('../shared/permissions.ts');
+  const full = effectivePermissions([{ permissions: [], isAdmin: true }], mods);
+  const short = compactAdminPerms(full);
+  assert.deepEqual(short, ['*']);
+  assert.deepEqual(expandClaimPerms(short), [...ALL_PERMISSION_KEYS].sort());
+  assert.ok(claimsFitLimit({ cid: 'c_' + 'x'.repeat(28), cs: 'ACTIVE', perms: short, adm: true, aid: 'acc_c_' + 'x'.repeat(28), ga: true, hid: 'c_' + 'x'.repeat(28) }));
+  const noDocs = effectivePermissions([{ permissions: [], isAdmin: true }], ['talent-acquisition']);
+  assert.deepEqual(expandClaimPerms(compactAdminPerms(noDocs)), noDocs);
+  assert.deepEqual(expandClaimPerms(['doc.create']), ['doc.create']);
+  assert.deepEqual(expandClaimPerms(undefined), []);
+}
+console.log('compact admin perms ok');

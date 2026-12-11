@@ -7,7 +7,7 @@ import { adminAuth } from './firebaseAdmin.js';
 import { touchActivity } from './userActivity.js';
 import { SERVICE_ENDED, featureMessage, hasFeature, serviceHasEnded } from './access.js';
 import type { FeatureKey } from '../../shared/billing.js';
-import { hasPerm, type TenantClaims } from '../../shared/permissions.js';
+import { expandClaimPerms, hasPerm, type TenantClaims } from '../../shared/permissions.js';
 
 export interface AuthContext {
   uid: string;
@@ -56,7 +56,7 @@ export async function authenticate(headers: Record<string, any> | undefined): Pr
     email: String(decoded.email || '').toLowerCase(),
     companyId: claims.cid ? String(claims.cid) : null,
     companyStatus: (claims.cs as AuthContext['companyStatus']) || null,
-    perms: Array.isArray(claims.perms) ? claims.perms.map(String) : [],
+    perms: expandClaimPerms(claims.perms),
     isCompanyAdmin: claims.adm === true,
     isPlatformAdmin: claims.pa === true,
     isGroupAdmin: claims.ga === true && !!claims.aid,

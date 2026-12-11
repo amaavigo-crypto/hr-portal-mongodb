@@ -36,6 +36,7 @@ import {
   DEFAULT_ROLE_TEMPLATES,
   canGrantPermissions,
   claimsFitLimit,
+  compactAdminPerms,
   effectivePermissions,
   isKnownPermission,
   RETIRED_PERMISSIONS,
@@ -200,6 +201,8 @@ export async function syncUser(uid: string, preloaded?: { company?: CompanyDoc; 
     adm: emp.active && company.status === 'ACTIVE' && (isAdmin || isGroupAdmin),
     ...(isGroupAdmin ? { aid: account!.id, ga: true, hid: company.id } : {}),
   };
+  // Administrators hold (nearly) every permission: when the full list is too long, store it in the short '*' form.
+  if (!claimsFitLimit(claims) && claims.adm) claims.perms = compactAdminPerms(claims.perms || []);
   if (!claimsFitLimit(claims)) throw new Error('Too many permissions to fit in the sign-in token. Remove some from the role.');
 
   const auth = adminAuth();
