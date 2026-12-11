@@ -53,7 +53,7 @@ assert.equal((await call(MGR, 'POST', 'set-delegation', { delegateUid: 'nobody',
 assert.equal((await call(MGR, 'POST', 'set-delegation', { managerUid: 'u_emp', delegateUid: 'u_del', from: today, to: today })).status, 403, 'a manager cannot set it for someone else');
 
 // --- a request waits for the manager; strangers and delegates-to-be cannot touch it
-await ok(EMP, 'POST', 'apply', { typeId: 'cl', from: workday(9), to: workday(9), reason: 'family' });
+await ok(EMP, 'POST', 'apply', { typeId: 'lop', from: workday(9), to: workday(9), reason: 'family' });
 const reqId = (await ok(MGR, 'GET', 'inbox')).leaves[0].id;
 assert.equal((await ok(DEL, 'GET', 'inbox')).leaves.length, 0, 'a colleague sees nothing');
 assert.equal((await call(DEL, 'POST', 'decide', { id: reqId, decision: 'APPROVE' })).status, 403);
@@ -81,7 +81,7 @@ assert.equal(dinbox.leaves[0].coveringFor, 'Manu Manager');
 assert.equal((await ok(MGR, 'GET', 'inbox')).leaves.length, 1, 'the manager can still act');
 
 // the delegate cannot approve their own request
-await ok(DEL, 'POST', 'apply', { typeId: 'cl', from: workday(14), to: workday(14), reason: 'own' });
+await ok(DEL, 'POST', 'apply', { typeId: 'lop', from: workday(14), to: workday(14), reason: 'own' });
 const own = (await ok(MGR, 'GET', 'inbox')).leaves.find((l: any) => l.uid === 'u_del');
 assert.ok(own, 'delegate request waits for the manager');
 assert.equal((await call(DEL, 'POST', 'decide', { id: own.id, decision: 'APPROVE' })).status, 403, 'no self approval');
@@ -118,7 +118,7 @@ assert.equal((await ok(HR, 'GET', 'delegation')).all.length, 0);
 // --- manager on leave with no delegate: the request is flagged and sent to HR
 fdb.seed('leaveRequests', 'away1', { id: 'away1', companyId: CID, uid: 'u_mgr', name: 'Manu Manager', email: 'u_mgr@acme.com', managerUid: '', typeId: 'cl', typeName: 'Casual', typeCode: 'CL', requiresBalance: true, from: today, to: today, halfFrom: false, halfTo: false, days: 1, detail: [{ date: today, value: 1 }], byCycle: {}, reason: '', docUrl: '', status: 'APPROVED', steps: [], stepIndex: 1, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), events: [] });
 await ok(HR, 'POST', 'save-profiles', { profiles: [{ uid: 'u_other', managerUid: 'u_mgr', joinDate: '2020-01-01' }] });
-await ok(OTHER, 'POST', 'apply', { typeId: 'cl', from: workday(21), to: workday(21), reason: 'trip' });
+await ok(OTHER, 'POST', 'apply', { typeId: 'lop', from: workday(21), to: workday(21), reason: 'trip' });
 const pend = (await ok(HR, 'GET', 'inbox')).leaves.find((l: any) => l.uid === 'u_other');
 assert.equal(pend.managerAway, true, 'HR sees the manager is away');
 const stored = fdb.all('leaveRequests').find((r) => r.id === pend.id);
