@@ -27,7 +27,7 @@ export const TaskRow: React.FC<{ task: Task; onQuick?: (t: Task, to: string) => 
         <span className="flex flex-wrap items-center gap-x-3 gap-y-0.5 mt-0.5">
           <DueLabel task={t} /><TaskMeta task={t} />
           {t.projectName && <span className="text-[11px] text-slate-400">{t.projectName}</span>}
-          {t.kpi && <span className="inline-flex items-center gap-1 text-[11px] text-violet-600"><Target className="w-3 h-3" />KPI</span>}
+          {t.kpi && <span className="inline-flex items-center gap-1 text-[11px] text-violet-600"><Target className="w-3 h-3" />Goal</span>}
           {showPerson && <span className="text-[11px] text-slate-500">{t.mine ? 'You' : t.assigneeName}</span>}
         </span>
       </button>

@@ -6,8 +6,8 @@
 import { randomBytes } from 'node:crypto';
 import { authErrorResponse, requireActiveTenant, featureGate } from './authContext.js';
 import { adminDb } from './firebaseAdmin.js';
-import { audit, get as pmGet, list as pmList, put as pmPut, del as pmDel, managerOf as pmManagerOf, remindNow } from './pmCore.js';
-import { openPlanOf } from './pmPlans.js';
+import { audit, get as pmGet, del as pmDel, managerOf as pmManagerOf, remindNow } from './pmCore.js';
+import { goalProgress } from '../../shared/perfEngine.js';
 import {
   ATTACHMENT_EXT, LIMITS, STATUSES, PRIORITIES, attachmentProblem, canAssignTo, cleanChecklist, cleanTags, extOf, isOpen, isOverdue, isPriority,
   moveCheck, reviewPlan, sortForList, stats, taskProblem, type MoveWho, type TaskLike,
@@ -15,7 +15,7 @@ import {
 import { addDays, isDate } from '../../shared/pmEngine.js';
 import {
   active, attachments, bad, canCreateProject, canEditProject, canSeeTask, canUseProject, denied, fail, isInvolved, isTaskOwner, loadT, loadTSystem,
-  logTask, notFound, nowIso, ok, str, tDel, tGet, tList, tNewId, tPut, taskView, tell, today,
+  clean, logTask, notFound, nowIso, ok, str, tDel, tGet, tList, tNewId, tPut, taskView, tell, today,
   type Doc, type Result, type TC,
 } from './taskCore.js';
 
@@ -39,44 +39,63 @@ async function loadTask(c: TC, id: unknown): Promise<{ t: Doc; projects: Map<str
   return canSeeTask(c, t, projects) ? { t, projects } : null;
 }
 
-// ------------------------------------------------------------------ KPI link (the evidence goes to Performance once the work is reviewed)
-
-async function kpiOf(c: TC, assigneeUid: string, kpiId: string): Promise<{ planId: string; kpiId: string; kpiName: string } | null> {
-  const plan = openPlanOf(await pmList(c.cid, 'plans', { uid: assigneeUid }), assigneeUid);
-  const k = plan?.status === 'ACTIVE' ? (plan.kpis || []).find((x: any) => x.id === kpiId) : null;
-  return k ? { planId: plan!.id, kpiId: k.id, kpiName: k.kpi } : null;
-}
+// ------------------------------------------------------------------ Goal link (a reviewed, finished task becomes a check-in on a Performance goal)
 
 /**
- * A reviewed, finished task becomes work evidence for its KPI. If the reviewer is the person's manager it is already vouched for;
- * otherwise the manager verifies it like any other work item. Counts never turn into a rating by themselves.
+ * Tasks link to the assignee's own goals in Performance (perfGoals). The task's `kpi` field keeps its old shape
+ * ({ kpiId, kpiName }) so screens keep working, with `goalId` set. Older tasks linked to a KPI of the earlier Performance
+ * module have no goalId; they are left alone and say so.
  */
+const GOALS = 'perfGoals'; const CHECKINS = 'perfCheckins';
+type GoalLink = { goalId: string; planId: string; kpiId: string; kpiName: string };
+
+async function openGoalsOf(cid: string, uid: string): Promise<Doc[]> {
+  const snap = await adminDb().collection(GOALS).where('companyId', '==', cid).where('ownerUid', '==', uid).get();
+  const t = today();
+  return snap.docs.map((d: any) => d.data() as Doc)
+    .filter((g) => g.scope === 'INDIVIDUAL' && g.status !== 'DONE' && (!g.endDate || g.endDate >= t))
+    .sort((a, b) => String(a.endDate || '').localeCompare(String(b.endDate || '')));
+}
+async function goalOf(c: TC, assigneeUid: string, goalId: string): Promise<GoalLink | null> {
+  const g = (await openGoalsOf(c.cid, assigneeUid)).find((x) => x.id === goalId);
+  return g ? { goalId: g.id, planId: '', kpiId: g.id, kpiName: String(g.title || 'Goal') } : null;
+}
+
 async function recordEvidence(c: TC, t: Doc): Promise<{ evidenceId: string; evidenceStatus: string; note: string }> {
   const none = { evidenceId: '', evidenceStatus: '', note: '' };
   if (!t.kpi) return none;
+  if (!t.kpi.goalId) return { ...none, note: 'Not added to Performance: this task is linked to a KPI from the old Performance module. Link it to a goal instead.' };
   const id = `${c.cid}_task_${t.id}`;
-  const already = await pmGet(c.cid, 'evidence', id);
-  if (already) return { evidenceId: id, evidenceStatus: already.status, note: '' };
-  const k = await kpiOf(c, t.assigneeUid, t.kpi.kpiId);
-  if (!k) return { ...none, note: 'Not added to Performance: the person no longer has approved targets with this KPI.' };
-  const vouched = pmManagerOf(c, t.assigneeUid) === c.ctx.uid;
-  const ev = await pmPut('evidence', {
-    id, companyId: c.cid, uid: t.assigneeUid, name: t.assigneeName || '', planId: k.planId, kpiId: k.kpiId, kpiName: k.kpiName, date: today(), title: String(t.title).slice(0, 200), link: '',
-    source: 'TASK', taskId: t.id, status: vouched ? 'VERIFIED' : 'PENDING', addedBy: c.who, addedByUid: c.ctx.uid, verifiedBy: vouched ? c.who : '', verifiedAt: vouched ? nowIso() : '',
-    rework: t.reworkCount || 0, late: !!t.dueDate && today() > t.dueDate,
-  });
-  await audit(c, id, 'EVIDENCE_FROM_TASK', `${t.title} → ${k.kpiName}`, t.assigneeUid);
-  return { evidenceId: id, evidenceStatus: ev.status, note: vouched ? 'Added to Performance as verified work.' : 'Added to Performance. The manager will verify it.' };
+  const already = await adminDb().collection(CHECKINS).doc(id).get();
+  if (already.exists) return { evidenceId: id, evidenceStatus: 'RECORDED', note: '' };
+  const gs = await adminDb().collection(GOALS).doc(String(t.kpi.goalId)).get();
+  const g = gs.exists ? (gs.data() as Doc) : null;
+  if (!g || g.companyId !== c.cid || g.ownerUid !== t.assigneeUid) return { ...none, note: 'Not added to Performance: the linked goal no longer exists.' };
+  const progress = goalProgress(g as any);
+  const late = !!t.dueDate && today() > t.dueDate;
+  await adminDb().collection(CHECKINS).doc(id).set(clean({
+    id, companyId: c.cid, goalId: g.id, krId: '', label: `Task: ${String(t.title).slice(0, 150)}`, value: g.current ?? 0, status: g.status || 'ON_TRACK',
+    note: `Task finished: "${String(t.title).slice(0, 200)}"${t.reviewedBy ? `, reviewed by ${t.reviewedBy}` : ''}${late ? ' (after its due date)' : ''}${t.reworkCount ? `, ${t.reworkCount} rework round(s)` : ''}.`,
+    before: progress, after: progress, source: 'TASK', taskId: t.id, by: c.who, byUid: c.ctx.uid, at: nowIso(), createdAt: nowIso(), updatedAt: nowIso(),
+  }));
+  await adminDb().collection(GOALS).doc(g.id).set({ ...g, lastCheckinAt: nowIso(), updatedAt: nowIso() });
+  return { evidenceId: id, evidenceStatus: 'RECORDED', note: `Added to the goal "${g.title}" as a check-in. Progress numbers are still updated by the person.` };
 }
 async function withdrawEvidence(c: TC, t: Doc): Promise<void> {
   if (!t.evidenceId) return;
+  if (t.kpi?.goalId) {
+    const ref = adminDb().collection(CHECKINS).doc(String(t.evidenceId));
+    const d = await ref.get();
+    if (d.exists && (d.data() as any).companyId === c.cid && (d.data() as any).source === 'TASK') await ref.delete();
+    return;
+  }
   const ev = await pmGet(c.cid, 'evidence', t.evidenceId);
   if (ev && ev.status === 'PENDING') await pmDel('evidence', ev.id);
 }
 
-/** A KPI-linked task that moves or disappears is noted in Performance, so a gap in recorded work can be explained. */
+/** A goal-linked task that moves or disappears is noted in the audit log, so a gap in recorded work can be explained. */
 async function kpiTaskChanged(c: TC, t: Doc, what: string): Promise<void> {
-  await audit(c, `task_${t.id}`, 'KPI_TASK_CHANGED', `"${t.title}" (KPI ${t.kpi.kpiName}) ${what}`, t.assigneeUid);
+  await audit(c, `task_${t.id}`, 'KPI_TASK_CHANGED', `"${t.title}" (goal ${t.kpi.kpiName}) ${what}`, t.assigneeUid);
 }
 
 // ------------------------------------------------------------------ meta (everything a screen needs to open)
@@ -175,7 +194,7 @@ async function saveTask(c: TC, b: any): Promise<Result> {
   let kpi: Doc['kpi'] = existing && !reassigned ? existing.kpi || null : null;
   if (b.kpiId !== undefined || reassigned) {
     kpi = null;
-    if (kpiId) { kpi = await kpiOf(c, assigneeUid, kpiId); if (!kpi) return bad(`${who.name} has no approved Performance targets with that KPI.`); }
+    if (kpiId) { kpi = await goalOf(c, assigneeUid, kpiId); if (!kpi) return bad(`${who.name} has no open goal like that in Performance.`); }
   }
   const assigneeManager = pmManagerOf(c, assigneeUid);
   const rp = reviewPlan({
@@ -244,7 +263,7 @@ async function moveTask(c: TC, b: any): Promise<Result> {
   } else if (from === 'DONE') {
     await withdrawEvidence(c, t);
     next.completedAt = ''; next.completedBy = ''; next.reviewedAt = ''; next.reviewedBy = '';
-    if (t.evidenceId) { next.evidenceId = ''; next.evidenceStatus = ''; message = 'Reopened. Work already verified in Performance stays there.'; }
+    if (t.evidenceId) { next.evidenceId = ''; next.evidenceStatus = ''; message = t.kpi?.goalId ? 'Reopened. Its check-in on the goal was removed.' : 'Reopened. Work already verified in Performance stays there.'; }
   }
   const saved = await tPut('items', next);
   const words = (s: string) => STATUSES.find((x) => x.key === s)?.label || s;
@@ -283,7 +302,8 @@ async function removeTask(c: TC, b: any): Promise<Result> {
   if (!f) return notFound('That task');
   const { t } = f;
   if (!c.canManage && t.creatorUid !== c.ctx.uid) return denied('Only the person who created this task, or an admin, can delete it.');
-  if (t.evidenceId) { const ev = await pmGet(c.cid, 'evidence', t.evidenceId); if (ev && ev.status !== 'PENDING') return bad('This task was counted as work in Performance. It cannot be deleted; ask HR if it is wrong.'); await withdrawEvidence(c, t); }
+  if (t.evidenceId && !t.kpi?.goalId) { const ev = await pmGet(c.cid, 'evidence', t.evidenceId); if (ev && ev.status !== 'PENDING') return bad('This task was counted as work in Performance. It cannot be deleted; ask HR if it is wrong.'); }
+  if (t.evidenceId) await withdrawEvidence(c, t);
   for (const a of t.attachments || []) await attachments().remove(a.publicId, a.resourceType).catch(() => null);
   for (const l of await tList(c.cid, 'log', { taskId: t.id })) await tDel('log', l.id);
   await tDel('items', t.id);
@@ -291,13 +311,13 @@ async function removeTask(c: TC, b: any): Promise<Result> {
   return ok({ message: 'Deleted.' });
 }
 
-// ------------------------------------------------------------------ KPI list for the task form
+// ------------------------------------------------------------------ goal list for the task form (kept at /api/tasks/kpis)
 
 async function kpis(c: TC, q: Record<string, any>): Promise<Result> {
   const uid = str(q.uid, 120) || c.ctx.uid;
   if (!assignable(c, uid)) return ok({ items: [] });
-  const plan = openPlanOf(await pmList(c.cid, 'plans', { uid }), uid);
-  return ok({ items: plan?.status === 'ACTIVE' ? (plan.kpis || []).map((k: any) => ({ id: k.id, kra: k.kra, kpi: k.kpi })) : [] });
+  const goals = await openGoalsOf(c.cid, uid);
+  return ok({ items: goals.map((g) => ({ id: g.id, kra: g.timeframe || '', kpi: String(g.title || 'Goal') })) });
 }
 
 // ------------------------------------------------------------------ projects (boards)

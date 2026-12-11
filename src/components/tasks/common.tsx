@@ -8,7 +8,7 @@ export interface Task {
   id: string; title: string; description: string; status: string; priority: string;
   assigneeUid: string; assigneeName: string; creatorUid: string; creatorName: string; reviewerUid: string; reviewerName: string; requiresReview: boolean;
   projectId: string; projectName: string; startDate: string; dueDate: string; tags: string[]; checklist: { id: string; text: string; done: boolean }[];
-  attachments: Att[]; watchers: string[]; kpi: { planId: string; kpiId: string; kpiName: string } | null; order: number; completedAt: string; evidenceStatus: string; mine: boolean;
+  attachments: Att[]; watchers: string[]; kpi: { planId: string; kpiId: string; kpiName: string; goalId?: string } | null; order: number; completedAt: string; evidenceStatus: string; mine: boolean;
 }
 export interface Person { uid: string; name: string; department: string; title: string }
 export interface Meta {

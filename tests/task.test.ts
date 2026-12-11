@@ -211,26 +211,26 @@ async function main() {
   assert.equal(okc(await get(A, 'meta')).projects.length, 1, 'archived boards disappear from the pickers');
   okc(await post(BOSS, 'project-archive', { id: design.id, archived: false }));
 
-  // ---- Performance link: a KPI-linked task becomes work evidence once reviewed
-  fdb.seed('pmPlans', 'plan_a', { id: 'plan_a', companyId: CID, uid: 'u_a', status: 'ACTIVE', createdAt: '2026-01-01T00:00:00Z', kpis: [{ id: 'k1', kra: 'Delivery', kpi: 'Deliverables on time', measure: 'task records', weight: 100 }] });
-  assert.equal(okc(await get(BOSS, 'kpis', { uid: 'u_a' })).items.length, 1);
-  assert.equal(okc(await get(B, 'kpis', { uid: 'u_a' })).items.length, 0, 'a peer cannot read someone else\'s KPIs');
-  no(await post(BOSS, 'save', { title: 'Wrong KPI', assigneeUid: 'u_a', kpiId: 'nope' }), 400);
-  const kt = okc(await post(BOSS, 'save', { title: 'Diwali campaign creatives', assigneeUid: 'u_a', kpiId: 'k1' })).item;
-  assert.equal(kt.requiresReview, true, 'a KPI-linked task always needs a review'); assert.equal(kt.kpi.kpiName, 'Deliverables on time');
+  // ---- Performance link: a goal-linked task becomes a check-in on that goal once reviewed
+  fdb.seed('perfGoals', 'g1', { id: 'g1', companyId: CID, scope: 'INDIVIDUAL', ownerUid: 'u_a', title: 'Deliverables on time', metric: 'NUMBER', start: 0, target: 10, current: 2, timeframe: '2099-Q4', endDate: '2099-12-31', status: 'ON_TRACK', weight: 100 });
+  fdb.seed('perfGoals', 'g_old', { id: 'g_old', companyId: CID, scope: 'INDIVIDUAL', ownerUid: 'u_a', title: 'Last year', metric: 'NUMBER', target: 1, current: 0, endDate: '2020-12-31', status: 'ON_TRACK' });
+  assert.equal(okc(await get(BOSS, 'kpis', { uid: 'u_a' })).items.length, 1, 'only open goals can be linked');
+  assert.equal(okc(await get(B, 'kpis', { uid: 'u_a' })).items.length, 0, 'a peer cannot read someone else\'s goals');
+  no(await post(BOSS, 'save', { title: 'Wrong goal', assigneeUid: 'u_a', kpiId: 'nope' }), 400);
+  no(await post(BOSS, 'save', { title: 'Closed goal', assigneeUid: 'u_a', kpiId: 'g_old' }), 400);
+  const kt = okc(await post(BOSS, 'save', { title: 'Diwali campaign creatives', assigneeUid: 'u_a', kpiId: 'g1' })).item;
+  assert.equal(kt.requiresReview, true, 'a goal-linked task always needs a review'); assert.equal(kt.kpi.kpiName, 'Deliverables on time'); assert.equal(kt.kpi.goalId, 'g1');
   okc(await post(A, 'move', { id: kt.id, status: 'IN_REVIEW' }));
   const ktDone = okc(await post(BOSS, 'move', { id: kt.id, status: 'DONE' }));
-  assert.equal(ktDone.item.evidenceStatus, 'VERIFIED', "the person's manager reviewed it, so the work is already vouched for");
-  const ev = (await fdb.collection('pmEvidence').doc(`${CID}_task_${kt.id}`).get()).data()!;
-  assert.equal(ev.uid, 'u_a'); assert.equal(ev.kpiId, 'k1'); assert.equal(ev.source, 'TASK'); assert.equal(ev.status, 'VERIFIED');
-  no(await post(BOSS, 'delete', { id: kt.id }), 400, 'verified work cannot be deleted');
-  // reviewed by someone other than the manager: the manager still verifies it
-  const kt2 = okc(await post(HR, 'save', { title: 'Newsletter redesign', assigneeUid: 'u_a', kpiId: 'k1', reviewerUid: 'u_hr' })).item;
-  okc(await post(A, 'move', { id: kt2.id, status: 'IN_REVIEW' }));
-  assert.equal(okc(await post(HR, 'move', { id: kt2.id, status: 'DONE' })).item.evidenceStatus, 'PENDING');
-  assert.equal((await fdb.collection('pmEvidence').doc(`${CID}_task_${kt2.id}`).get()).data()!.status, 'PENDING');
-  okc(await post(HR, 'move', { id: kt2.id, status: 'IN_PROGRESS' }));
-  assert.equal((await fdb.collection('pmEvidence').doc(`${CID}_task_${kt2.id}`).get()).exists, false, 'reopening withdraws evidence that nobody has verified yet');
+  assert.equal(ktDone.item.evidenceStatus, 'RECORDED');
+  const ci = (await fdb.collection('perfCheckins').doc(`${CID}_task_${kt.id}`).get()).data()!;
+  assert.equal(ci.goalId, 'g1'); assert.equal(ci.source, 'TASK'); assert.equal(ci.value, 2, 'a task never changes the goal number by itself'); assert.match(ci.note, /Diwali/);
+  okc(await post(BOSS, 'move', { id: kt.id, status: 'IN_PROGRESS' }));
+  assert.equal((await fdb.collection('perfCheckins').doc(`${CID}_task_${kt.id}`).get()).exists, false, 'reopening removes the check-in');
+  // a task linked to a KPI of the old Performance module is left alone
+  fdb.seed('taskItems', 'legacy_t', { id: 'legacy_t', companyId: CID, title: 'Old KPI task', assigneeUid: 'u_a', assigneeName: 'A', creatorUid: 'u_boss', status: 'IN_REVIEW', requiresReview: true, reviewerUid: 'u_boss', kpi: { planId: 'plan_a', kpiId: 'k1', kpiName: 'Old KPI' }, tags: [], checklist: [], attachments: [], watchers: [], order: 1 });
+  const legacy = okc(await post(BOSS, 'move', { id: 'legacy_t', status: 'DONE' }));
+  assert.equal(legacy.item.evidenceStatus, ''); assert.equal((await fdb.collection('pmEvidence').doc(`${CID}_task_legacy_t`).get()).exists, false);
 
   // ---- attachments (stored privately, opened through signed links)
   no(await post(D, 'attach-sign', { id: onBoard.id, name: 'a.pdf', bytes: 100 }), 404);

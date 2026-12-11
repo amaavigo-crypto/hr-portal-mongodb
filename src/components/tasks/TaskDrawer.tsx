@@ -7,7 +7,7 @@ import { ConfirmButton, Field, Notice, btnGhost, btnPrimary, input, useRunner } 
 import { Avatar, DueLabel, PriorityFlag, Sheet, StatusChip, fileSize, useTasks, when, STATUS_LOOK, type Task } from './common';
 import { TaskForm } from './TaskForm';
 
-const EVIDENCE: Record<string, string> = { VERIFIED: 'Counted in Performance (verified)', PENDING: 'Added to Performance, waiting for the manager to verify', REJECTED: 'Not counted in Performance' };
+const EVIDENCE: Record<string, string> = { RECORDED: 'Added to the goal as a check-in', VERIFIED: 'Counted in Performance (verified)', PENDING: 'Added to Performance, waiting for the manager to verify', REJECTED: 'Not counted in Performance' };
 
 export const TaskDrawer: React.FC<{ id: string; onClose: () => void }> = ({ id, onClose }) => {
   const { meta, changed, version } = useTasks();
@@ -76,7 +76,7 @@ export const TaskDrawer: React.FC<{ id: string; onClose: () => void }> = ({ id, 
           {t.kpi && (
             <div className="rounded-xl border border-violet-200 bg-violet-50 px-3 py-2 text-xs text-violet-900 flex items-start gap-2">
               <Target className="w-4 h-4 mt-0.5 shrink-0" />
-              <span><b>Counts towards KPI:</b> {t.kpi.kpiName}.{' '}{t.evidenceStatus ? EVIDENCE[t.evidenceStatus] : 'Once it is reviewed and finished, it is added as work evidence for this KPI.'}</span>
+              <span><b>{t.kpi.goalId ? 'Counts towards goal' : 'Counts towards KPI (old Performance)'}:</b> {t.kpi.kpiName}.{' '}{t.evidenceStatus ? EVIDENCE[t.evidenceStatus] || '' : t.kpi.goalId ? 'Once it is reviewed and finished, it is added to this goal as a check-in.' : 'Link it to a goal to count it in Performance.'}</span>
             </div>
           )}
           {t.tags.length > 0 && <div className="flex flex-wrap gap-1">{t.tags.map((x) => <span key={x} className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[11px] font-semibold">#{x}</span>)}</div>}

@@ -78,16 +78,16 @@ export const TaskForm: React.FC<{ task?: Task; defaults?: Partial<Task>; onClose
         <div className="rounded-xl border border-slate-200 p-3 space-y-3 bg-slate-50">
           <div className="text-xs font-bold text-slate-700">Review and Performance</div>
           {kpis.length > 0 && (
-            <Field label="Counts towards a KPI" hint="When this task is reviewed and finished, it is added as work evidence for that KPI. It never becomes a rating by itself.">
+            <Field label="Counts towards a goal" hint="When this task is reviewed and finished, it is added to that Performance goal as a check-in. It never becomes a rating by itself.">
               <select className={input} value={f.kpiId} onChange={(e) => set({ kpiId: e.target.value })}>
-                <option value="">Not linked to a KPI</option>
+                <option value="">Not linked to a goal</option>
                 {kpis.map((k) => <option key={k.id} value={k.id}>{k.kpi}</option>)}
               </select>
             </Field>
           )}
           <label className="flex items-center gap-2 text-sm text-slate-700">
             <input type="checkbox" checked={needsReview} disabled={!!f.kpiId} onChange={(e) => set({ requiresReview: e.target.checked })} />
-            Someone must review this before it counts as done{f.kpiId ? ' (always, for KPI tasks)' : ''}
+            Someone must review this before it counts as done{f.kpiId ? ' (always, for goal tasks)' : ''}
           </label>
           {needsReview && (
             <Field label="Reviewer" hint="Leave as default: the person who gave the task, or the assignee's manager when they gave it to themselves.">
