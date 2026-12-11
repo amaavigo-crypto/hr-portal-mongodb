@@ -45,6 +45,7 @@ export const billingApi = {
 };
 
 export interface ProfileResponse {
+  logo?: string;
   profile: CompanyProfile; saved: boolean; canEdit: boolean; canUseForLeave: boolean;
   requested: BillingAccount['requestedAtSignup'];
 }
@@ -53,4 +54,5 @@ export const companyApi = {
   get: (companyId?: string) => call<ProfileResponse>('company-profile-get', { companyId }),
   save: (profile: CompanyProfile, companyId?: string) => call<{ profile: CompanyProfile; problems?: Problems }>('company-profile-save', { profile, companyId }),
   branchLeave: (branchId: string, use: boolean) => call<{ profile: CompanyProfile }>('company-branch-leave', { branchId, use }),
+  saveLogo: (logo: string, companyId?: string) => call<{ logo: string }>('company-logo-save', { logo, companyId }),
 };

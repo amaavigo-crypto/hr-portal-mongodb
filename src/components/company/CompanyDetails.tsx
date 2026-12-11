@@ -10,6 +10,19 @@ import { AddressFields, BranchCard, Labelled, PhoneField, blankBranch, box } fro
 
 const message = (e: any) => e?.message || 'Something went wrong.';
 
+/** Reads an image file and, if it is large, scales it down so it stays under the 300 KB limit. */
+async function logoDataUrl(file: File): Promise<string> {
+  const raw = await new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = () => no(r.error); r.readAsDataURL(file); });
+  if (raw.length <= 400_000) return raw;
+  const img = await new Promise<HTMLImageElement>((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('That image could not be read.')); i.src = raw; });
+  const scale = Math.min(1, 600 / img.naturalWidth);
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(img.naturalWidth * scale); canvas.height = Math.round(img.naturalHeight * scale);
+  canvas.getContext('2d')!.drawImage(img, 0, 0, canvas.width, canvas.height);
+  const png = canvas.toDataURL('image/png');
+  return png.length <= 400_000 ? png : canvas.toDataURL('image/jpeg', 0.85);
+}
+
 export const CompanyDetails: React.FC<{ companyId?: string; onSaved?: () => void }> = ({ companyId, onSaved }) => {
   const [data, setData] = useState<ProfileResponse | null>(null);
   const [draft, setDraft] = useState<CompanyProfile | null>(null);
@@ -61,9 +74,39 @@ export const CompanyDetails: React.FC<{ companyId?: string; onSaved?: () => void
   };
 
   const section = 'space-y-3 rounded-2xl border border-slate-200 bg-white p-4';
+  const setLogo = async (logo: string) => {
+    setBusy('logo'); setError(''); setNotice('');
+    try {
+      const r = await companyApi.saveLogo(logo, companyId);
+      setData({ ...data, logo: r.logo });
+      setNotice(logo ? 'Logo saved. It appears on payslips and your careers page.' : 'Logo removed.');
+    } catch (err) { setError(message(err)); } finally { setBusy(''); }
+  };
   return (
     <form onSubmit={save} noValidate className="max-w-3xl space-y-3">
       {!data.saved && <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs font-medium text-amber-800">No company details have been saved yet.{data.canEdit ? ' Fill them in and save. Invoices need the head office address.' : ''}</p>}
+      <section className={section}>
+        <h2 className="text-sm font-black text-slate-900">Logo</h2>
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex h-16 w-44 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 p-2">
+            {data.logo ? <img src={data.logo} alt="Company logo" className="max-h-full max-w-full object-contain" /> : <span className="text-xs text-slate-400">No logo</span>}
+          </div>
+          {!readOnly && (
+            <div className="flex flex-wrap items-center gap-2">
+              <label className={`inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 ${busy === 'logo' ? 'pointer-events-none opacity-60' : ''}`}>
+                {busy === 'logo' && <Loader2 className="h-3.5 w-3.5 animate-spin" />}{data.logo ? 'Change logo' : 'Upload logo'}
+                <input type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={async (e) => {
+                  const file = e.target.files?.[0]; e.target.value = '';
+                  if (!file) return;
+                  try { await setLogo(await logoDataUrl(file)); } catch (err) { setError(message(err)); }
+                }} />
+              </label>
+              {data.logo && <button type="button" disabled={busy === 'logo'} onClick={() => setLogo('')} className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-50">Remove</button>}
+            </div>
+          )}
+        </div>
+        <p className="text-[11px] text-slate-400">PNG, JPEG or WebP. Shown on payslips and your careers page.</p>
+      </section>
       <section className={section}>
         <h2 className="text-sm font-black text-slate-900">Contact</h2>
         <PhoneField label="Mobile number" required disabled={readOnly} value={draft.mobile} onChange={(mobile) => change({ mobile })} error={problems.mobile} />

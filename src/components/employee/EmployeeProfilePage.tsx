@@ -16,7 +16,7 @@ interface Profile {
   confirmationDate: string; wef: string; reportingManager: Mgr; approvingManager: Mgr;
   exitStatus: string; exitReason: string; resignationDate: string; lastWorkingDay: string;
   employmentType?: string; probationDays?: string; groupJoinDate?: string; gratuityStartDate?: string;
-  grade?: string; branch?: string; company?: string; approvingManagerSet?: Mgr;
+  grade?: string; branch?: string; company?: string; approvingManagerSet?: Mgr; fatherName?: string; pfNumber?: string;
 }
 type Tab = 'about' | 'joining' | 'org' | 'separation';
 const TABS: { key: Tab; label: string; icon: React.FC<{ className?: string }> }[] = [
@@ -40,7 +40,7 @@ const EditDrawer: React.FC<{ p: Profile; open: boolean; onClose: () => void; onS
   const [f, setF] = useState<Record<string, string>>({});
   const { busy, note, run } = useRunner();
   useEffect(() => {
-    if (open) setF({ salutation: p.salutation, firstName: p.firstName, middleName: p.middleName, lastName: p.lastName, shortName: p.shortName, nameInLocal: p.nameInLocal, machineCode: p.machineCode, oldCode: p.oldCode, mobile: p.mobile, gender: p.gender, dob: p.dob, joinDate: p.joinDate, confirmationDate: p.confirmationDate, wef: p.wef });
+    if (open) setF({ salutation: p.salutation, firstName: p.firstName, middleName: p.middleName, lastName: p.lastName, shortName: p.shortName, nameInLocal: p.nameInLocal, machineCode: p.machineCode, oldCode: p.oldCode, mobile: p.mobile, fatherName: p.fatherName || '', pfNumber: p.pfNumber || '', gender: p.gender, dob: p.dob, joinDate: p.joinDate, confirmationDate: p.confirmationDate, wef: p.wef });
   }, [open, p]);
   const t = (k: string, label: string, type = 'text') => (
     <Field label={label}><input type={type} className={input} value={f[k] ?? ''} onChange={(e) => setF({ ...f, [k]: e.target.value })}
@@ -52,14 +52,14 @@ const EditDrawer: React.FC<{ p: Profile; open: boolean; onClose: () => void; onS
         <button type="button" className={btnPrimary} disabled={busy} onClick={() => run(async () => { await lifecycleService.saveProfile(p.uid, f); onSaved(); onClose(); }, 'Saved')}>Save</button></div>}>
       <div className="space-y-3">
         {t('salutation', 'Title (Mr, Ms ...)')}{t('firstName', 'First name')}{t('middleName', 'Middle name')}{t('lastName', 'Last name')}
-        {t('shortName', 'Short name')}{t('nameInLocal', 'Name in local language')}
+        {t('shortName', 'Short name')}{t('nameInLocal', 'Name in local language')}{t('fatherName', "Father's name")}
         <Field label="Gender">
           <select className={input} value={f.gender ?? ''} onChange={(e) => setF({ ...f, gender: e.target.value })}>
             <option value="">Not set</option><option>Male</option><option>Female</option><option>Other</option>
           </select>
         </Field>
         {t('dob', 'Date of birth', 'date')}{t('mobile', 'Mobile number', 'tel')}{t('machineCode', 'Machine code')}{t('oldCode', 'Old code')}
-        {t('joinDate', 'Date of joining', 'date')}{t('confirmationDate', 'Confirmation date', 'date')}{t('wef', 'Effective from (WEF)', 'date')}
+        {t('joinDate', 'Date of joining', 'date')}{t('confirmationDate', 'Confirmation date', 'date')}{t('wef', 'Effective from (WEF)', 'date')}{t('pfNumber', 'PF account number')}
         <p className="text-[11px] text-slate-400">The joining date sets leave accrual and probation. The reporting manager is changed from People and Leave setup.</p>
         {note && <Notice tone={note.tone}>{note.text}</Notice>}
       </div>
@@ -131,6 +131,8 @@ export const EmployeeProfilePage: React.FC<{ uid?: string }> = ({ uid }) => {
             <Item label="Mobile Number" value={p.mobile} />
             <Item label="Reporting Manager" value={p.reportingManager?.name} />
             <Item label="Approving Manager" value={p.approvingManager?.name} />
+            <Item label="Father's Name" value={p.fatherName} />
+            <Item label="PF A/c No" value={p.pfNumber} />
           </div>
         </div>
       </section>

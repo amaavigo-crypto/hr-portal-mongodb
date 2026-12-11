@@ -1293,7 +1293,7 @@ export async function routeTenant(r: TenantRequest): Promise<TenantResult> {
 
     if (r.method === 'POST' && action === 'signup') return await signup(b, origin);
     if (action.startsWith('billing-')) return await routeBilling({ method: r.method, action, headers, body: b }, { syncCompanyUsers });
-    if (action.startsWith('company-profile-') || action === 'company-branch-leave') {
+    if (action.startsWith('company-profile-') || action === 'company-branch-leave' || action === 'company-logo-save') {
       return await routeCompanyProfile({ method: r.method, action, headers, body: b });
     }
     if (r.method === 'GET' && action === 'me') return await me(headers);

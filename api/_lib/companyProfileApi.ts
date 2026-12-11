@@ -53,6 +53,7 @@ async function get(headers: Record<string, any>, body: any): Promise<ProfileOut>
   if (!company.exists) return fail(404, 'Company not found.');
   const stored = await loadProfile(companyId);
   return ok({
+    logo: String((company.data() as any)?.logoUrl || ''),
     profile: stored || { ...emptyProfile(), companyId },
     requested: stored?.requested || null, saved: !!stored,
     canEdit: mayEdit(ctx), canUseForLeave: !ctx.isPlatformAdmin && mayUseForLeave(ctx),
@@ -93,6 +94,19 @@ async function save(headers: Record<string, any>, body: any): Promise<ProfileOut
   await db().collection('companyProfiles').doc(companyId).set(clean(next));
   await renameLocations(companyId, next.branches, ctx.email, ctx.uid).catch((e) => console.warn('[company] could not rename a leave location:', e?.message || e));
   return ok({ profile: next });
+}
+
+/** Company logo, used on payslips and the careers page: a PNG, JPEG or WebP image of at most 300 KB, or '' to remove it. */
+export const LOGO_PATTERN = /^data:image\/(png|jpe?g|webp);base64,[A-Za-z0-9+/=]+$/;
+async function saveLogo(headers: Record<string, any>, body: any): Promise<ProfileOut> {
+  const { ctx, companyId } = await caller(headers, body);
+  if (!mayEdit(ctx)) return fail(403, 'Only the company administrator can change the logo.');
+  if (!(await db().collection('companies').doc(companyId).get()).exists) return fail(404, 'Company not found.');
+  const logo = String(body.logo || '');
+  if (logo && !LOGO_PATTERN.test(logo)) return fail(400, 'Upload a PNG, JPEG or WebP image.');
+  if (logo.length > 410_000) return fail(400, 'The logo must be 300 KB or smaller.');
+  await db().collection('companies').doc(companyId).update({ logoUrl: logo, updatedAt: new Date().toISOString() });
+  return ok({ logo });
 }
 
 /**
@@ -144,6 +158,7 @@ export async function routeCompanyProfile(r: { method: string; action: string; h
     if (r.action === 'company-profile-get') return await get(r.headers, body);
     if (r.action === 'company-profile-save') return await save(r.headers, body);
     if (r.action === 'company-branch-leave') return await branchLeave(r.headers, body);
+    if (r.action === 'company-logo-save') return await saveLogo(r.headers, body);
     return fail(404, 'Unknown request.');
   } catch (err: any) {
     const known = authErrorResponse(err);

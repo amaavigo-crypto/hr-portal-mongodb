@@ -852,7 +852,7 @@ async function setEmpId(w: Who, body: any): Promise<Result> {
 // One page per person. Core facts come from the employee record, leave profile and exit case; the extra fields HR fills in
 // live in the server-only employeeProfiles collection, and the birth date stays in personalDates (colleagues must not read it).
 
-const PROFILE_TEXT = ['machineCode', 'oldCode', 'salutation', 'firstName', 'middleName', 'lastName', 'shortName', 'nameInLocal', 'mobile', 'grade', 'branch', 'company'] as const;
+const PROFILE_TEXT = ['machineCode', 'oldCode', 'salutation', 'firstName', 'middleName', 'lastName', 'shortName', 'nameInLocal', 'mobile', 'grade', 'branch', 'company', 'fatherName', 'pfNumber'] as const;
 const PROFILE_DATES = ['confirmationDate', 'wef', 'groupJoinDate', 'gratuityStartDate'] as const;
 export const EMPLOYMENT_TYPES = ['Permanent', 'Probation', 'Contract', 'Intern', 'Trainee', 'Consultant', 'Part-time'] as const;
 const profileDocId = (cid: string, uid: string) => `${cid}__${uid}`;
@@ -901,7 +901,7 @@ async function profileGet(w: Who, q: any): Promise<Result> {
       reportingManager: mgr ? { uid: mgr.uid, name: mgr.name, empId: mgr.empId } : null,
       approvingManager: approving ? { uid: approving.uid, name: approving.name, empId: approving.empId } : null,
       employmentType: x.employmentType || '', probationDays: x.probationDays ?? '', groupJoinDate: x.groupJoinDate || '', gratuityStartDate: x.gratuityStartDate || '',
-      grade: x.grade || '', branch: x.branch || '', company: x.company || '',
+      grade: x.grade || '', branch: x.branch || '', company: x.company || '', fatherName: x.fatherName || '', pfNumber: x.pfNumber || '',
       approvingManagerSet: x.approvingManagerUid && by.has(x.approvingManagerUid) ? { uid: x.approvingManagerUid, name: by.get(x.approvingManagerUid)!.name, empId: by.get(x.approvingManagerUid)!.empId } : null,
       exitStatus: exit?.status || '', exitReason: exit?.reason || '', resignationDate: exit?.resignationDate || '', lastWorkingDay: exit?.lastWorkingDay || '',
     },

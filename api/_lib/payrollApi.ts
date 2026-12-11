@@ -19,7 +19,7 @@
  */
 import { authErrorResponse, featureGate } from './authContext.js';
 import { monthRange } from './leaveApi.js';
-import { companyLedger, companyRequests, db, loadPeople, nowIso, personByUid, str } from './leaveCore.js';
+import { companyLedger, companyRequests, db, loadPeople, loadProfiles, nowIso, personByUid, str } from './leaveCore.js';
 import { overrideList, updateDatedOverrides } from '../../shared/payrollAttendance.js';
 import { isIsoDate, istToday } from '../../shared/leaveEngine.js';
 import {
@@ -1010,8 +1010,19 @@ async function payslip(who: Who, q: any): Promise<Result> {
     const { pfRegNo, esiRegNo, ptRegNo, lwfRegNo } = ctl.entity;
     company = { ...settings.company, pfRegNo, esiRegNo, ptRegNo, lwfRegNo };
   }
+  // Shown on the payslip but not part of the payroll figures: the logo and a few profile details, read live.
+  const [coSnap, profSnap] = await Promise.all([
+    db().collection('companies').doc(who.cid).get(),
+    db().collection('employeeProfiles').doc(`${who.cid}__${uid}`).get(),
+  ]);
+  const px: any = profSnap.exists && (profSnap.data() as any)?.companyId === who.cid ? profSnap.data() : {};
+  const showIds = own || canViewPayrollIdentifiers(who);
+  const details = {
+    fatherName: str(px.fatherName, 120), gender: str(px.gender, 20) || ({ M: 'Male', F: 'Female', O: 'Other' } as Record<string, string>)[String((await loadProfiles(who.cid)).get(uid)?.gender || '')] || '', confirmationDate: str(px.confirmationDate, 10),
+    pfNumber: showIds ? str(px.pfNumber, 40) : maskAccount(str(px.pfNumber, 40)),
+  };
   await auditPayroll(who, 'payslip-access', '200', month, uid);
-  return ok({ month, status: run.status, paidOn: run.paidOn || '', company, employee: own || canViewPayrollIdentifiers(who) ? l.employee : maskStatutoryIdentifiers(l.employee), inputs: l.inputs, line: l.line, tax: l.tax || null });
+  return ok({ month, status: run.status, paidOn: run.paidOn || '', company: { ...company, logo: String((coSnap.data() as any)?.logoUrl || '') }, employee: showIds ? l.employee : maskStatutoryIdentifiers(l.employee), details, inputs: l.inputs, line: l.line, tax: l.tax || null });
 }
 
 async function exportRun(who: Who, q: any): Promise<Result> {
