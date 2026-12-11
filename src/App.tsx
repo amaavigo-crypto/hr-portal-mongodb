@@ -358,6 +358,9 @@ export default function App() {
         role: prev.role,
         perms: prev.perms,
         isCompanyAdmin: prev.isCompanyAdmin,
+        isGroupAdmin: prev.isGroupAdmin,
+        homeCompanyId: prev.homeCompanyId,
+        planFeatures: prev.planFeatures,
         authUid: prev.authUid,
         companyId: prev.companyId,
         companyName: prev.companyName,
@@ -534,7 +537,7 @@ export default function App() {
       setSession(state);
       if (state.kind === 'ready') {
         setCurrentUser((prev) => {
-          if (prev && prev.id === state.user.id) return { ...prev, perms: state.user.perms, isCompanyAdmin: state.user.isCompanyAdmin };
+          if (prev && prev.id === state.user.id) return { ...prev, perms: state.user.perms, isCompanyAdmin: state.user.isCompanyAdmin, isGroupAdmin: state.user.isGroupAdmin, homeCompanyId: state.user.homeCompanyId, planFeatures: state.user.planFeatures };
           applySessionUser(state.user);
           return state.user;
         });
