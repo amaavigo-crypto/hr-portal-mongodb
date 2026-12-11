@@ -1,5 +1,23 @@
-import { LayoutDashboard, Boxes, Users, ClipboardList, RotateCcw, Wrench, ShoppingCart, Warehouse, ScanBarcode, BarChart3, Settings, Laptop } from 'lucide-react';
-import {createModuleNav,type NavItem} from '../moduleNav';
-export const inventorySections=[['overview','Overview',LayoutDashboard],['assets','Asset register',Boxes],['assignments','Asset assignments',Users],['requests','Requests & approvals',ClipboardList],['returns','Returns & recovery',RotateCcw],['repairs','Maintenance & repairs',Wrench],['procurement','Procurement & vendors',ShoppingCart],['stock','Locations & stock',Warehouse],['audits','Asset audits',ScanBarcode],['reports','Reports & analytics',BarChart3],['settings','Settings',Settings],['mine','My assets',Laptop]] as const;
-export const inventoryNav=createModuleNav('amaavigo_inventory_tab',inventorySections.map(s=>s[0]),'overview',Object.fromEntries(inventorySections.map(s=>[s[0],s[2]])));
-export function inventoryNavItems(wide:boolean):NavItem[]{return inventorySections.filter(s=>wide||['mine','requests'].includes(s[0])).map(([key,label])=>({key,label}));}
+import { Boxes, Tags, Laptop } from 'lucide-react';
+import { createModuleNav, type NavItem } from '../moduleNav';
+
+/**
+ * Simplified inventory: one Assets page (register, assignments, requests and charges), Categories, and My assets.
+ * The older sections (overview, procurement, stock, audits, reports…) are hidden; their data and server actions remain.
+ */
+export const inventorySections = [
+  ['assets', 'Assets', Boxes],
+  ['settings', 'Categories', Tags],
+  ['mine', 'My assets', Laptop],
+] as const;
+
+export const inventoryNav = createModuleNav(
+  'amaavigo_inventory_tab',
+  inventorySections.map((s) => s[0]),
+  'assets',
+  Object.fromEntries(inventorySections.map((s) => [s[0], s[2]])),
+);
+
+export function inventoryNavItems(wide: boolean): NavItem[] {
+  return inventorySections.filter((s) => wide || s[0] === 'mine').map(([key, label]) => ({ key, label }));
+}

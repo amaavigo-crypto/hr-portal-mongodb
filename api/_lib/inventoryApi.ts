@@ -41,6 +41,7 @@ export async function routeInventory(r:{method:string;action:string;headers:Reco
       const liveCompany=await tx.get(db.collection('companies').doc(cid));if(liveCompany.data()?.status!=='ACTIVE')throw new AuthError(403,'Company is not active.');
       const snap=await tx.get(ref);const state:State=snap.exists?snap.data():emptyState();
       if(b.command.action==='assign'){const target=actor.people.find(p=>p.uid===b.command.employeeId);if(!target?.active)throw new AuthError(409,'Employee is not active.');const exit=await tx.get(db.collection('lifecycleExits').doc(`${cid}__${target.uid}`));if(['APPROVED','COMPLETED'].includes(exit.data()?.status))throw new AuthError(409,'Employee is in an approved exit process.');}
+      if(b.command.action==='reassign'||b.command.action==='asset-import'){const ids=b.command.action==='reassign'?[b.command.employeeId]:(Array.isArray(b.command.rows)?b.command.rows:[]).map((x:any)=>x?.employeeId).filter(Boolean);for(const uid of [...new Set(ids.map(String))]){const exit=await tx.get(db.collection('lifecycleExits').doc(`${cid}__${uid}`));if(['APPROVED','COMPLETED'].includes(exit.data()?.status))throw new AuthError(409,'An employee is in an approved exit process.');}}
       const out=transition(state,b.command,actor,at,id);
       tx.set(ref,{companyId:cid,...out.state});
       for(const e of out.events)tx.set(db.collection('inventoryEvents').doc(e.id),{companyId:cid,...e});
