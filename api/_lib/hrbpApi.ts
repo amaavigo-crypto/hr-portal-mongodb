@@ -291,7 +291,7 @@ async function genericList(spec: KindSpec, c: Ctx, q: any): Promise<Result> {
   let items = await listK(c.cid, spec.kind);
   if (q.employeeUid) { const p = person(c, q.employeeUid) || c.byKey.get(str(q.employeeUid, 100)); items = items.filter((i) => i.employeeUid === p?.uid); }
   if (q.quarter) items = items.filter((i) => i.quarter === String(q.quarter));
-  const evidence=spec.kind==='kpi'?await verifiedEvidence(c.cid):[];
+  const evidence=spec.kind==='kpi'?(await goalCheckins(c.cid)).rows:[];
   const out = items.map((i) => {const v=spec.kind==='kpi'?{...i,actual:kpiActual(i,evidence)}:i;return {...v,...(spec.decorate?spec.decorate(v,c):{})};});
   // Wellness: a person sees whether they joined, never who else did.
   if (spec.kind === 'wellness') {
@@ -332,11 +332,11 @@ async function genericSave(spec: KindSpec, c: Ctx, b: any, approval?: Item): Pro
     if(policy?.enabled&&(!unit||unit.active===false||!cost||cost.active===false||!v.hrbpUid))return fail(400,'Business unit, active cost centre and HRBP are required.');
   }
   if(spec.kind==='kpi'&&built.value.measurementMode==='VERIFIED_COUNT'){
-    const [planId,kpiId,...rest]=String(built.value.pmTargetRef).split('|');
-    if(!planId||!kpiId||rest.length)return fail(400,'Invalid performance target.');
-    const doc=await db().collection('pmPlans').doc(planId).get(),plan=doc.data();
-    if(!plan||plan.companyId!==c.cid||plan.uid!==built.value.employeeUid||!['ACTIVE','CLOSED'].includes(plan.status)||!Array.isArray(plan.kpis)||!plan.kpis.some((k:any)=>k.id===kpiId))return fail(400,'Select an approved performance target belonging to this employee.');
-    built.value.pmPlanId=planId;built.value.pmKpiId=kpiId;
+    const [kind,goalId,...rest]=String(built.value.pmTargetRef).split('|');
+    if(kind!=='goal'||!goalId||rest.length)return fail(400,'Select a Performance goal.');
+    const doc=await db().collection('perfGoals').doc(goalId).get(),goal=doc.data() as any;
+    if(!goal||goal.companyId!==c.cid||goal.scope!=='INDIVIDUAL'||goal.ownerUid!==built.value.employeeUid)return fail(400,'Select a Performance goal belonging to this employee.');
+    built.value.pmGoalId=goalId;delete built.value.pmPlanId;delete built.value.pmKpiId;
   }
   if(spec.kind==='hrbpAssignment'&&built.value.businessUnitId&&!(await getK(c.cid,built.value.businessUnitId,'businessUnit')))return fail(400,'Invalid business unit.');
   if(policy?.enabled&&spec.kind==='position'&&built.value.status==='FILLED'&&(await listK(c.cid,'mapping')).some(x=>x.employeeUid===built.value!.incumbentUid&&x.employmentStatus==='EXITED'))return fail(400,'An exited employee cannot occupy a position.');
@@ -374,7 +374,7 @@ async function genericSave(spec: KindSpec, c: Ctx, b: any, approval?: Item): Pro
     },{requireAtomic:!!policy?.enabled});
     if(result.status!==200)return result;
   }else await putK(it);
-  const shown=spec.kind==='kpi'?{...it,actual:kpiActual(it,await verifiedEvidence(c.cid))}:it;
+  const shown=spec.kind==='kpi'?{...it,actual:kpiActual(it,(await goalCheckins(c.cid)).rows)}:it;
   return ok({ item: { ...shown, ...(spec.decorate ? spec.decorate(shown, c) : {}) } });
 }
 
@@ -785,7 +785,7 @@ async function dashboard(c: Ctx): Promise<Result> {
   ]);
   const quarter = quarterOf();
   const qTalent = talent.filter((t) => t.quarter === quarter);
-  const evidence=await verifiedEvidence(c.cid);
+  const evidence=(await goalCheckins(c.cid)).rows;
   const kpiStatuses = kpis.filter((k) => k.period === quarter).map((k) => kpiStatus(kpiAttainment(k.target, kpiActual(k,evidence), k.direction)));
   const latestSurvey = surveys.filter((s) => s.status === 'CLOSED' || s.status === 'OPEN').sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))[0];
   let pulse: any = null;
@@ -828,44 +828,61 @@ async function me(c: Ctx): Promise<Result> {
 
 // ------------------------------------------------------------------ talent review suggestions from Performance
 
-const SCORED_REVIEW = ['APPROVED', 'PUBLISHED', 'ACKNOWLEDGED', 'DISPUTED', 'RESOLVED'];
+/**
+ * Final ratings from the Performance module (perfReviews), latest finalised cycle per person. A review counts once its cycle
+ * is finalised or released and it has a final (calibrated) rating. Old-module records (no stage / peerUids) are ignored.
+ */
+async function latestFinalRatings(cid: string): Promise<Map<string, { final: number; band: string; cycleKey: string; cycleName: string; status: string }>> {
+  const [cs, rs] = await Promise.all([db().collection('perfCycles').where('companyId', '==', cid).get(), db().collection('perfReviews').where('companyId', '==', cid).get()]);
+  const cycles = new Map<string, any>();
+  for (const d of cs.docs) { const x = d.data() as any; if (typeof x.frequency === 'string' && x.sections && ['FINALISED', 'RELEASED'].includes(x.status)) cycles.set(x.id, x); }
+  const out = new Map<string, { final: number; band: string; cycleKey: string; cycleName: string; status: string }>();
+  for (const d of rs.docs) {
+    const r = d.data() as any; const cy = cycles.get(r.cycleId);
+    if (!cy || !Array.isArray(r.peerUids) || typeof r.final !== 'number' || !Number.isFinite(r.final)) continue;
+    const key = String(cy.periodTo || cy.goalTimeframe || ''); const cur = out.get(r.uid);
+    if (!cur || key > cur.cycleKey) out.set(r.uid, { final: r.final, band: String(r.band || ''), cycleKey: key, cycleName: String(cy.name || r.cycleName || ''), status: cy.status });
+  }
+  return out;
+}
 
 /**
- * The 9-box performance level suggested by each person's latest HR-approved Performance review.
+ * The 9-box performance level suggested by each person's latest final Performance rating.
  * A suggestion only: HR still saves the talent review and always decides potential.
  */
 async function talentSuggest(c: Ctx): Promise<Result> {
-  const snap = await db().collection('pmReviews').where('companyId', '==', c.cid).get();
-  const latest = new Map<string, any>();
-  for (const d of snap.docs) {
-    const r = d.data() as any;
-    if (!SCORED_REVIEW.includes(r.status) || typeof r.score?.overall !== 'number') continue;
-    const cur = latest.get(r.uid);
-    if (!cur || String(r.cycleKey) > String(cur.cycleKey)) latest.set(r.uid, r);
-  }
-  const items = [...latest.values()]
-    .map((r) => ({ person: c.byKey.get(r.uid), r }))
+  const latest = await latestFinalRatings(c.cid);
+  const items = [...latest.entries()]
+    .map(([uid, r]) => ({ person: c.byKey.get(uid), r }))
     .filter(({ person: p }) => p && p.active !== false)
-    .map(({ person: p, r }) => ({ employeeUid: p!.uid, employeeName: p!.name, cycleKey: r.cycleKey, cycleName: r.cycleName, overall: r.score.overall, band: r.score.band, performance: nineBoxLevel(r.score.overall), status: r.status }))
+    .map(({ person: p, r }) => ({ employeeUid: p!.uid, employeeName: p!.name, cycleKey: r.cycleKey, cycleName: r.cycleName, overall: r.final, band: r.band, performance: nineBoxLevel(r.final), status: r.status }))
     .sort((a, b) => a.employeeName.localeCompare(b.employeeName));
   return ok({ items });
+}
+
+/** Goal check-ins per person (owner of the goal), for this quarter. Check-ins are recorded work, never a rating. */
+async function goalCheckins(cid: string): Promise<{ owner: Map<string, string>; rows: any[] }> {
+  const [gs, cs] = await Promise.all([db().collection('perfGoals').where('companyId', '==', cid).get(), db().collection('perfCheckins').where('companyId', '==', cid).get()]);
+  const owner = new Map<string, string>();
+  for (const d of gs.docs) { const g = d.data() as any; if (g.scope === 'INDIVIDUAL' && g.ownerUid) owner.set(g.id, g.ownerUid); }
+  return { owner, rows: cs.docs.map((d) => d.data() as any).filter((x) => x.goalId && owner.has(x.goalId)) };
 }
 
 // ------------------------------------------------------------------ controlled governance
 async function governancePolicy(cid:string){return getK(cid,cid+'__hrbp_policy','hrbpPolicy');}
 const canApprove=(c:Ctx)=>c.ctx.isCompanyAdmin||c.ctx.perms.includes('hrbp.approve');
-/** Count only manager-verified evidence attached to the explicitly selected approved PM target.
+/** Count only check-ins recorded on the explicitly selected Performance goal (perfGoals), in the KPI's quarter.
  * No conversion from attendance, hours, generic evidence, or review ratings into actual outcomes.
  */
-async function verifiedEvidence(cid:string){const s=await db().collection('pmEvidence').where('companyId','==',cid).get();return s.docs.map(d=>d.data()).filter(x=>x?.status==='VERIFIED');}
-function kpiActual(k:Record<string,any>,evidence:any[]):number|null{
+
+function kpiActual(k:Record<string,any>,checkins:any[]):number|null{
  if(k.measurementMode!=='VERIFIED_COUNT')return k.actual??null;
- if(!k.pmPlanId||!k.pmKpiId||!k.employeeUid)return null;
- return evidence.filter(x=>x.status==='VERIFIED'&&x.uid===k.employeeUid&&x.planId===k.pmPlanId&&x.kpiId===k.pmKpiId&&/^\d{4}-\d{2}-\d{2}$/.test(String(x.date||''))&&quarterOf(x.date)===k.period).length;
+ if(!k.pmGoalId||!k.employeeUid)return null;
+ return checkins.filter(x=>x.goalId===k.pmGoalId&&/^\d{4}-\d{2}-\d{2}/.test(String(x.at||''))&&quarterOf(String(x.at).slice(0,10))===k.period).length;
 }
 async function pmTargets(c:Ctx):Promise<Result>{
- const snap=await db().collection('pmPlans').where('companyId','==',c.cid).get();
- const items=snap.docs.flatMap(d=>{const p=d.data();if(!p||!['ACTIVE','CLOSED'].includes(p.status)||!person(c,p.uid)||!Array.isArray(p.kpis))return [];return p.kpis.map((k:any)=>({id:d.id+'|'+k.id,name:nameOf(c,p.uid)+' · '+k.kpi,employeeUid:p.uid,target:k.target,planStatus:p.status}));});
+ const snap=await db().collection('perfGoals').where('companyId','==',c.cid).get();
+ const items=snap.docs.flatMap(d=>{const g=d.data() as any;if(!g||g.scope!=='INDIVIDUAL'||!person(c,g.ownerUid))return [];return [{id:'goal|'+g.id,name:nameOf(c,g.ownerUid)+' · '+g.title+(g.timeframe?' ('+g.timeframe+')':''),employeeUid:g.ownerUid,target:g.target,planStatus:g.status}];});
  return ok({items});
 }
 async function governanceView(c:Ctx):Promise<Result>{
@@ -922,11 +939,10 @@ export async function sweepScheduledHrbpTransfersAll(){
  }finally{scheduledSweep=false;}
 }
 async function workforceView(c:Ctx):Promise<Result>{
- const [maps,positions,kpis,plans,reviewSnap,evSnap,profiles,policy,requests]=await Promise.all([listK(c.cid,'mapping'),listK(c.cid,'position'),listK(c.cid,'kpi'),loadPayrollProjectSources(c.cid),db().collection('pmReviews').where('companyId','==',c.cid).get(),db().collection('pmEvidence').where('companyId','==',c.cid).get(),loadProfiles(c.cid),governancePolicy(c.cid),listK(c.cid,'hrbpApproval')]);
+ const [maps,positions,kpis,plans,reviewed,checks,profiles,policy,requests]=await Promise.all([listK(c.cid,'mapping'),listK(c.cid,'position'),listK(c.cid,'kpi'),loadPayrollProjectSources(c.cid),latestFinalRatings(c.cid),goalCheckins(c.cid),loadProfiles(c.cid),governancePolicy(c.cid),listK(c.cid,'hrbpApproval')]);
  const byMap=new Map(maps.map(x=>[x.employeeUid,x])),active=c.people.filter(p=>p.active&&profiles.get(p.uid)?.hidden!==true&&byMap.get(p.uid)?.employmentStatus!=='EXITED'),activeIds=new Set(active.map(p=>p.uid));
- const verifiedRows=evSnap.docs.map(d=>d.data());
- const evidence=new Map<string,number>();for(const d of evSnap.docs){const x=d.data();if(x.status==='VERIFIED'&&quarterOf(String(x.date||''))===quarterOf())evidence.set(x.uid,(evidence.get(x.uid)||0)+1);}
- const reviewed=new Map<string,any>();for(const d of reviewSnap.docs){const x=d.data();if(!SCORED_REVIEW.includes(x.status)||!Number.isFinite(x.score?.overall))continue;const old=reviewed.get(x.uid);if(!old||String(x.cycleKey)>String(old.cycleKey))reviewed.set(x.uid,x);}
+ const verifiedRows=checks.rows;
+ const evidence=new Map<string,number>();for(const x of checks.rows){if(quarterOf(String(x.at||'').slice(0,10))!==quarterOf())continue;const u=checks.owner.get(x.goalId)!;evidence.set(u,(evidence.get(u)||0)+1);}
  const issues:{code:string;employee?:string;detail:string}[]=[];
  const rows=active.map(p=>{
  const m=byMap.get(p.uid),a=allocationSummary(m?.clientAllocation||[],!!m?.billable),sources=projectSourcesOn(plans.get(p.uid)||[],today()),plannerPercent=sources.filter(x=>x.source!=='MANUAL').reduce((n,x)=>n+x.pct,0);
@@ -942,7 +958,7 @@ async function workforceView(c:Ctx):Promise<Result>{
  if(plannerPercent&&billablePercent===null)issues.push({code:'BILLABILITY_UNKNOWN',employee:p.name,detail:'Planner does not record chargeability. Billability is unknown rather than guessed.'});
  if(achievement===null)issues.push({code:'TARGETS_INCOMPLETE',employee:p.name,detail:'No complete numeric KPI results this quarter.'});
  const rv=reviewed.get(p.uid);
- return {uid:p.uid,name:p.name,department:p.department,costCentre:m?.costCentre||'',mappingPercent:a.total,billablePercent,plannerPercent,unifiedPercent,targetAchievement:achievement,verifiedEvidence:evidence.get(p.uid)||0,performanceReview:rv?{cycle:rv.cycleKey,score:rv.score.overall}:null};});
+ return {uid:p.uid,name:p.name,department:p.department,costCentre:m?.costCentre||'',mappingPercent:a.total,billablePercent,plannerPercent,unifiedPercent,targetAchievement:achievement,verifiedEvidence:evidence.get(p.uid)||0,performanceReview:rv?{cycle:rv.cycleName||rv.cycleKey,score:rv.final}:null};});
  const occupied=new Set(positions.filter(x=>x.status==='FILLED').map(x=>x.incumbentUid));
  for(const x of positions){const incumbent=c.byKey.get(x.incumbentUid);if(x.status==='FILLED'&&incumbent?.active&&incumbent.title&&incumbent.title!==x.title)issues.push({code:'POSITION_TITLE_REVIEW',employee:incumbent.name,detail:'Employee title differs from occupied position; review approved promotion or role mapping.'});}
  for(const p of active)if(!occupied.has(p.uid))issues.push({code:'POSITION_UNMAPPED',employee:p.name,detail:'No filled position linked.'});

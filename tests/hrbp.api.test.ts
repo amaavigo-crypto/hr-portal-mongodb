@@ -243,19 +243,28 @@ async function main() {
   assert.equal(transfer.json.pending,true);
   assert.equal((await call(reviewer,'POST','governance-decide',{id:transfer.json.requestId,decision:'APPROVE'})).status,200);
   assert.ok((await call(HRBP,'GET','transfer-list')).json.items.some((x:any)=>x.reason==='New reporting line'));
-  // Opt-in evidence count is linked to one employee's approved PM target and excludes unverified work.
+  // Opt-in count is linked to one employee's Performance goal and counts its check-ins in the KPI's quarter.
   const quarter=(await call(HRBP,'GET','workforce')).json.quarter;
-  const date=new Date().toISOString().slice(0,10);
-  fdb.seed('pmPlans','plan-a',{id:'plan-a',companyId:CID,uid:'u_a',status:'ACTIVE',kpis:[{id:'delivery',kpi:'Delivery'}]});
-  fdb.seed('pmEvidence','verified-a',{id:'verified-a',companyId:CID,uid:'u_a',planId:'plan-a',kpiId:'delivery',date,status:'VERIFIED'});
-  fdb.seed('pmEvidence','pending-a',{id:'pending-a',companyId:CID,uid:'u_a',planId:'plan-a',kpiId:'delivery',date,status:'PENDING'});
-  assert.equal((await call(HRBP,'POST','kpi-save',{employeeUid:'u_b',name:'Invalid link',target:2,period:quarter,measurementMode:'VERIFIED_COUNT',pmTargetRef:'plan-a|delivery'})).status,400);
-  const evidenceKpi=await call(HRBP,'POST','kpi-save',{employeeUid:'u_a',name:'Verified delivery',target:2,period:quarter,measurementMode:'VERIFIED_COUNT',pmTargetRef:'plan-a|delivery',weight:1});
+  const at=new Date().toISOString();
+  fdb.seed('perfGoals','goal-a',{id:'goal-a',companyId:CID,scope:'INDIVIDUAL',ownerUid:'u_a',title:'Delivery',metric:'NUMBER',target:10,current:0,timeframe:quarter,status:'ON_TRACK'});
+  fdb.seed('perfCheckins','ci-a',{id:'ci-a',companyId:CID,goalId:'goal-a',value:1,at});
+  fdb.seed('perfCheckins','ci-old',{id:'ci-old',companyId:CID,goalId:'goal-a',value:0,at:'2020-01-05T00:00:00Z'});
+  assert.ok((await call(HRBP,'GET','pm-target-list')).json.items.some((x:any)=>x.id==='goal|goal-a'));
+  assert.equal((await call(HRBP,'POST','kpi-save',{employeeUid:'u_b',name:'Invalid link',target:2,period:quarter,measurementMode:'VERIFIED_COUNT',pmTargetRef:'goal|goal-a'})).status,400);
+  assert.equal((await call(HRBP,'POST','kpi-save',{employeeUid:'u_a',name:'Old link',target:2,period:quarter,measurementMode:'VERIFIED_COUNT',pmTargetRef:'plan-a|delivery'})).status,400,'old-module targets cannot be linked');
+  const evidenceKpi=await call(HRBP,'POST','kpi-save',{employeeUid:'u_a',name:'Verified delivery',target:2,period:quarter,measurementMode:'VERIFIED_COUNT',pmTargetRef:'goal|goal-a',weight:1});
   assert.equal(evidenceKpi.json.pending,true);
   assert.equal((await call(reviewer,'POST','governance-decide',{id:evidenceKpi.json.requestId,decision:'APPROVE'})).status,200);
   const kpiList=(await call(HRBP,'GET','kpi-list')).json.items;
   assert.equal(kpiList.find((x:any)=>x.name==='Verified delivery').actual,1);
   assert.equal(kpiList.find((x:any)=>x.name==='Verified delivery').attainment,50);
+  // Talent suggestion reads the latest final rating from the Performance module; old-module reviews are ignored.
+  fdb.seed('perfCycles','cy-1',{id:'cy-1',companyId:CID,name:'Q2 review',status:'RELEASED',frequency:'QUARTERLY',sections:{goals:100,competencies:0,questions:0},periodTo:'2026-06-30'});
+  fdb.seed('perfReviews','rv-a',{id:'rv-a',companyId:CID,cycleId:'cy-1',uid:'u_a',stage:'DONE',peerUids:[],final:4.2,band:'Exceeds'});
+  fdb.seed('pmReviews','old-b',{id:'old-b',companyId:CID,uid:'u_b',status:'PUBLISHED',cycleKey:'2026-Q2',score:{overall:1.2}});
+  const sug=(await call(HRBP,'GET','talent-suggest')).json.items;
+  assert.deepEqual(sug.map((x:any)=>[x.employeeUid,x.performance,x.cycleName]),[['u_a',3,'Q2 review']]);
+  assert.equal((await call(HRBP,'GET','workforce')).json.rows.find((r:any)=>r.uid==='u_a').performanceReview.score,4.2);
   const future='2099-01-01';
   const futureTransfer=await call(HRBP,'POST','transfer-save',{employeeUid:'u_a',managerUid:'u_d',reason:'Future reporting line',effectiveDate:future});
   assert.equal(futureTransfer.status,200,JSON.stringify(futureTransfer.json));
