@@ -182,6 +182,8 @@ Access: the planner is for `hrbp.manage`. Per-person cost is shown only to peopl
 
 ## Performance Management (HR-PM-001 to HR-PM-009, simplified)
 
+> **Switched off (Dec 2026).** This section describes the earlier module. The live module is the Keka-style Performance in `api/_lib/perfApi.ts` (`/api/pm/perf-*`: goals, check-ins, feedback, 1:1s, review cycles, calibration, increments, improvement plans). The old routes answer 410 and the daily job runs only the new module; old `pm*` records are kept. Set `LEGACY_PERFORMANCE=on` to switch the old module back on. The duplicate HRBP screens (talent review, KPIs, HRBP improvement plans, OKRs, promotions, quarterly round) are off the same way; probation stays on. Links: Tasks link to goals (a reviewed task adds a goal check-in); Ask HR and HRBP read the new module; an approved increment proposes a salary revision in Payroll → Revisions (pending Finance review when reviewers are set), never changing pay by itself.
+
 Built from the "HR Performance Management Automation" specification, simplified so nobody needs training. No n8n: the app's own API and a daily job do the automation. Open **Performance** in the sidebar.
 
 **What is measured:** Results (KPIs with targets, 60%), Behaviour (25%) and SOP compliance (15%). Ratings are 1–5 or "Not observed"; "Not observed" is left out, never counted as 0. A critical SOP marked "not compliant" is never averaged away: HR must look at it before approving.
@@ -215,7 +217,7 @@ Open **Tasks** in the sidebar. A ClickUp-style place for day-to-day work: **My t
 
 **Review:** a task can need a review. The assignee sends it for review; only the reviewer (default: whoever gave the task, or the assignee's manager when they gave it to themselves) can approve it or send it back with a reason. Nobody approves their own work, not even an admin. A task linked to a **KPI** always needs a review.
 
-**Link to Performance:** when a KPI-linked task is approved, it is added to Performance as work evidence for that KPI (`pmEvidence`, source `TASK`). If the reviewer is the person's manager it is already verified; otherwise the manager verifies it like any other work item. Counts never turn into a rating. Reopening a task withdraws evidence nobody has verified yet.
+**Link to Performance:** a task can count towards one of the assignee's open goals. When it is reviewed and finished, a check-in is added to that goal (`perfCheckins`, source `TASK`; the goal's number is unchanged, the person still updates progress). Reopening or deleting the task removes it. Counts never turn into a rating. Tasks linked to a KPI of the old module are left alone.
 
 **Dashboards** show open work, what is late, what is in review, finished per week (everyone together) and open work per person. There is deliberately no "most tasks closed" ranking.
 

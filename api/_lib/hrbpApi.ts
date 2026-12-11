@@ -31,6 +31,7 @@ import { loadPeople, loadProfiles, notify, profileId, type Person } from './leav
 import { syncDepartmentManagers } from './deptManager.js';
 import { wouldCycle } from '../../shared/lifecycleEngine.js';
 import { routeCycle } from './talentCycleApi.js';
+import { legacyPerformanceOn, LEGACY_OFF_MESSAGE } from './pmCore.js';
 import { reconcileHrbp } from './hrbpOrg.js';
 import { routePlanner } from './projectPlannerApi.js';
 import { routeProjectManager } from './projectManagerApi.js';
@@ -1001,12 +1002,15 @@ for (const [prefix, spec] of Object.entries(SPECS)) {
   ROUTES[`${prefix}-delete`] = { method: 'POST', who: 'manage' };
 }
 
+const RETIRED_ACTIONS = /^(talent-(save|delete)|kpi-(save|delete)|pip-(save|act)|okr-(save|update|close|delete)|promo-(propose|act)|qc-(open|tick))$/;
 export async function routeHrbp(r: HrbpRequest): Promise<Result> {
   const gated = await featureGate(r.headers, 'hrbp');
   if (gated) return gated;
   // Business Partners (roles, scopes, approval routing, the partner's inbox) live in bpApi.ts.
   const bp = await routeBp(r);
   if (bp) return bp;
+  // Duplicates of the new Performance module are switched off (records kept, still readable). Probation stays on.
+  if (!legacyPerformanceOn() && RETIRED_ACTIONS.test(r.action)) return fail(410, LEGACY_OFF_MESSAGE);
   // Probation, OKRs, promotions and the quarterly review round live in talentCycleApi.ts.
   const cycle = await routeCycle(r);
   if (cycle) return cycle;

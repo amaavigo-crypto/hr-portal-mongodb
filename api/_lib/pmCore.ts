@@ -39,6 +39,13 @@ export const num = (v: unknown): number | null => (v === '' || v === null || v =
 export const ok = (extra: Record<string, any> = {}): Result => ({ status: 200, json: { success: true, ...extra } });
 export const fail = (status: number, error: string, extra: Record<string, any> = {}): Result => ({ status, json: { success: false, error, ...extra } });
 export const clean = <T,>(v: T): T => JSON.parse(JSON.stringify(v));
+/**
+ * The earlier Performance module (pm* collections, /api/pm/<old actions>, its daily job) and the duplicate HRBP performance
+ * screens (talent review, KPIs, HRBP improvement plans, OKRs, promotions, quarterly round) are switched off. Their records are
+ * kept. Set LEGACY_PERFORMANCE=on to switch them back on (tests of the old module do this).
+ */
+export const legacyPerformanceOn = () => String(process.env.LEGACY_PERFORMANCE || '').toLowerCase() === 'on';
+export const LEGACY_OFF_MESSAGE = 'This part of the old Performance module is switched off. Use Performance (goals, reviews, calibration, increments and improvement plans). Existing records are kept.';
 export const lc = (s: unknown) => str(s, 200).toLowerCase();
 export const slug = (s: unknown) => lc(s).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80) || 'none';
 

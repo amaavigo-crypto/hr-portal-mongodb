@@ -1,3 +1,5 @@
+// Exercises the old Performance module and the old HRBP performance screens, which are switched off by default (kept for records).
+process.env.LEGACY_PERFORMANCE = 'on';
 import assert from 'node:assert/strict';
 import { __useFakeAdmin } from '../api/_lib/firebaseAdmin.ts';
 import { FakeFirestore } from './fakeFirestore.ts';

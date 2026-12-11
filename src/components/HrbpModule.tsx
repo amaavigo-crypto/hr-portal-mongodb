@@ -4,20 +4,23 @@ import { hasAnyPerm } from '../../shared/permissions';
 import { GenericManager, FieldSpec } from './hrbp/GenericManager';
 import { WorkforceWorkspace, GovernanceWorkspace } from './hrbp/WorkforceWorkspace';
 import { DashboardView, OrgView } from './hrbp/Views';
-import { Pips } from './hrbp/Pips';
 import { Transfers } from './hrbp/Transfers';
 import { Surveys } from './hrbp/Surveys';
-import { Okrs, Probation, Promotions, Quarterly } from './hrbp/TalentCycle';
+import { Probation } from './hrbp/TalentCycle';
 import { MyHrbp, MyLearning, Recognition, WellnessList } from './hrbp/SelfService';
 import { ProjectPlanner } from './hrbp/ProjectPlanner';
 import { ProjectManagerWorkspace } from './hrbp/ProjectManagerWorkspace';
 import { MySkills, TeamSkills } from './hrbp/Skills';
-import { TalentSuggest } from './hrbp/TalentSuggest';
 import { hrbpService } from '../services/hrbpService';
 import { hrbpNav, hrbpNavItems, type Section } from './hrbp/hrbpNav';
 import { useLoad } from './common/loadUi';
 import { Card, Field, Notice, btnPrimary, input, useRunner } from './hrbp/ui';
 import { BpInbox, BpMine, BpRoles, BpRouting, BpScopes } from './bp/BusinessPartners';
+
+/** Talent review, KPIs, HRBP improvement plans, OKRs, promotions and the quarterly round moved to Performance (records kept). */
+const MovedToPerformance: React.FC = () => (
+  <Card><Notice>This screen moved to Performance: goals, reviews, calibration (with the 9-box), increments and improvement plans. Existing records are kept.</Notice></Card>
+);
 
 const RISK = ['LOW', 'MEDIUM', 'HIGH'];
 const riskTone = (r: string) => (r === 'HIGH' ? 'red' : r === 'MEDIUM' ? 'amber' : 'green') as 'red' | 'amber' | 'green';
@@ -96,33 +99,8 @@ export const HrbpModule: React.FC<{ currentUser: User; users: User[] }> = ({ cur
           row={(p) => ({ title: p.title, sub: `${p.department || 'No department'}${p.reportsToName ? ` - reports to ${p.reportsToName}` : ''}${p.status === 'FILLED' && p.incumbentName ? ` - ${p.incumbentName}` : ''}${p.requisitionRef ? ` - ${p.requisitionRef}` : ''}`, pill: { text: `${p.critical ? 'critical, ' : ''}${p.status.toLowerCase()}`, tone: p.status === 'VACANT' ? (p.critical ? 'red' : 'amber') : 'green' } })} />
       );
       case 'transfer': return <Transfers users={users} />;
-      case 'talent': return (
-        <div className="space-y-4">
-        <TalentSuggest />
-        <GenericManager key="talent" title="Quarterly talent review" subtitle="Rate performance and potential from 1 to 3 to place each person on the 9-box grid." prefix="talent" users={users} allowDelete={false}
-          fields={[
-            { key: 'employeeUid', label: 'Employee', type: 'person' }, { key: 'quarter', label: 'Quarter', type: 'text', hint: 'Like 2026-Q4. Empty = this quarter.' },
-            { key: 'performance', label: 'Performance (1-3)', type: 'number' }, { key: 'potential', label: 'Potential (1-3)', type: 'number' },
-            { key: 'flightRisk', label: 'Flight risk', type: 'select', options: RISK }, { key: 'notes', label: 'Notes', type: 'textarea' },
-          ]}
-          row={(t) => ({ title: `${t.employeeName} - ${t.quarter}`, sub: `${t.box?.label || ''}${t.notes ? ` - ${t.notes}` : ''}`, pill: { text: `${t.flightRisk.toLowerCase()} risk`, tone: riskTone(t.flightRisk) } })} />
-        </div>
-      );
-      case 'kpi': return (
-        <GenericManager key="kpi" title="KPI governance" subtitle="Green is 90% of target or more, amber 70%, red below." prefix="kpi" users={users} allowDelete={false}
-          fields={[
-            { key: 'scope', label: 'For', type: 'select', options: ['EMPLOYEE', 'DEPARTMENT'] }, { key: 'employeeUid', label: 'Employee (if for a person)', type: 'person' }, { key: 'department', label: 'Department (if for a team)', type: 'text' },
-            { key: 'name', label: 'KPI', type: 'text' }, { key: 'unit', label: 'Unit', type: 'text' }, { key: 'direction', label: 'Better when', type: 'select', options: [{ value: 'HIGHER', label: 'Higher is better' }, { value: 'LOWER', label: 'Lower is better' }] },
-            { key: 'target', label: 'Target', type: 'number' }, { key: 'actual', label: 'Actual so far (manual measurement only)', type: 'number' }, {key:'measurementMode',label:'Measurement method',type:'select',options:[{value:'MANUAL',label:'Manually measured result'},{value:'VERIFIED_COUNT',label:'Count manager-verified evidence'}]},{key:'pmTargetRef',label:'Linked performance target (evidence count)',type:'master',source:'pm-target-list',display:'name'},{key:'weight',label:'Relative weight (1–100)',type:'number'}, { key: 'period', label: 'Period', type: 'text', hint: 'Like 2026-Q4' },
-          ]}
-          blank={{ scope: 'EMPLOYEE', direction: 'HIGHER',measurementMode:'MANUAL',weight:1 }}
-          row={(k) => ({ title: `${k.name} - ${k.employeeName || k.department}`, sub: `${k.period} - target ${k.target}${k.unit ? ` ${k.unit}` : ''}, actual ${k.actual ?? 'not entered'}${k.attainment !== null ? ` (${k.attainment}%)` : ''}`, pill: { text: k.status.replace('_', ' ').toLowerCase(), tone: k.status === 'GREEN' ? 'green' : k.status === 'AMBER' ? 'amber' : k.status === 'RED' ? 'red' : 'slate' } })} />
-      );
-      case 'pip': return <Pips users={users} />;
+      case 'talent': case 'kpi': case 'pip': case 'okr': case 'promo': case 'quarterly': return <MovedToPerformance />;
       case 'probation': return <Probation users={users} />;
-      case 'okr': return <Okrs users={users} />;
-      case 'promo': return <Promotions users={users} />;
-      case 'quarterly': return <Quarterly />;
       case 'retention': return (
         <GenericManager key="ret" title="Retention planning" subtitle="One plan per person. High-risk people from the talent review belong here." prefix="retention" users={users}
           fields={[

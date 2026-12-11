@@ -59,7 +59,7 @@ export async function attentionFor(headers: Headers): Promise<AttentionResult> {
     }),
     source(async () => taskItems(await call(routeLifecycle, headers, 'onboarding-my'), today)),
     source(async () => { const j = await call(routeLifecycle, headers, 'people-review'); return peopleItems(Array.isArray(j.rows) ? j.rows : [], ctx.uid, today); }),
-    source(async () => performanceItems(await call(routePm, headers, 'home'))),
+    source(async () => performanceItems(await call(routePm, headers, 'perf-home'))),
     source(async () => {
       const months = [today.slice(0, 7), previousMonth(today)];
       const states = await Promise.all(months.map(async (month) => ({ month, state: await call(routePayroll, headers, 'approval-state', { month }) })));

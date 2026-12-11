@@ -16,7 +16,7 @@ import { EXTRA_PM_ROUTES, autoAnnual, probationGenerate } from './pmExtra.js';
 import { routePerf, perfDaily } from './perfApi.js';
 import {
   active, fail, frameworkOf, get, hasReports, list, load, loadSystem, managerOf, ok, reportsOf, settingsOf,
-  type C, type Result, type Route,
+  type C, type Result, type Route, legacyPerformanceOn, LEGACY_OFF_MESSAGE,
 } from './pmCore.js';
 
 export interface PmRequest { method: string; action: string; query: Record<string, any>; body?: any; headers: Record<string, any> }
@@ -207,7 +207,7 @@ export async function routePm(r: PmRequest): Promise<Result> {
     const snap = await adminDb().collection('companies').where('status', '==', 'ACTIVE').get();
     const results: Record<string, any> = {};
     for (const d of snap.docs) {
-      try { results[d.id] = await runDaily(d.id); } catch (e: any) { results[d.id] = { error: e?.message || 'failed' }; }
+      if (legacyPerformanceOn()) { try { results[d.id] = await runDaily(d.id); } catch (e: any) { results[d.id] = { error: e?.message || 'failed' }; } }
       // The Keka-style Performance module (perfApi.ts) and Business Partner triggers run in the same daily job.
       try { results[d.id] = { ...(results[d.id] || {}), perf: await perfDaily(d.id, await loadSystem(d.id)) }; } catch (e: any) { results[d.id] = { ...(results[d.id] || {}), perf: { error: e?.message || 'failed' } }; }
     }
@@ -219,6 +219,7 @@ export async function routePm(r: PmRequest): Promise<Result> {
   if (gated) return gated;
   const route = ROUTES[r.action];
   if (!route) return fail(404, 'Unknown Performance action.');
+  if (!legacyPerformanceOn()) return fail(410, LEGACY_OFF_MESSAGE);
   try {
     if (r.method !== route.method) return fail(405, 'Method not allowed.');
     const ctx = await requireActiveTenant(r.headers);

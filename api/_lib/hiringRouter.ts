@@ -54,6 +54,7 @@ import { routeMeetLink } from './meetLinkApi.js';
 import { routeCareersPage } from './careersPageApi.js';
 import { sweepOffers } from './offerApi.js';
 import { sweepProbation, sweepQuarterly } from './talentCycleApi.js';
+import { legacyPerformanceOn } from './pmCore.js';
 import { sendDueReminders } from './interviewApi.js';
 import { integrationStatus } from './integrations.js';
 import { routeGoogle, googleStatus } from './googleCalendar.js';
@@ -121,7 +122,7 @@ export async function routeHiring(r: HiringRequest): Promise<HiringResult> {
     const auth = String(r.headers?.authorization || r.headers?.Authorization || '');
     if (!secret || auth !== `Bearer ${secret}`) return { status: 401, json: { success: false, error: 'Not allowed.' } };
     const out: Record<string, any> = {};
-    for (const [name, fn] of [['offers', sweepOffers], ['probation', sweepProbation], ['quarterly', sweepQuarterly], ['interviews', () => sendDueReminders()], ['screeningLinks', sweepScreeningLinks], ['websiteCandidates', sweepWebsiteApplications], ['hiringFlows', sweepFlows], ['followUps', runFollowUpsAll], ['bookings', sweepBookings]] as const) {
+    for (const [name, fn] of [['offers', sweepOffers], ['probation', sweepProbation], ['quarterly', () => (legacyPerformanceOn() ? sweepQuarterly() : Promise.resolve({ reminded: 0, off: true }))], ['interviews', () => sendDueReminders()], ['screeningLinks', sweepScreeningLinks], ['websiteCandidates', sweepWebsiteApplications], ['hiringFlows', sweepFlows], ['followUps', runFollowUpsAll], ['bookings', sweepBookings]] as const) {
       try { out[name] = await (fn as () => Promise<any>)(); } catch (e: any) { out[name] = { error: e?.message || 'failed' }; }
     }
     return { status: 200, json: { success: true, ...out } };
