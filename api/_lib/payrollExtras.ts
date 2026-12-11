@@ -39,7 +39,7 @@ import { declarationFor, loadDeclaration, monthlyTds, paidLinesInFy, PRIOR_PAY_F
 import { recordVersion, guardFrozen } from './payrollControlsApi.js';
 import { loadEsiContinuingEmployees } from './payrollEsi.js';
 import { prepareRecoveryWrites } from './payrollRecoveries.js';
-import { strictPayroll, canReviewPayroll, fingerprint } from './payrollGovernance.js';
+import { strictPayroll, canReviewPayroll, fingerprint, hasPayrollReviewers } from './payrollGovernance.js';
 
 const isDate = (v: unknown): v is string => typeof v === 'string' && isIsoDate(v);
 
@@ -147,6 +147,39 @@ async function saveRevision(who: Who, body: any): Promise<Result> {
   };
   await ref.set(doc);
   return ok({ id: ref.id });
+}
+
+/**
+ * A salary revision proposed by an approved Performance increment. Never applied here: it waits for Finance or signatory
+ * review (PENDING_REVIEW) when reviewers are configured or payroll is controlled; otherwise it is SCHEDULED and payroll
+ * still has to apply it in Revisions before the month is finalised. Earnings are raised by `pct`; deductions are unchanged.
+ * Runs once per review (fixed id). Returns why nothing was created when it cannot.
+ */
+export async function proposeRevisionFromIncrement(cid: string, i: { reviewId: string; uid: string; pct: number; approvedByUid: string; approvedBy: string; cycleName: string; effectiveFrom: string; promote?: boolean; newTitle?: string }): Promise<{ id: string; status: string } | { skipped: string }> {
+  if (!(i.pct > 0)) return { skipped: 'No raise to apply.' };
+  const { settings, configured } = await loadPayrollSettings(cid);
+  if (!configured) return { skipped: 'Payroll is not set up for this company.' };
+  const st = (await loadStructures(cid)).get(i.uid) as any;
+  if (!st) return { skipped: 'This person has no salary in Payroll yet.' };
+  const id = `${cid}__perfinc__${i.reviewId}`.replace(/[^A-Za-z0-9_-]/g, '_');
+  const ref = db().collection('payrollRevisions').doc(id);
+  const prev = await ref.get();
+  if (prev.exists) return { id, status: String(prev.get('status')) };
+  const factor = 1 + i.pct / 100;
+  const earning = new Set(settings.components.filter((c) => c.kind === 'EARNING').map((c) => c.id));
+  const amounts: Record<string, number> = {};
+  for (const [k, v] of Object.entries(st.amounts || {})) amounts[k] = earning.has(k) ? r2(Number(v) * factor) : Number(v);
+  if (grossOf({ amounts }, settings) <= 0) return { skipped: 'The current salary has no earnings.' };
+  const annualCtc = r2((Number(st.annualCtc) || grossOf(st, settings) * 12) * factor);
+  const review = (await strictPayroll(cid)) || (await hasPayrollReviewers(cid));
+  const doc: RevisionDoc & Record<string, any> = {
+    companyId: cid, uid: i.uid, effectiveFrom: i.effectiveFrom, amounts, annualCtc,
+    note: `Performance increment ${i.pct}% (${i.cycleName || 'review cycle'})${i.promote ? `, promotion${i.newTitle ? ` to ${i.newTitle}` : ''}` : ''}, approved by ${i.approvedBy}. Review ${i.reviewId}.`.slice(0, 300),
+    status: review ? 'PENDING_REVIEW' : 'SCHEDULED', proposedByUid: i.approvedByUid, createdBy: `Performance (${i.approvedBy})`, createdAt: nowIso(),
+    source: 'PERFORMANCE', perfReviewId: i.reviewId, pct: i.pct,
+  };
+  await ref.set(doc);
+  return { id, status: doc.status };
 }
 
 async function decideRevision(who: Who, body: any): Promise<Result> {

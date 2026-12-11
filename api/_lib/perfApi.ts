@@ -18,6 +18,7 @@ import { adminDb } from './firebaseAdmin.js';
 import { notify } from './leaveCore.js';
 import { load, managerOf, isManagerOf, nameOf, active, hrUids, str, num, ok, fail, clean, nowIso, type C, type Result } from './pmCore.js';
 import { bpSettingsOf, coverageOf, fireTrigger, stageAssignees, bpDaily, type Stage } from './bpApi.js';
+import { proposeRevisionFromIncrement } from './payrollExtras.js';
 import {
   DEFAULT_COMPETENCIES, DEFAULT_IDEAL, DEFAULT_INCREMENT_RULES, DEFAULT_PROGRESS_MAP, DEFAULT_QUESTIONS, DEFAULT_SECTIONS, GOAL_STATUSES, METRICS, PRAISE_CATEGORIES,
   bandOf, distribution, goalProgress, incrementFor, isRating, measureProgress, newCtc, nineBoxName, perfLevel, quarterKey, quarterRange, ratingFromProgress, scoreReview, sectionProblem, weightProblem,
@@ -616,8 +617,11 @@ async function increments(c: P, q: any): Promise<Result> {
   const rows = all.filter((r) => r.stage === 'DONE' && (c.isHr || c.isApprover || r.managerUid === c.ctx.uid || bpCan(c, r.uid, 'increment.approve') || (r.increment?.approvals || []).some((a: any) => (a.uids || []).includes(c.ctx.uid))));
   const rules: IncrementRule[] = cy.incrementRules || DEFAULT_INCREMENT_RULES;
   const seeCtc = (r: Doc) => c.isHr || bpCan(c, r.uid, 'salary.view');
+  const revs = await db().collection('payrollRevisions').where('companyId', '==', c.cid).get().catch(() => ({ docs: [] as any[] }));
+  const revStatus = new Map<string, string>(revs.docs.map((d: any) => d.data()).filter((x: any) => x.perfReviewId).map((x: any) => [x.perfReviewId, x.status]));
   const out = rows.map((r) => {
-    const inc = r.increment || null; const rule = incrementFor(r.final, rules);
+    const live = revStatus.get(r.id);
+    const inc = r.increment ? { ...r.increment, ...(live ? { payroll: { ...(r.increment.payroll || {}), status: live } } : {}) } : null; const rule = incrementFor(r.final, rules);
     const ctc = seeCtc(r) ? inc?.ctc ?? null : null; const pct = inc?.pct ?? rule;
     const step = inc?.approvals?.[inc.step];
     return { id: r.id, uid: r.uid, name: r.name, department: r.department, title: r.title, managerName: nameOf(c, r.managerUid), final: r.final, band: r.band, rulePct: rule, increment: inc ? { ...inc, ctc } : null,
@@ -697,6 +701,15 @@ async function incrementDecide(c: P, b: any): Promise<Result> {
   const saved = await put('reviews', { ...r, increment: next });
   if (approve && !last) mail(c, approvals[inc.step + 1].uids, `Increment to approve: ${r.name}`, `${r.name}: ${inc.pct}% raise. Open Performance → Increments.`);
   if (approve && last) void fireTrigger(c.cid, r.uid, 'INCREMENT_APPROVED', `${r.name}: increment approved`, `${inc.pct}% raise approved${inc.promote ? ` with promotion to ${inc.newTitle || 'a new role'}` : ''}.`);
+  if (approve && last) {
+    // Hand the approved raise to Payroll as a salary revision. It still needs Payroll / Finance review before it changes pay.
+    const t = today(); const d = new Date(`${t.slice(0, 7)}-01T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() + 1);
+    const res = await proposeRevisionFromIncrement(c.cid, { reviewId: r.id, uid: r.uid, pct: Number(inc.pct) || 0, approvedByUid: c.ctx.uid, approvedBy: c.who, cycleName: r.cycleName || '', effectiveFrom: d.toISOString().slice(0, 10), promote: !!inc.promote, newTitle: inc.newTitle || '' })
+      .catch((e: any) => ({ skipped: `Could not reach Payroll: ${String(e?.message || e).slice(0, 120)}` }));
+    const payroll = 'skipped' in res ? { status: 'NOT_CREATED', reason: res.skipped } : { status: res.status, revisionId: res.id };
+    const withPayroll = await put('reviews', { ...saved, increment: { ...saved.increment, payroll } });
+    return ok({ review: withPayroll });
+  }
   if (!approve) mail(c, [r.managerUid].filter(Boolean), `Increment not approved: ${r.name}`, str(b.note, 500) || 'No reason given.');
   return ok({ review: saved });
 }

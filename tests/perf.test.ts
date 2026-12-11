@@ -13,6 +13,8 @@ import {
   bandOf, distribution, goalProgress, incrementFor, measureProgress, nineBoxName, perfLevel, quarterKey, quarterRange, ratingFromProgress, scoreReview, sectionProblem, weightProblem,
 } from '../shared/perfEngine.ts';
 import { matches } from '../api/_lib/bpApi.ts';
+import { proposeRevisionFromIncrement } from '../api/_lib/payrollExtras.ts';
+import { starterPayrollSettings } from '../shared/payrollEngine.ts';
 
 // ---------------------------------------------------------------- pure rules
 {
@@ -195,6 +197,23 @@ async function main() {
   inc = okc(await pm(HR, 'GET', 'perf-increments', {}, { cycleId: cy.cycle.id }));
   assert.equal(inc.rows[0].increment.status, 'APPROVED'); assert.equal(inc.rows[0].newCtc, 986000);
   assert.equal(okc(await pm(BOSS, 'GET', 'perf-increments', {}, { cycleId: cy.cycle.id })).rows[0].increment.ctc, null, 'managers do not see salary');
+  assert.equal(inc.rows[0].increment.payroll.status, 'NOT_CREATED', 'no payroll set up: nothing is created');
+  assert.match(inc.rows[0].increment.payroll.reason, /not set up/);
+  // with payroll set up, an approved raise becomes a salary revision that still needs payroll review
+  const ps = starterPayrollSettings();
+  fdb.seed('payrollSettings', CID, { ...ps, companyId: CID });
+  const basic = ps.components.find((x: any) => x.kind === 'EARNING')!.id; const ded = ps.components.find((x: any) => x.kind === 'DEDUCTION');
+  fdb.seed('payrollStructures', `${CID}__u_a`, { companyId: CID, uid: 'u_a', amounts: { [basic]: 50000, ...(ded ? { [ded.id]: 200 } : {}) }, annualCtc: 600000, state: 'Maharashtra', pfApplicable: false, esicApplicable: false, pfOnActualWage: false });
+  const made = await proposeRevisionFromIncrement(CID, { reviewId: rid, uid: 'u_a', pct: 16, approvedByUid: 'u_hr', approvedBy: 'HR', cycleName: 'Q review', effectiveFrom: '2027-01-01' });
+  assert.ok('id' in made && made.status === 'SCHEDULED', JSON.stringify(made));
+  const rev = (await fdb.collection('payrollRevisions').doc((made as any).id).get()).data()!;
+  assert.equal(rev.amounts[basic], 58000, 'earnings raised by the approved %'); if (ded) assert.equal(rev.amounts[ded.id], 200, 'deductions unchanged');
+  assert.equal(rev.annualCtc, 696000); assert.equal(rev.source, 'PERFORMANCE');
+  const again = await proposeRevisionFromIncrement(CID, { reviewId: rid, uid: 'u_a', pct: 16, approvedByUid: 'u_hr', approvedBy: 'HR', cycleName: 'Q review', effectiveFrom: '2027-01-01' });
+  assert.equal((again as any).id, (made as any).id, 'runs once per review');
+  assert.equal(okc(await pm(HR, 'GET', 'perf-increments', {}, { cycleId: cy.cycle.id })).rows[0].increment.payroll.status, 'SCHEDULED', 'live status from Payroll');
+  fdb.seed('payrollControls', CID, { chain: { enabled: true, hr: [], finance: ['u_fin'], signatory: [] } });
+  assert.equal(((await proposeRevisionFromIncrement(CID, { reviewId: 'other', uid: 'u_a', pct: 5, approvedByUid: 'u_hr', approvedBy: 'HR', cycleName: '', effectiveFrom: '2027-01-01' })) as any).status, 'PENDING_REVIEW', 'with Finance reviewers it waits for review');
 
   // ---- PIP: Rahul raises for Bilal → Bilal's HRBP (Priya) → HR
   no(await pm(BOSS, 'POST', 'perf-pip-save', { uid: 'u_b', reason: 'short', tasks: [{ text: 'x' }] }), 400);

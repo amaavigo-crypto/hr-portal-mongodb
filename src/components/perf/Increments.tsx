@@ -44,6 +44,8 @@ const Edit: React.FC<{ r: any; hr: boolean; onDone: () => void }> = ({ r, hr, on
   );
 };
 
+const PAYROLL: Record<string, string> = { PENDING_REVIEW: 'Payroll: revision waiting for Finance review', SCHEDULED: 'Payroll: revision scheduled, to be applied', APPLIED: 'Payroll: applied', REJECTED: 'Payroll: revision rejected', CANCELLED: 'Payroll: revision cancelled' };
+
 export const Increments: React.FC = () => {
   const [cycleId, setCycleId] = useState('');
   const { data, error, loading, reload } = useLoad(() => (cycleId ? perf.get('increments', { cycleId }) : Promise.resolve(null)), [cycleId]);
@@ -80,7 +82,7 @@ export const Increments: React.FC = () => {
                     <td className="px-3 py-2.5">{r.increment ? `${r.increment.pct}%` : '—'}<div className="text-[11px] text-slate-500">{r.increment?.recommendedBy || ''}</div></td>
                     <td className="px-3 py-2.5 text-xs">{r.increment?.promote ? `Yes → ${r.increment.newTitle || 'new role'}` : 'No'}</td>
                     <td className="px-3 py-2.5 font-semibold">{r.newCtc ? lakh(r.newCtc) : '—'}</td>
-                    <td className="px-3 py-2.5">{r.increment ? <><Pill tone={ST[r.increment.status]?.tone}>{ST[r.increment.status]?.t}</Pill>{r.waitingOn && <div className="text-[11px] text-slate-500">{r.waitingOn}</div>}</> : '—'}</td>
+                    <td className="px-3 py-2.5">{r.increment ? <><Pill tone={ST[r.increment.status]?.tone}>{ST[r.increment.status]?.t}</Pill>{r.waitingOn && <div className="text-[11px] text-slate-500">{r.waitingOn}</div>}{r.increment.payroll && <div className="text-[11px] text-slate-500">{PAYROLL[r.increment.payroll.status] || r.increment.payroll.reason || ''}</div>}</> : '—'}</td>
                     <td className="px-3 py-2.5"><div className="flex justify-end gap-1.5">
                       {r.canDecide && <><button aria-label={`Approve ${r.name}`} className={btnPrimary} disabled={busy} onClick={() => run(async () => { await perf.post('increment-decide', { reviewId: r.id, approve: true }); reload(); }, 'Approved')}><Check className="w-4 h-4" /></button><button aria-label={`Reject ${r.name}`} className={btnDanger} disabled={busy} onClick={() => run(async () => { await perf.post('increment-decide', { reviewId: r.id, approve: false }); reload(); }, 'Rejected')}><X className="w-4 h-4" /></button></>}
                       {r.canRecommend && data.open && <button className={btnGhost} onClick={() => setEditing(r)}>{r.increment ? 'Change' : 'Recommend'}</button>}
@@ -89,7 +91,7 @@ export const Increments: React.FC = () => {
                 ))}
               </Table>
               {note && <div className="mt-3"><Notice tone={note.tone === 'error' ? 'error' : 'ok'}>{note.text}</Notice></div>}
-              <p className="mt-3 text-xs text-slate-500">Approved raises are not written into payroll automatically: download the CSV and update salary structures in Payroll.</p>
+              <p className="mt-3 text-xs text-slate-500">An approved raise becomes a salary revision in Payroll → Revisions, effective the 1st of next month. Pay changes only after Payroll reviews and applies it. People without a salary in Payroll are skipped (shown on the row).</p>
             </Card>
           </div>
         </>
