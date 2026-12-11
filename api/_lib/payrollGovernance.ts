@@ -44,9 +44,10 @@ export async function auditPayroll(who: Who, action: string, outcome: string, mo
   await write(who.cid, 'AUDIT', correlation, { action, outcome, month, target, actorUid: actor(who), at: nowIso() });
 }
 interface Policy {
-  id: string; companyId: string; kind: string; status: 'PROPOSED' | 'APPROVED' | 'REJECTED';
+  id: string; companyId: string; kind: string; status: 'PROPOSED' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN';
   effectiveMonth: string; settings: PayrollSettings; hash: string; evidence: string; proposedBy: string; proposedAt: string;
   approvedBy?: string; approvedAt?: string; decisionNote?: string; maxRecoveryPct: number;
+  withdrawnBy?: string; withdrawnAt?: string; withdrawNote?: string;
 }
 export async function applicablePolicy(cid: string, month: string): Promise<Policy | null> {
   const all = await items(cid, 'POLICY') as Policy[];
@@ -302,9 +303,9 @@ export async function routeGovernance(action: string, method: string, who: Who, 
       ...entry, canUpdate: canHandleException(who, c, entry.owner),
     })).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     const exceptions = [...(run?.validationErrors||[]),...(run?.warnings||[]),...(run?.skipped||[]).map(s=>s.name+': '+s.reason)];
-    return ok({month, policies:policyRows, profiles:profiles.map(({editorUid, ...p})=>({ ...p, canVerify: canVerifyProfile(c, actor(who), { uid: p.uid, editorUid }) })), strict:policyRows.some(p=>p.status==='APPROVED'), configured:settings.configured, settingsHash:fingerprint(settings.settings), controlReady:readyControls(c), canReview:isReviewer(c,actor(who)), canClose:c.chain.signatory.includes(actor(who)), run:run?{month:run.month,status:run.status,closedAt:run.closedAt||'',totals:run.totals,policyVersionId:run.policyVersionId||''}:null, trends:summaries.slice(0,12).reverse().map(x=>({month:x.month,status:x.status,totals:x.totals})), exceptions, exceptionRegister: register, tasks:allTasks, audit:audits.sort((a,b)=>b.at.localeCompare(a.at)).slice(0,100)});
+    return ok({month, policies:policyRows, profiles:profiles.map(({editorUid, ...p})=>({ ...p, canVerify: canVerifyProfile(c, actor(who), { uid: p.uid, editorUid }) })), strict:policyRows.some(p=>p.status==='APPROVED'), configured:settings.configured, settingsHash:fingerprint(settings.settings), controlReady:readyControls(c), canReview:isReviewer(c,actor(who)), canClose:c.chain.signatory.includes(actor(who)), canWithdraw:who.ctx.isCompanyAdmin||c.chain.signatory.includes(actor(who)), run:run?{month:run.month,status:run.status,closedAt:run.closedAt||'',totals:run.totals,policyVersionId:run.policyVersionId||''}:null, trends:summaries.slice(0,12).reverse().map(x=>({month:x.month,status:x.status,totals:x.totals})), exceptions, exceptionRegister: register, tasks:allTasks, audit:audits.sort((a,b)=>b.at.localeCompare(a.at)).slice(0,100)});
   }
-  if (!['policy-propose','policy-decide','profile-verify','governance-task','close-period','governance-exception'].includes(action)) return null;
+  if (!['policy-propose','policy-decide','policy-withdraw','profile-verify','governance-task','close-period','governance-exception'].includes(action)) return null;
   if (method !== 'POST') return fail(405,'Method not allowed.');
   if (action === 'governance-exception') return updateException(who, needMonth(b.month), b);
   if (action === 'close-period') return closePayrollPeriod(who, needMonth(b.month));
@@ -317,7 +318,7 @@ export async function routeGovernance(action: string, method: string, who: Who, 
     const evidence=label(b.evidence,500);
     const maxRecoveryPct=Number(b.maxRecoveryPct);
     if (!evidence || !Number.isFinite(maxRecoveryPct) || maxRecoveryPct<=0 || maxRecoveryPct>100) return fail(400,'Enter approved policy/CA reference and permitted recovery percentage.');
-    if ((await items(who.cid,'POLICY')).some(p=>p.effectiveMonth===effectiveMonth && p.status!=='REJECTED')) return fail(409,'A policy for this effective month already exists.');
+    if ((await items(who.cid,'POLICY')).some(p=>p.effectiveMonth===effectiveMonth && p.status!=='REJECTED' && p.status!=='WITHDRAWN')) return fail(409,'A policy for this effective month already exists.');
     const id=randomUUID();
     await write(who.cid,'POLICY',id,{status:'PROPOSED',effectiveMonth,settings,hash:fingerprint(settings),evidence,maxRecoveryPct,proposedBy:actor(who),proposedAt:nowIso()});
     return ok({id:key(who.cid,'POLICY',id)});
@@ -334,6 +335,21 @@ export async function routeGovernance(action: string, method: string, who: Who, 
     if (decision==='APPROVED'&&!readyControls(c)) return fail(409,'Configure independent approvers, separation of duties and mandatory input freeze first.');
     await pRef.update({status:decision,approvedBy:actor(who),approvedAt:nowIso(),decisionNote:note});
     return ok({ status: decision, month: p.effectiveMonth });
+  }
+  if (action === 'policy-withdraw') {
+    // Takes an approved policy out of force, which ends controlled payroll so the approval chain, separation of duties and
+    // input freeze can be changed again. Months already approved or closed keep their record.
+    needView(who);
+    const c=await controls(who.cid);
+    if (!who.ctx.isCompanyAdmin && !c.chain.signatory.includes(actor(who))) return fail(403,'Only the final signatory or a company administrator can withdraw a payroll policy.');
+    const pRef=col().doc(label(b.id,250)), snap=await pRef.get(), p=snap.data() as Policy|undefined;
+    if (!p || p.companyId!==who.cid || p.kind!=='POLICY') return fail(404,'Policy not found.');
+    if (p.status!=='APPROVED') return fail(409,'Only an approved policy can be withdrawn.');
+    const note=label(b.note,500);
+    if (!note.trim()) return fail(400,'Enter the reason for withdrawing the policy.');
+    await pRef.update({status:'WITHDRAWN',withdrawnBy:actor(who),withdrawnAt:nowIso(),withdrawNote:note});
+    await auditPayroll(who,'POLICY_WITHDRAWN','SUCCESS',p.effectiveMonth,p.id);
+    return ok({ status: 'WITHDRAWN', month: p.effectiveMonth });
   }
   if (action === 'profile-verify') {
     needView(who);

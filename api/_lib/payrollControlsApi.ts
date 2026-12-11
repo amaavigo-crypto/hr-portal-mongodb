@@ -92,10 +92,23 @@ export async function paymentBlocksPaid(cid: string, month: string): Promise<boo
 
 async function controlsGet(who: Who): Promise<Result> {
   needView(who);
-  const [c, people] = await Promise.all([loadControls(who.cid), loadPeople(who.cid)]);
+  const [c, people, emps] = await Promise.all([loadControls(who.cid), loadPeople(who.cid), db().collection('employees').where('companyId', '==', who.cid).get()]);
   const { periods, ...rest } = c;
   void periods;
-  return ok({ controls: rest, canChange: who.ctx.isCompanyAdmin, people: people.filter((p) => p.active).map((p) => ({ uid: p.uid, name: p.name, empId: p.empId, email: p.email })) });
+  // Roles and whether each person can open payroll, for the approver pickers' filters.
+  const access = new Map<string, { roles: string[]; payroll: boolean }>();
+  emps.docs.forEach((d: any) => {
+    const x = d.data() as any;
+    const perms: string[] = Array.isArray(x.perms) ? x.perms.map(String) : [];
+    access.set(String(x.authUid || d.id), { roles: Array.isArray(x.roleNames) ? x.roleNames.map(String) : [], payroll: perms.includes('payroll.view') || perms.includes('payroll.manage') });
+  });
+  return ok({
+    controls: rest, canChange: who.ctx.isCompanyAdmin,
+    people: people.filter((p) => p.active).map((p) => ({
+      uid: p.uid, name: p.name, empId: p.empId, email: p.email, department: p.department, title: p.title,
+      roles: access.get(p.uid)?.roles || [], payrollAccess: access.get(p.uid)?.payroll || false,
+    })),
+  });
 }
 
 async function controlsSave(who: Who, body: any): Promise<Result> {

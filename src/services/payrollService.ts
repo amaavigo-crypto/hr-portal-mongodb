@@ -16,6 +16,7 @@ export const payrollService = {
   governance: (month: string) => get('governance', { month }),
   proposePolicy: (b: unknown) => post('policy-propose', b),
   decidePolicy: (b: unknown) => post('policy-decide', b),
+  withdrawPolicy: (b: { id: string; note: string }) => post('policy-withdraw', b),
   verifyProfile: (b: unknown) => post('profile-verify', b),
   payrollException: (body: unknown) => post('governance-exception', body),
   closePeriod: (month: string) => post('close-period', { month }),

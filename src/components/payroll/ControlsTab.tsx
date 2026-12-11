@@ -2,7 +2,9 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { inr, monthLabel, payrollService, previousMonth, shiftMonth } from '../../services/payrollService';
 import { Card, Field, Notice, btnGhost, btnPrimary, input, useRunner } from '../leave/ui';
 
-type Person = { uid: string; name: string; empId: string };
+import { ApproverPicker, type PickerPerson } from './ApproverPicker';
+
+type Person = PickerPerson;
 const STEP_ROWS: [string, string][] = [['hr', 'HR verification'], ['finance', 'Finance verification'], ['signatory', 'Final authorisation']];
 
 /** Company-level payroll controls (admin), cost centres with employee splits, the cost report, and a person's salary history. */
@@ -33,7 +35,6 @@ export const ControlsTab: React.FC<{ canManage: boolean; isAdmin: boolean }> = (
 
   if (!c) return note ? <Notice tone="error">{note.text}</Notice> : <div className="text-xs text-slate-500">Loading…</div>;
   const set = (path: string[], v: any) => { const n = JSON.parse(JSON.stringify(c)); let o = n; path.slice(0, -1).forEach((k) => (o = o[k])); o[path[path.length - 1]] = v; setC(n); };
-  const toggle = (step: string, id: string) => { const cur: string[] = c.chain[step]; set(['chain', step], cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]); };
   const total = rows.reduce((n, r) => n + (Number(r.pct) || 0), 0);
 
   return (
@@ -45,9 +46,7 @@ export const ControlsTab: React.FC<{ canManage: boolean; isAdmin: boolean }> = (
           {STEP_ROWS.map(([k, label]) => (
             <div key={k}>
               <div className="text-xs font-semibold text-slate-600 mb-1">{label}</div>
-              <div className="flex flex-wrap gap-1.5">
-                {people.map((p) => <button key={p.uid} type="button" onClick={() => toggle(k, p.uid)} className={`text-[11px] px-2 py-1 rounded-full border ${c.chain[k].includes(p.uid) ? 'bg-[#6A3DE8] text-white border-[#6A3DE8]' : 'bg-white text-slate-600 border-slate-200'}`}>{p.name}</button>)}
-              </div>
+              <ApproverPicker people={people} value={c.chain[k]} onChange={(uids) => set(['chain', k], uids)} disabled={!isAdmin || busy} placeholder={`Choose who does ${label.toLowerCase()}`} />
             </div>
           ))}
           <div className="text-[11px] text-slate-400">Approvers need the payroll view permission to open the Payroll run page.</div>
