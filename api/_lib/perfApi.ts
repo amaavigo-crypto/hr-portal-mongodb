@@ -437,7 +437,7 @@ const roleIn = (c: P, r: Doc) => ({
 async function reviewsList(c: P, q: any): Promise<Result> {
   const all = await list(c.cid, 'reviews');
   const cyById = new Map((await list(c.cid, 'cycles')).map((x) => [x.id, x]));
-  const row = (r: Doc) => { const cy = cyById.get(r.cycleId); return { id: r.id, cycleId: r.cycleId, cycleName: r.cycleName, uid: r.uid, name: r.name, department: r.department, managerName: nameOf(c, r.managerUid), stage: r.stage, released: !!r.released, final: r.released || c.isHr || r.managerUid === c.ctx.uid ? r.final : null, band: r.released || c.isHr || r.managerUid === c.ctx.uid ? r.band : null, selfDue: cy?.selfDue, managerDue: cy?.managerDue, cycleStatus: cy?.status }; };
+  const row = (r: Doc) => { const cy = cyById.get(r.cycleId); return { id: r.id, cycleId: r.cycleId, cycleName: r.cycleName, uid: r.uid, name: r.name, department: r.department, managerName: nameOf(c, r.managerUid), stage: r.stage, released: !!r.released, final: r.released || c.isHr || r.managerUid === c.ctx.uid ? r.final : null, band: r.released || c.isHr || r.managerUid === c.ctx.uid ? r.band : null, selfDue: cy?.selfDue, managerDue: cy?.managerDue, cycleStatus: cy?.status, disagreed: !!(r.ack && r.ack.agree === false) }; };
   const cycleId = str(q.cycleId, 120);
   return ok({
     mine: all.filter((r) => r.uid === c.ctx.uid).map(row),

@@ -23,17 +23,17 @@ assert.equal(names({ perms: ['pm.approve'] }).length, PERFORMANCE_AGENT_TOOLS.le
 assert.equal(names({ perms: [], isCompanyAdmin: true }).length, PERFORMANCE_AGENT_TOOLS.length);
 assert.ok(PERFORMANCE_AGENT_TOOLS.every((t) => t.kind === 'read'), 'read only');
 assert.ok(PERFORMANCE_AGENT_TOOLS.every((t) => !JSON.stringify(t.parameters).match(/companyId|uid|employee|person/i)), 'no tool can ask about a chosen person');
-assert.equal(attentionReason({ status: 'DISPUTED' }, TODAY), 'The employee disagrees with the review');
-assert.match(attentionReason({ status: 'SELF', selfDue: ago(3) }, TODAY), /overdue by 3 days/);
-assert.equal(attentionReason({ status: 'SELF', selfDue: ago(-3) }, TODAY), '', 'not yet due');
-assert.equal(attentionReason({ status: 'PUBLISHED' }, TODAY), '');
+assert.equal(attentionReason({ released: true, disagreed: true }, TODAY), 'The employee disagrees with the review');
+assert.match(attentionReason({ stage: 'SELF', selfDue: ago(3) }, TODAY), /overdue by 3 days/);
+assert.equal(attentionReason({ stage: 'SELF', selfDue: ago(-3) }, TODAY), '', 'not yet due');
+assert.equal(attentionReason({ stage: 'DONE', released: true }, TODAY), '');
 const att = summarizeAttention({ items: [
-  { name: 'Asha', cycleName: 'Q3', status: 'DISPUTED', score: { final: 4.2, criticalBreach: true }, flags: ['x'], manager: { rating: 5 } },
-  { name: 'Ben', cycleName: 'Q3', status: 'ACKNOWLEDGED', score: { final: 3 } },
+  { name: 'Asha', cycleName: 'Q3', stage: 'DONE', released: true, disagreed: true, final: 4.2, band: 'Exceeds' },
+  { name: 'Ben', cycleName: 'Q3', stage: 'DONE', released: true, final: 3 },
 ] }, TODAY);
 assert.deepEqual([att.needAttention, att.outOfReviews, att.items[0].name], [1, 2, 'Asha']);
-assert.ok(!/4\.2|criticalBreach|"rating"|"score"|"final"/.test(JSON.stringify(att)), 'no ratings or scores in the summary');
-assert.ok(!/"final"|"score"|"rating"/.test(JSON.stringify(summarizeTeam({ people: [{ name: 'A', plan: { status: 'ACTIVE' }, review: { cycleName: 'Q3', status: 'MANAGER', score: { final: 4 } }, pending: 2 }] }))));
+assert.ok(!/4\.2|Exceeds|"rating"|"score"|"final"|"band"/.test(JSON.stringify(att)), 'no ratings or scores in the summary');
+assert.ok(!/"final"|"score"|"rating"|"band"/.test(JSON.stringify(summarizeTeam({ team: [{ uid: 'a', name: 'A', cycleName: 'Q3', stage: 'MANAGER', final: 4, band: 'x' }] }, { goals: [] }))));
 assert.ok(explainPerformance(false).ratingScale.length === 5 && !('forHr' in explainPerformance(false)) && 'forHr' in explainPerformance(true));
 
 // ------------------------------------------------------------------ end to end through Ask HR (the model is scripted)
@@ -51,13 +51,17 @@ for (const [uid, name, mgr] of [['u_hr', 'Hema HR', ''], ['u_mgr', 'Mira Manager
   fdb.seed('employees', uid, { companyId: CID, authUid: uid, name, email: `${uid}@acme.com`, active: true, createdAt: '2020-01-01T00:00:00Z', departmentName: 'Ops', empId: uid, title: 'Staff' });
   fdb.seed('leaveProfiles', `${CID}__${uid}`, { companyId: CID, uid, managerUid: mgr, joinDate: '2022-01-01' });
 }
-fdb.seed('pmSettings', CID, { id: CID, companyId: CID, setupDone: true, setupDoneAt: '2026-01-01T00:00:00Z' });
-fdb.seed('pmPlans', 'p_emp', { id: 'p_emp', companyId: CID, uid: 'u_emp', name: 'Esha Employee', status: 'ACTIVE', designation: 'Analyst', department: 'Ops', managerUid: 'u_mgr', managerName: 'Mira Manager', effectiveFrom: '2026-01-01', ackAt: '',
-  kpis: [{ id: 'k1', kra: 'Delivery', kpi: 'Reports on time', target: '95%', weight: 100 }], sops: [{ id: 's1' }] });
-fdb.seed('pmReviews', 'r_emp', { id: 'r_emp', companyId: CID, uid: 'u_emp', name: 'Esha Employee', cycleKey: '2026-Q3', cycleName: 'Q3 2026', status: 'MANAGER', selfDue: ago(20), managerDue: ago(5), managerUid: 'u_mgr', managerName: 'Mira Manager',
-  self: { note: 'MY PRIVATE SELF NOTE' }, manager: { rating: 5, note: 'SECRET MANAGER WORDING' }, score: { final: 4.4 }, flags: [] });
-fdb.seed('pmReviews', 'r_oth', { id: 'r_oth', companyId: CID, uid: 'u_other', name: 'Omar Other', cycleKey: '2026-Q3', cycleName: 'Q3 2026', status: 'DISPUTED', managerUid: 'u_hr', score: { final: 2.1, criticalBreach: true }, flags: ['f'], manager: { note: 'OMAR MANAGER NOTE' } });
-fdb.seed('pmCycles', `${CID}_2026-Q3`, { id: `${CID}_2026-Q3`, companyId: CID, key: '2026-Q3', name: 'Q3 2026', selfDue: ago(20), managerDue: ago(5), hrDue: ago(-3) });
+const CY = 'cy_q3';
+const cycle = (id: string, name: string, status: string) => ({ id, companyId: CID, name, status, frequency: 'QUARTERLY', goalTimeframe: '2026-Q3', periodFrom: '2026-07-01', periodTo: '2026-09-30', selfDue: ago(20), managerDue: ago(5),
+  reviewers: { self: true, manager: true, peers: false }, sections: { goals: 50, competencies: 30, questions: 20 }, competencies: ['Ownership'], questions: ['Wins?'], createdAt: '2026-10-01T00:00:00Z' });
+fdb.seed('perfCycles', CY, cycle(CY, 'Q3 2026 review', 'LAUNCHED'));
+fdb.seed('perfCycles', 'old_shape', { id: 'old_shape', companyId: CID, key: '2026-Q2', name: 'Old module cycle' });
+const review = (id: string, uid: string, name: string, managerUid: string, extra: any) => ({ id, companyId: CID, cycleId: CY, cycleName: 'Q3 2026 review', uid, name, department: 'Ops', managerUid,
+  stage: 'MANAGER', self: { note: 'MY PRIVATE SELF NOTE' }, manager: { rating: 5, note: 'SECRET MANAGER WORDING' }, peers: [], peerUids: [], score: 4.4, final: 4.4, band: 'Exceeds', released: false, ack: null, ...extra });
+fdb.seed('perfReviews', 'r_emp', review('r_emp', 'u_emp', 'Esha Employee', 'u_mgr', {}));
+fdb.seed('perfReviews', 'r_oth', review('r_oth', 'u_other', 'Omar Other', 'u_hr', { stage: 'DONE', released: true, final: 2.1, manager: { note: 'OMAR MANAGER NOTE' }, ack: { agree: false, comment: 'no' } }));
+const tf = `${TODAY.slice(0, 4)}-Q${Math.floor((Number(TODAY.slice(5, 7)) - 1) / 3) + 1}`;
+fdb.seed('perfGoals', 'g_emp', { id: 'g_emp', companyId: CID, scope: 'INDIVIDUAL', ownerUid: 'u_emp', title: 'Reports on time', metric: 'PERCENT', start: 0, target: 95, current: 50, weight: 100, timeframe: tf, status: 'AT_RISK', createdAt: '2026-01-01T00:00:00Z' });
 
 process.env.OPENAI_API_KEY = 'test-key';
 let seenTools: string[] = []; let toolReplies: any[] = [];
@@ -78,9 +82,9 @@ const run = async (h: any, calls: { name: string; args?: any }[]) => { script(ca
 // an employee: own plan and review stage; HR tools neither offered nor usable; no ratings
 await run(EMP, [{ name: 'get_my_performance_todo' }, { name: 'get_my_performance' }, { name: 'get_reviews_needing_attention' }, { name: 'get_my_team_performance' }]);
 assert.ok(seenTools.includes('get_my_performance') && !seenTools.includes('get_reviews_needing_attention') && !seenTools.includes('get_review_cycles'), `EMP was shown: ${seenTools}`);
-assert.ok(toolReplies[0].items.some((i: any) => /self-review|targets/i.test(i.text)), JSON.stringify(toolReplies[0]));
-assert.equal(toolReplies[1].plan.kpis[0].target, '95%');
-assert.equal(toolReplies[1].plan.targetsAcknowledged, false);
+assert.ok(toolReplies[0].items.some((i: any) => /check in/i.test(i.text)), JSON.stringify(toolReplies[0]));
+assert.equal(toolReplies[1].goals[0].goal, 'Reports on time');
+assert.equal(toolReplies[1].goals[0].status, 'At risk');
 assert.equal(toolReplies[1].reviews[0].stage, 'Waiting for manager');
 assert.match(toolReplies[2].error, /Not available/);
 assert.equal(toolReplies[3].directReports, 0, 'an employee manages nobody');
@@ -90,23 +94,25 @@ assert.ok(!/SECRET MANAGER|4\.4|OMAR|MY PRIVATE|"rating"/.test(JSON.stringify(to
 await run(MGR, [{ name: 'get_my_team_performance' }]);
 assert.equal(toolReplies[0].directReports, 1);
 assert.equal(toolReplies[0].people[0].name, 'Esha Employee');
-assert.equal(toolReplies[0].people[0].latestReview, 'Q3 2026: Waiting for manager');
+assert.equal(toolReplies[0].people[0].latestReview, 'Q3 2026 review: Waiting for manager');
+assert.equal(toolReplies[0].people[0].goalsAtRiskOrBehind, 1);
 assert.ok(!/SECRET|4\.4|OMAR/.test(JSON.stringify(toolReplies)));
 
 // HR: cycles and what needs attention, without any score
 await run(HR, [{ name: 'get_review_cycles' }, { name: 'get_reviews_needing_attention' }]);
 assert.ok(seenTools.includes('get_review_cycles'));
+assert.equal(toolReplies[0].cycles.length, 1, 'old-module cycles are not shown');
 assert.equal(toolReplies[0].cycles[0].reviews, 2);
 assert.equal(toolReplies[1].needAttention, 2);
 const reasons = toolReplies[1].items.map((i: any) => `${i.name}: ${i.why}`).sort();
 assert.match(reasons[0], /Esha Employee: Manager review overdue by 5 days/);
 assert.match(reasons[1], /Omar Other: The employee disagrees/);
-assert.ok(!/SECRET|OMAR MANAGER|4\.4|2\.1|criticalBreach|"rating"/.test(JSON.stringify(toolReplies)), 'no ratings, scores or manager wording reach the model');
+assert.ok(!/SECRET|OMAR MANAGER|4\.4|2\.1|Exceeds|"rating"|"final"/.test(JSON.stringify(toolReplies)), 'no ratings, scores or manager wording reach the model');
 assert.ok(!seenTools.some((n) => /approve|publish|submit|rate|draft|ranking/.test(n)), 'no write tool exists');
 
 // someone with no Performance rights sees nobody else's data
 await run(OTHER, [{ name: 'get_my_team_performance' }, { name: 'get_my_performance' }]);
 assert.equal(toolReplies[0].directReports, 0);
-assert.equal(toolReplies[1].plan, null);
+assert.equal(toolReplies[1].goals.length, 0);
 
 console.log('performance agent tests passed');
