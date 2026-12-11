@@ -19,7 +19,7 @@ import { dispatchLiveEmail } from './serverEmail.js';
 import { accountIdFor, ensureAccount } from './accounts.js';
 import {
   DEFAULT_CUTOFF, FEATURES, PREFIX_PATTERN, REQUEST_LABEL, STATE_LABEL, addDays, changeCharge, cleanTerms, cutoffAt, cycleCharge,
-  cycleLabel, cycleOf, daysBetween, discountFor, dueReminder, effectiveFeatures, emptySeller, gstSplit, inr, invoiceNumber, isDate,
+  accountFeatures, cycleLabel, cycleOf, daysBetween, discountFor, dueReminder, effectiveFeatures, emptySeller, gstSplit, inr, invoiceNumber, isDate,
   isExpired, isPublished, istDate, legacyModules, money, offersCycle, periodEnd, periodLines, publicPlan, fyShort, sellerGaps, serviceState,
   type Applies, type BillingDoc, type BillingRequest, type CycleKey, type InvoiceLine, type Plan, type PlanTerms, type ReminderStage,
   type RequestKind, type SellerSettings, type Subscription,
@@ -69,8 +69,8 @@ const loadSub = (accountId: string) => one<Subscription>('subscriptions', accoun
 async function saveSubscription(sub: Subscription, deps: BillingDeps): Promise<void> {
   await db().collection('subscriptions').doc(sub.accountId).set(clean({ ...sub, updatedAt: nowIso() }));
   clearAccessCache();
-  const modules = legacyModules(effectiveFeatures(sub));
   const account = await one<any>('accounts', sub.accountId);
+  const modules = legacyModules(accountFeatures(sub, account) ?? effectiveFeatures(sub));
   if (account) {
     await db().collection('accounts').doc(sub.accountId).update({
       plan: sub.terms.name, modules, orgLimit: sub.terms.limits.organisations || 1000, updatedAt: nowIso(),

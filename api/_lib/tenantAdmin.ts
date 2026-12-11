@@ -14,7 +14,7 @@ import { routeCompanyProfile, newBranchId, type StoredProfile } from './companyP
 import { companyAccess, clearAccessCache } from './access.js';
 import { ensureSeatAvailable } from './usage.js';
 import { checkProfile } from '../../shared/companyProfile.js';
-import { cutoffAt, effectiveFeatures, isExpired, offersCycle } from '../../shared/billing.js';
+import { FEATURE_KEYS, accountFeatures, activeGrants, addDays, cutoffAt, effectiveFeatures, isExpired, istDate, legacyModules, offersCycle, type Subscription } from '../../shared/billing.js';
 import { randomBytes } from 'node:crypto';
 import type { DocumentReference, Firestore, Query } from 'firebase-admin/firestore';
 import { FieldValue } from './fieldValue.js';
@@ -623,10 +623,11 @@ async function createOrganisation(headers: Record<string, any>, body: any): Prom
 
 /** Platform admin: plan, modules and organisation limit for a whole account. Modules and plan are applied to each of its organisations. */
 async function updateAccount(headers: Record<string, any>, body: any): Promise<TenantResult> {
-  await requirePlatformAdmin(headers);
+  const admin = await requirePlatformAdmin(headers);
   const accountId = str(body.accountId, 128);
   const accSnap = await db().collection('accounts').doc(accountId).get();
   if (!accSnap.exists) return fail(404, 'Account not found.');
+  const acc = accSnap.data() as AccountDoc;
   const update: Record<string, unknown> = { updatedAt: nowIso() };
   if (body.orgLimit !== undefined) {
     const n = Number(body.orgLimit);
@@ -641,15 +642,50 @@ async function updateAccount(headers: Record<string, any>, body: any): Promise<T
     if (!modules.length) return fail(400, 'Enable at least one module.');
     update.modules = modules;
   }
+
+  // Module switches: which modules are on, and modules given outside the plan for a number of days.
+  const touchesFeatures = body.features !== undefined || body.grants !== undefined || body.revoke !== undefined;
+  let next: AccountDoc = acc;
+  let sub: Subscription | null = null;
+  if (touchesFeatures) {
+    sub = ((await db().collection('subscriptions').doc(accountId).get()).data() as Subscription | undefined) ?? null;
+    const inPlan = new Set(sub ? effectiveFeatures(sub) : FEATURE_KEYS);
+    const on = body.features !== undefined
+      ? FEATURE_KEYS.filter((k) => (Array.isArray(body.features) ? body.features.map(String) : []).includes(k))
+      : acc.featuresOn ?? [...FEATURE_KEYS];
+    if (!on.length) return fail(400, 'Switch on at least one module.');
+    const grants = { ...(acc.featureGrants || {}) };
+    for (const k of Array.isArray(body.revoke) ? body.revoke.map(String) : []) delete grants[k];
+    const today = istDate();
+    for (const [k, v] of Object.entries((body.grants && typeof body.grants === 'object') ? body.grants : {})) {
+      if (!FEATURE_KEYS.includes(k)) return fail(400, `Unknown module "${k}".`);
+      const days = Number(v);
+      if (!Number.isInteger(days) || days < 1 || days > 3650) return fail(400, 'Days must be a whole number from 1 to 3650.');
+      if (inPlan.has(k)) continue; // already in the plan: nothing to give
+      grants[k] = { until: addDays(today, days - 1), days, grantedAt: nowIso(), grantedBy: admin.email };
+    }
+    for (const k of Object.keys(grants)) if (!on.includes(k) || !FEATURE_KEYS.includes(k)) delete grants[k];
+    update.featuresOn = on.length === FEATURE_KEYS.length ? null : on;
+    update.featureGrants = grants;
+    next = { ...acc, featuresOn: (update.featuresOn as string[] | null) ?? undefined, featureGrants: grants };
+  }
+
   const plan = body.plan ? str(body.plan, 40) : undefined;
   if (plan) update.plan = plan;
   await db().collection('accounts').doc(accountId).update(update);
+  clearAccessCache();
+
+  // The older Documents / Hiring switches on each organisation follow what the account may now use.
+  let legacy: string[] | undefined = modules;
+  if (touchesFeatures) {
+    legacy = legacyModules(accountFeatures(sub, next) ?? FEATURE_KEYS);
+  }
 
   let usersUpdated = 0;
-  if (modules || plan) {
+  if (legacy || plan) {
     const orgs = await db().collection('companies').where('accountId', '==', accountId).get();
     for (const o of orgs.docs) {
-      await db().collection('companies').doc(o.id).update({ ...(modules ? { modules } : {}), ...(plan ? { plan } : {}), updatedAt: nowIso() });
+      await db().collection('companies').doc(o.id).update({ ...(legacy ? { modules: legacy } : {}), ...(plan ? { plan } : {}), updatedAt: nowIso() });
       usersUpdated += await syncCompanyUsers(o.id);
     }
   }
@@ -662,7 +698,21 @@ async function listAccounts(headers: Record<string, any>): Promise<TenantResult>
   const [accs, cos] = await Promise.all([db().collection('accounts').get(), db().collection('companies').get()]);
   const counts = new Map<string, number>();
   cos.docs.forEach((c: any) => { const a = (c.data() as any).accountId; if (a) counts.set(a, (counts.get(a) || 0) + 1); });
-  return ok({ accounts: accs.docs.map((d: any) => ({ ...(d.data() as any), organisations: counts.get(d.id) || 0 })).sort((a: any, b: any) => String(a.name).localeCompare(String(b.name))) });
+  const subs = new Map<string, Subscription>();
+  (await db().collection('subscriptions').get()).docs.forEach((d: any) => subs.set(d.id, d.data() as Subscription));
+  return ok({
+    accounts: accs.docs.map((d: any) => {
+      const a = d.data() as AccountDoc;
+      const sub = subs.get(d.id);
+      return {
+        ...a,
+        organisations: counts.get(d.id) || 0,
+        planName: sub?.terms?.name || null,
+        planFeatures: sub ? effectiveFeatures(sub) : null,
+        activeGrants: activeGrants(a),
+      };
+    }).sort((a: any, b: any) => String(a.name).localeCompare(String(b.name))),
+  });
 }
 
 /** Platform admin: gives every existing company an account. Safe to run again. */
@@ -1170,11 +1220,11 @@ async function me(headers: Record<string, any>): Promise<TenantResult> {
   if (!ctx.companyId) return fail(403, 'Your account is not linked to a company.');
   const company = await loadCompany(ctx.companyId);
   // Whether the subscription has ended, and which modules the plan includes (null = all of them).
-  const { subscription } = await companyAccess(company.id);
+  const { subscription, account } = await companyAccess(company.id);
   return ok({
     company: { id: company.id, name: company.name, status: company.status, modules: company.modules },
     isCompanyAdmin: ctx.isCompanyAdmin,
-    features: subscription ? effectiveFeatures(subscription) : null,
+    features: accountFeatures(subscription, account),
     ended: subscription && isExpired(subscription) ? { at: cutoffAt(subscription).toISOString(), planName: subscription.terms.name } : null,
   });
 }

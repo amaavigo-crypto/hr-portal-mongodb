@@ -7,7 +7,12 @@ export interface OrganisationRow { id: string; name: string; status: 'PENDING' |
 export interface GroupAdminRow { uid: string; name: string; email: string }
 export interface MyOrganisations { account: { id: string; name: string; orgLimit: number; plan?: string | null; modules?: string[] | null }; organisations: OrganisationRow[]; groupAdmins?: GroupAdminRow[] }
 export interface CreateOrgBody { name: string; cloneFromCompanyId?: string; clone?: { departments?: boolean; roles?: boolean; leaveSettings?: boolean } }
-export interface AccountRow { id: string; name: string; ownerEmail: string; orgLimit: number; plan?: string; modules?: string[]; organisations: number; groupAdminUids?: string[] }
+export interface AccountRow {
+  id: string; name: string; ownerEmail: string; orgLimit: number; plan?: string; modules?: string[]; organisations: number; groupAdminUids?: string[];
+  /** Modules switched on (missing = all), modules given outside the plan, and what the plan itself includes (null = no plan). */
+  featuresOn?: string[] | null; featureGrants?: Record<string, { until: string; days: number }>; activeGrants?: string[];
+  planName?: string | null; planFeatures?: string[] | null;
+}
 
 export interface TransferBody {
   toCompanyId: string; uids: string[]; effectiveDate?: string; carry?: 'none' | 'all' | 'choose'; carryTypes?: string[];
@@ -50,6 +55,6 @@ export const orgService = {
 
   createOrganisation: (b: CreateOrgBody) => apiJson<{ company: { id: string; name: string }; copied: string[] }>('/api/tenant/create-organisation', b),
   accounts: () => apiJson<{ accounts: AccountRow[] }>('/api/tenant/accounts'),
-  updateAccount: (b: { accountId: string; orgLimit?: number; modules?: string[]; plan?: string }) => apiJson('/api/tenant/update-account', b),
+  updateAccount: (b: { accountId: string; orgLimit?: number; modules?: string[]; plan?: string; features?: string[]; grants?: Record<string, number>; revoke?: string[] }) => apiJson('/api/tenant/update-account', b),
   setGroupAdmin: (email: string, enabled: boolean, accountId?: string) => apiJson('/api/tenant/set-group-admin', { email, enabled, ...(accountId ? { accountId } : {}) }),
 };

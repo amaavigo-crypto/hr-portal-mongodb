@@ -6,13 +6,14 @@
  * stops the routes of a module that the plan does not include. Hiding things on screen is only for convenience.
  */
 import { adminDb } from './firebaseAdmin.js';
-import { effectiveFeatures, featureLabel, isExpired, type FeatureKey, type Subscription } from '../../shared/billing.js';
+import { accountFeatures, featureLabel, isExpired, type AccountFeatureSettings, type FeatureKey, type Subscription } from '../../shared/billing.js';
 
 export const SERVICE_ENDED = "Your company's subscription has ended. Ask your company administrator to renew it.";
 
 export interface CompanyAccess {
   accountId: string;
   subscription: Subscription | null;
+  account: AccountFeatureSettings | null;
 }
 
 // A short memory so one screen's many requests do not each look the subscription up. Expiry itself is always judged
@@ -26,8 +27,11 @@ export async function companyAccess(companyId: string): Promise<CompanyAccess> {
   if (hit && Date.now() - hit.at < TTL_MS) return hit.value;
   const company = await adminDb().collection('companies').doc(companyId).get();
   const accountId = String((company.data() as any)?.accountId || `acc_${companyId}`);
-  const sub = await adminDb().collection('subscriptions').doc(accountId).get();
-  const value: CompanyAccess = { accountId, subscription: sub.exists ? (sub.data() as Subscription) : null };
+  const [sub, acc] = await Promise.all([
+    adminDb().collection('subscriptions').doc(accountId).get(),
+    adminDb().collection('accounts').doc(accountId).get(),
+  ]);
+  const value: CompanyAccess = { accountId, subscription: sub.exists ? (sub.data() as Subscription) : null, account: acc.exists ? (acc.data() as AccountFeatureSettings) : null };
   cache.set(companyId, { at: Date.now(), value });
   return value;
 }
@@ -47,10 +51,10 @@ export async function serviceHasEnded(companyId: string, now: Date = new Date())
   return !!a?.subscription && isExpired(a.subscription, now);
 }
 
-/** The modules the company's plan includes, or null for "everything". */
+/** The modules the company may use (plan + time-limited extras, minus any switched off), or null for "everything". */
 export async function planFeatures(companyId: string): Promise<string[] | null> {
   const a = await safeAccess(companyId);
-  return a?.subscription ? effectiveFeatures(a.subscription) : null;
+  return a ? accountFeatures(a.subscription, a.account) : null;
 }
 
 export const featureMessage = (f: FeatureKey) => `${featureLabel(f)} is not part of your company's plan.`;

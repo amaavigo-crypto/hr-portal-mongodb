@@ -158,6 +158,32 @@ export function periodLines(t: PlanTerms, cycle: CycleKey, seats: number, withSe
 export const effectiveFeatures = (s: Pick<Subscription, 'status' | 'terms'>): string[] =>
   s.status === 'TRIAL' && s.terms.trialFeatures?.length ? s.terms.trialFeatures : s.terms.features;
 
+/** A module given to an account outside its plan, for a set number of days (last day included). */
+export interface FeatureGrant { until: string; days: number; grantedAt: string; grantedBy?: string }
+/** Account-wide module switches kept by platform administrators. */
+export interface AccountFeatureSettings {
+  /** Modules switched on for the account. Missing means all of them. */
+  featuresOn?: string[];
+  featureGrants?: Record<string, FeatureGrant>;
+}
+
+/** Grants still running today (India time). */
+export const activeGrants = (acc: AccountFeatureSettings | null | undefined, now: Date = new Date()): string[] => {
+  const today = istDate(now);
+  return Object.entries(acc?.featureGrants || {}).filter(([k, g]) => FEATURE_KEYS.includes(k) && !!g?.until && g.until >= today).map(([k]) => k);
+};
+
+/**
+ * What an account's organisations may use: the plan's modules plus any running grants, minus modules the platform administrator
+ * switched off. Null means everything (no plan and nothing switched off).
+ */
+export function accountFeatures(sub: Pick<Subscription, 'status' | 'terms'> | null | undefined, acc: AccountFeatureSettings | null | undefined, now: Date = new Date()): string[] | null {
+  const on = Array.isArray(acc?.featuresOn) ? acc!.featuresOn! : null;
+  if (!sub && !on) return null;
+  const allowed = sub ? new Set([...effectiveFeatures(sub), ...activeGrants(acc, now)]) : new Set(FEATURE_KEYS);
+  return FEATURE_KEYS.filter((k) => allowed.has(k) && (!on || on.includes(k)));
+}
+
 /**
  * The time still paid for, counting today, measured in billing periods. It is above 1 when the next period has already been
  * paid for early, so users added then are charged for all the time they will have.

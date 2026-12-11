@@ -16,6 +16,9 @@ export interface AccountDoc {
   /** Plan and modules for every organisation of the account (changing them updates each organisation). */
   plan?: string;
   modules?: string[];
+  /** Platform-admin module switches and time-limited modules outside the plan (see accountFeatures in shared/billing). */
+  featuresOn?: string[];
+  featureGrants?: Record<string, { until: string; days: number; grantedAt: string; grantedBy?: string }>;
   /** Users who may switch between this account's organisations and act as administrator in each. */
   groupAdminUids?: string[];
   createdAt: string;

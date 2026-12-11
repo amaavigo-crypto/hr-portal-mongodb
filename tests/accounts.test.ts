@@ -96,4 +96,44 @@ assert.ok(accounts().find((a: any) => a.id === 'acc_cmp_old1'), 'other accounts 
 assert.equal(await releaseAccountIfEmpty(fdb as any, undefined), false);
 assert.deepEqual(await backfillAccounts(fdb as any).then((r) => r.created), 0);
 
+// ---- module switches: everything on by default; a module outside the plan can be given for N days
+{
+  const { accountFeatures, FEATURE_KEYS } = await import('../shared/billing.ts');
+  const { planFeatures, clearAccessCache } = await import('../api/_lib/access.ts');
+  const plan = { status: 'ACTIVE', terms: { features: ['leave', 'people'], trialFeatures: [] } } as any;
+  const now = new Date('2026-12-11T06:00:00Z');
+  assert.equal(accountFeatures(null, null), null, 'no plan, nothing switched off: everything');
+  assert.deepEqual(accountFeatures(plan, null, now), ['leave', 'people']);
+  assert.deepEqual(accountFeatures(plan, { featureGrants: { payroll: { until: '2026-12-11', days: 1, grantedAt: '' } } }, now), ['leave', 'payroll', 'people']);
+  assert.deepEqual(accountFeatures(plan, { featureGrants: { payroll: { until: '2026-12-10', days: 1, grantedAt: '' } } }, now), ['leave', 'people'], 'expired grant');
+  assert.deepEqual(accountFeatures(null, { featuresOn: ['leave'] }), ['leave']);
+  assert.deepEqual(accountFeatures(plan, { featuresOn: FEATURE_KEYS.filter((k) => k !== 'leave') }, now), ['people'], 'switched off beats the plan');
+
+  const acc = 'acc_cmp_old1';
+  fdb.seed('subscriptions', acc, { id: acc, accountId: acc, status: 'ACTIVE', terms: { name: 'Basic', features: ['leave', 'people'], trialFeatures: [] } });
+  const g = await routeTenant({ method: 'POST', action: 'update-account', headers: PA, body: { accountId: acc, grants: { hiring: 30, leave: 5 } } });
+  assert.equal(g.status, 200, JSON.stringify(g.json));
+  const saved = accounts().find((a: any) => a.id === acc)!;
+  assert.ok(saved.featureGrants.hiring, 'hiring given outside the plan');
+  assert.equal(saved.featureGrants.hiring.days, 30);
+  assert.ok(!saved.featureGrants.leave, 'leave is already in the plan: no grant');
+  assert.deepEqual(fdb.all('companies').find((c: any) => c.id === 'cmp_old1')!.modules, ['talent-acquisition'], 'hiring switch follows the grant');
+  clearAccessCache();
+  assert.deepEqual(await planFeatures('cmp_old1'), ['leave', 'hiring', 'people'].filter(Boolean).sort((a, b) => FEATURE_KEYS.indexOf(a) - FEATURE_KEYS.indexOf(b)));
+
+  const off = await routeTenant({ method: 'POST', action: 'update-account', headers: PA, body: { accountId: acc, features: FEATURE_KEYS.filter((k) => k !== 'leave'), revoke: ['hiring'] } });
+  assert.equal(off.status, 200, JSON.stringify(off.json));
+  clearAccessCache();
+  assert.deepEqual(await planFeatures('cmp_old1'), ['people']);
+  assert.deepEqual(fdb.all('companies').find((c: any) => c.id === 'cmp_old1')!.modules, []);
+  const bad = await routeTenant({ method: 'POST', action: 'update-account', headers: PA, body: { accountId: acc, grants: { payroll: 0 } } });
+  assert.equal(bad.status, 400);
+  const notPa = await routeTenant({ method: 'POST', action: 'update-account', headers: NOT_PA, body: { accountId: acc, grants: { payroll: 3 } } });
+  assert.notEqual(notPa.status, 200);
+  const list = await routeTenant({ method: 'GET', action: 'accounts', headers: PA, body: {} });
+  const row = list.json.accounts.find((a: any) => a.id === acc);
+  assert.deepEqual(row.planFeatures, ['leave', 'people']);
+  assert.equal(row.planName, 'Basic');
+}
+
 console.log('accounts: ok');
