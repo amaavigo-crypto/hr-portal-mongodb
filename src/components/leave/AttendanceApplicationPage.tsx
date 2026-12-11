@@ -61,14 +61,14 @@ export const AttendanceApplicationPage: React.FC<{ me: any; onChanged?: () => vo
   const problem = !date ? 'Choose a date.'
     : needIn && !from ? 'Enter the check-in time.'
     : needOut && !to ? 'Enter the check-out time.'
-    : type === 'BOTH' && to <= from ? 'The check-out must be after the check-in.'
+    : from && to && to <= from ? 'The check-out must be after the check-in.'
     : !reason.trim() ? 'Give a reason.' : '';
   const reset = () => { setType('IN'); setDate(today); setFrom(''); setTo(''); setReason(''); setNote(null); };
 
   const submit = () => run(async () => {
     const res: any = await leaveService.applyAttendance({
       uid: isMine ? undefined : uid, remarks: '',
-      rows: [{ date, checkIn: needIn ? from : '', checkOut: needOut ? to : '', outDate: needOut ? date : '', reason }],
+      rows: [{ date, checkIn: from, checkOut: to, outDate: to ? date : '', reason }],
     });
     setSaved(res.docNo); reset(); load(); onChanged?.();
   });
@@ -132,10 +132,10 @@ export const AttendanceApplicationPage: React.FC<{ me: any; onChanged?: () => vo
             </label>
             <div className="grid grid-cols-2 gap-3">
               <label className="block font-semibold text-slate-900">Time From{needIn && <span className="text-rose-500"> *</span>}
-                <div className="relative"><Clock className="pointer-events-none absolute left-3 top-[1.6rem] h-4 w-4 text-slate-400" /><input type="time" aria-label="Time from" disabled={!needIn} className={`${field} mt-1.5 w-full pl-9 font-normal disabled:bg-slate-50`} value={from} onChange={(e) => setFrom(e.target.value)} /></div>
+                <div className="relative"><Clock className="pointer-events-none absolute left-3 top-[1.6rem] h-4 w-4 text-slate-400" /><input type="time" aria-label="Time from" className={`${field} mt-1.5 w-full pl-9 font-normal disabled:bg-slate-50`} value={from} onChange={(e) => setFrom(e.target.value)} /></div>
               </label>
               <label className="block font-semibold text-slate-900">Time To{needOut && <span className="text-rose-500"> *</span>}
-                <div className="relative"><Clock className="pointer-events-none absolute left-3 top-[1.6rem] h-4 w-4 text-slate-400" /><input type="time" aria-label="Time to" disabled={!needOut} className={`${field} mt-1.5 w-full pl-9 font-normal disabled:bg-slate-50`} value={to} onChange={(e) => setTo(e.target.value)} /></div>
+                <div className="relative"><Clock className="pointer-events-none absolute left-3 top-[1.6rem] h-4 w-4 text-slate-400" /><input type="time" aria-label="Time to" className={`${field} mt-1.5 w-full pl-9 font-normal disabled:bg-slate-50`} value={to} onChange={(e) => setTo(e.target.value)} /></div>
               </label>
             </div>
             <label className="block font-semibold text-slate-900">Reason <span className="text-rose-500">*</span>
