@@ -877,6 +877,8 @@ async function startServer() {
     });
     // Production compiled server mode: Serve static assets from dist
     app.use(express.static(distPath));
+    // A missing code file must be a 404, not the HTML page: the browser then reports it clearly and reloads for the new build.
+    app.get('/assets/*', (_req, res) => { res.set('Cache-Control', 'no-store'); res.status(404).type('text/plain').send('Not found'); });
     app.get('*', (req, res) => {
       if (fs.existsSync(distIndexPath)) {
         res.sendFile(distIndexPath);

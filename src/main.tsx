@@ -11,6 +11,9 @@ import {BookingPage} from './components/BookingPage.tsx';
 import {FeedbackLinkPage} from './components/FeedbackLinkPage.tsx';
 import {SetPasswordPage} from './components/SetPasswordPage.tsx';
 import './index.css';
+import {watchForStaleBuild} from './utils/staleBuild';
+
+watchForStaleBuild();
 
 // Public candidate upload page (opened from the onboarding email). Bypasses the HR login.
 const isCandidateUpload = window.location.pathname.startsWith('/onboarding/upload');

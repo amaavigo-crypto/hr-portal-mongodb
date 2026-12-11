@@ -94,6 +94,13 @@ npm ci --no-audit --no-fund || rollback
 log "Building"
 npm run build || rollback
 
+# Tabs opened before this deploy still ask for the previous build's code files. Keep them (never overwriting new ones)
+# so those tabs keep working; files from builds older than 14 days are removed.
+if [ -d dist.prev/assets ]; then
+  cp -a -n dist.prev/assets/. dist/assets/ 2>/dev/null || true
+  find dist/assets -type f -mtime +14 -delete 2>/dev/null || true
+fi
+
 mkdir -p logs
 
 log "Restarting $APP"
