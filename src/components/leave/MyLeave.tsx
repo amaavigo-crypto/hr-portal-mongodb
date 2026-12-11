@@ -78,7 +78,7 @@ export const MyLeave: React.FC<{ me: any; reload: () => void; onApply: (typeId?:
   const taken = sumDays((r, d) => r.status === 'APPROVED' && d.date <= me.today);
   const approvedNext = sumDays((r, d) => r.status === 'APPROVED' && d.date > me.today);
   const pending = sumDays((r) => ['PENDING', 'INFO_REQUESTED', 'CANCEL_REQUESTED'].includes(r.status));
-  const remaining = Math.round(balances.filter((b) => b.requiresBalance).reduce((n, b) => n + (b.balance || 0), 0) * 100) / 100;
+  const remaining = Math.round(balances.filter((b) => b.requiresBalance).reduce((n, b) => n + Math.max(0, (b.balance || 0) - (b.pending || 0)), 0) * 100) / 100;
   const sumTotal = taken + approvedNext + pending + remaining;
   const R = 52; const C = 2 * Math.PI * R;
 
@@ -108,8 +108,11 @@ export const MyLeave: React.FC<{ me: any; reload: () => void; onApply: (typeId?:
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
               {balances.map((b, i) => {
                 const t = BAL_TONES[i % BAL_TONES.length];
-                const total = Math.max(b.credited, b.balance + b.used + (b.pending || 0));
-                const left = b.requiresBalance && total > 0 ? Math.max(0, Math.min(100, Math.round((b.balance / total) * 100))) : 0;
+                // The balance only drops when leave is approved, so days waiting for approval are taken off here.
+                const pend = b.pending || 0;
+                const avail = Math.round(Math.max(0, b.balance - pend) * 100) / 100;
+                const total = Math.round(Math.max(b.credited, b.balance + b.used) * 100) / 100;
+                const left = b.requiresBalance && total > 0 ? Math.max(0, Math.min(100, Math.round((avail / total) * 100))) : 0;
                 const look = typeLook(b.name);
                 return (
                   <button key={b.typeId} type="button" onClick={() => onApply(b.typeId)} title={`Apply for ${b.name}`} className={`min-w-0 rounded-2xl border border-white bg-gradient-to-br p-3.5 text-left shadow-sm hover:shadow ${t[0]}`}>
@@ -117,7 +120,8 @@ export const MyLeave: React.FC<{ me: any; reload: () => void; onApply: (typeId?:
                     <div className="mt-2 truncate text-sm font-bold text-slate-900">{b.name}</div>
                     {b.requiresBalance ? (
                       <>
-                        <div className="mt-0.5 text-slate-900"><span className="text-2xl font-bold">{b.balance}</span> <span className="text-sm text-slate-600">/ {total} days</span></div>
+                        <div className="mt-0.5 text-slate-900"><span className="text-2xl font-bold">{avail}</span> <span className="text-sm text-slate-600">/ {total} days</span></div>
+                        {pend > 0 && <div className="text-[11px] font-semibold text-amber-700">{pend} day{pend === 1 ? '' : 's'} pending approval</div>}
                         <div className={`mt-2 h-2 overflow-hidden rounded-full ${t[3]}`}><div className={`h-full rounded-full ${t[2]}`} style={{ width: `${left}%` }} /></div>
                       </>
                     ) : <div className="mt-1 text-sm font-semibold text-slate-700">No limit · taken {b.used}</div>}

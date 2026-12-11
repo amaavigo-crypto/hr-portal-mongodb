@@ -35,16 +35,17 @@ export const BalanceStrip: React.FC<{ me: any; onApply?: (typeId: string) => voi
   return (
     <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-2">
       {list.map((b: any) => {
-        const total = Math.max(b.credited, b.balance + b.used + (b.pending || 0));
-        const leftPct = b.requiresBalance && total > 0 ? Math.max(0, Math.min(100, Math.round((b.balance / total) * 100))) : 0;
+        const avail = Math.round(Math.max(0, b.balance - (b.pending || 0)) * 100) / 100; // balance drops only on approval
+        const total = Math.round(Math.max(b.credited, b.balance + b.used) * 100) / 100;
+        const leftPct = b.requiresBalance && total > 0 ? Math.max(0, Math.min(100, Math.round((avail / total) * 100))) : 0;
         return (
           <button key={b.typeId} type="button" onClick={() => onApply?.(b.typeId)} title={onApply ? `Apply for ${b.name}` : undefined}
             className="text-left bg-white border border-slate-200 rounded-2xl p-4 shadow-sm hover:border-[#6A3DE8]/60 transition-colors">
             <div className="text-xs font-bold text-slate-600 truncate">{b.name}</div>
             {b.requiresBalance ? (
               <>
-                <div className="mt-1 flex items-baseline gap-1"><span className="text-2xl font-black text-slate-900">{b.balance}</span><span className="text-xs text-slate-400">days left</span></div>
-                <div className="mt-2 h-1.5 rounded-full bg-slate-100 overflow-hidden" title={`${b.balance} of ${total} days left`}><div className="h-full bg-emerald-500" style={{ width: `${leftPct}%` }} /></div>
+                <div className="mt-1 flex items-baseline gap-1"><span className="text-2xl font-black text-slate-900">{avail}</span><span className="text-xs text-slate-400">days left</span></div>
+                <div className="mt-2 h-1.5 rounded-full bg-slate-100 overflow-hidden" title={`${avail} of ${total} days left${b.pending ? ` (${b.pending} pending approval)` : ''}`}><div className="h-full bg-emerald-500" style={{ width: `${leftPct}%` }} /></div>
                 <div className="mt-1 text-[10px] text-slate-400">Used {b.used}{b.pending ? ` · ${b.pending} waiting` : ''} · {b.cycleLabel}</div>
               </>
             ) : (

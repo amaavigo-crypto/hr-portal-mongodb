@@ -16,7 +16,8 @@ const VALUE_LABEL: Record<Value, string> = { FULL: 'Full Day', FIRST: 'First Hal
 export const ApplyLeaveDrawer: React.FC<{ me: any; open: boolean; onClose: () => void; onSent: () => void; initialFrom?: string; initialType?: string }> = ({ me, open, onClose, onSent, initialFrom, initialType }) => {
   const choices: any[] = useMemo(() => me.balances.filter((b: any) => b.eligible), [me.balances]);
   const typeMeta = (id: string) => me.settings.types.find((t: any) => t.id === id);
-  const firstUsable = choices.find((b) => b.typeId === initialType) || choices.find((b) => !b.isLop && (!b.requiresBalance || b.balance > 0)) || choices[0];
+  const free = (b: any) => Math.round(Math.max(0, (b.balance || 0) - (b.pending || 0)) * 100) / 100; // balance drops only on approval
+  const firstUsable = choices.find((b) => b.typeId === initialType) || choices.find((b) => !b.isLop && (!b.requiresBalance || free(b) > 0)) || choices[0];
 
   const [typeId, setTypeId] = useState<string>(firstUsable?.typeId || '');
   const [from, setFrom] = useState(initialFrom || me.today);
@@ -100,7 +101,7 @@ export const ApplyLeaveDrawer: React.FC<{ me: any; open: boolean; onClose: () =>
           {choices.length === 0 ? <Notice tone="warn">No leave types are set up for you yet. Ask HR.</Notice> : (
             <div className="grid grid-cols-2 gap-2">
               {choices.map((b) => {
-                const empty = b.requiresBalance && b.balance <= 0;
+                const empty = b.requiresBalance && free(b) <= 0;
                 const sel = b.typeId === typeId;
                 return (
                   <button key={b.typeId} type="button" onClick={() => setTypeId(b.typeId)}
@@ -110,7 +111,7 @@ export const ApplyLeaveDrawer: React.FC<{ me: any; open: boolean; onClose: () =>
                       {sel && <CheckCircle2 className="w-4 h-4 text-[#6A3DE8] shrink-0" />}
                     </div>
                     <div className={`text-xs mt-0.5 ${empty ? 'text-rose-600 font-semibold' : 'text-slate-500'}`}>
-                      {!b.requiresBalance ? (b.isLop ? 'Unpaid' : 'No limit') : empty ? 'None left' : `${b.balance} left`}
+                      {!b.requiresBalance ? (b.isLop ? 'Unpaid' : 'No limit') : empty ? 'None left' : `${free(b)} left`}
                     </div>
                   </button>
                 );
@@ -177,7 +178,7 @@ export const ApplyLeaveDrawer: React.FC<{ me: any; open: boolean; onClose: () =>
               <div className={`rounded-xl border border-slate-200 bg-slate-50 p-3 ${checking ? 'opacity-60' : ''}`}>
                 <div className="flex items-center gap-2 text-sm font-bold text-slate-900"><CalendarDays className="w-4 h-4 text-[#6A3DE8]" />{days(preview.days)} of {bal?.name}</div>
                 <ul className="mt-1.5 space-y-1 text-xs text-slate-600">
-                  {bal?.requiresBalance && after !== undefined && <li>Balance: <b>{bal.balance}</b> → <b className={after < 0 ? 'text-rose-600' : 'text-slate-900'}>{after}</b></li>}
+                  {bal?.requiresBalance && after !== undefined && <li>Balance: <b>{free(bal)}</b> → <b className={after < 0 ? 'text-rose-600' : 'text-slate-900'}>{after}</b></li>}
                   {who && <li>Goes to <b>{who}</b> for approval</li>}
                   {preview.days === 0 && <li className="text-amber-700">These dates are holidays or weekly offs, so no leave is counted.</li>}
                   {preview.warnings?.map((w: string, i: number) => <li key={i} className="text-amber-700">{w}</li>)}
