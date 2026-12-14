@@ -912,6 +912,12 @@ async function startServer() {
   const server = app.listen(PORT, '0.0.0.0', () => {
     console.log(`HR Document Governance Server running on http://0.0.0.0:${PORT} [mode: ${isCompiledServer ? 'production-bundle' : 'development-vite'}]`);
 
+    // Set on a second copy (e.g. a Docker test beside PM2) so reminders and sweeps do not run twice.
+    if (process.env.DISABLE_JOBS === 'true') {
+      console.log('[Scheduler] Background jobs are off (DISABLE_JOBS=true).');
+      return;
+    }
+
     // Automated Background Re-Review Checker (runs shortly after server boot)
     setTimeout(async () => {
       try {

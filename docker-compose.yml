@@ -1,0 +1,28 @@
+# Run through scripts/docker-deploy.sh, which sets these variables.
+name: ${APP_NAME:-hr-portal}
+
+services:
+  app:
+    build:
+      context: .
+      args:
+        VITE_STAGING_FIREBASE_CONFIG: ${VITE_STAGING_FIREBASE_CONFIG:-}
+    image: ${APP_NAME:-hr-portal}:${APP_TAG:-latest}
+    # Same user as on the server, so it can read .env and write data/.
+    user: "${APP_UID:-1000}:${APP_GID:-1000}"
+    ports:
+      - "127.0.0.1:${HOST_PORT:-3000}:3000"
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      DISABLE_JOBS: ${DISABLE_JOBS:-false}
+    volumes:
+      - ./.env:/app/.env:ro
+      - ./data:/app/data
+    init: true
+    restart: unless-stopped
+    mem_limit: 1g
+    logging:
+      options:
+        max-size: "10m"
+        max-file: "3"
