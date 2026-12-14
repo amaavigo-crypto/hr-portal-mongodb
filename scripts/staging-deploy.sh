@@ -17,13 +17,17 @@ main() {
   local s_dir l_dir s_real l_real
   s_dir="$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' "${app}-app-1")" \
     || stop "there is no container called ${app}-app-1 on this server."
-  l_dir="$(pm2 jlist | APP_NAME="$live" node -e '
-    const text = require("fs").readFileSync(0, "utf8");
-    const start = text.search(/\[\s*(\{|\])/); // PM2 may print notices before the list
-    const found = JSON.parse(text.slice(start)).find((a) => a.name === process.env.APP_NAME);
-    if (found) console.log(found.pm2_env.pm_cwd);
-  ')"
-  [ -n "$l_dir" ] || stop "there is no PM2 app called $live, so the live folder cannot be ruled out."
+  # Live folder: from the live container; before live moved to Docker, from PM2.
+  l_dir="$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' "${live}-app-1" 2>/dev/null || true)"
+  if [ -z "$l_dir" ]; then
+    l_dir="$(pm2 jlist | APP_NAME="$live" node -e '
+      const text = require("fs").readFileSync(0, "utf8");
+      const start = text.search(/\[\s*(\{|\])/); // PM2 may print notices before the list
+      const found = JSON.parse(text.slice(start)).find((a) => a.name === process.env.APP_NAME);
+      if (found) console.log(found.pm2_env.pm_cwd);
+    ')"
+  fi
+  [ -n "$l_dir" ] || stop "there is no container or PM2 app for $live, so the live folder cannot be ruled out."
 
   s_real="$(cd "$s_dir" && pwd -P)" || stop "the staging folder $s_dir does not exist."
   l_real="$(cd "$l_dir" && pwd -P)" || stop "the live folder $l_dir does not exist."
