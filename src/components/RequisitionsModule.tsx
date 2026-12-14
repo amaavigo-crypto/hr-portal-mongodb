@@ -1,8 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { AlertCircle, Briefcase, ChevronLeft, ChevronsRight, Clock, Download, FileText, Inbox, Layers, MoreHorizontal, Plus, Search, Wallet } from 'lucide-react';
+import { AlertCircle, ChevronLeft, ChevronsRight, Inbox, MoreHorizontal, Plus, Search, Wallet } from 'lucide-react';
 import { Requisition, RequisitionStatus, User } from '../types';
 import { subscribeToRequisitions } from '../services/requisitionService';
-import { dashService } from '../services/hiringExtraService';
 import { STATUS_LABEL, can, needsMyAction } from '../utils/requisitionPermissions';
 import { NewRequisitionModal } from './NewRequisitionModal';
 import { HiringBudgetsModal } from './HiringBudgetsModal';
@@ -37,13 +36,6 @@ const GROUP: Record<RequisitionStatus, Exclude<Filter, 'ALL' | 'MINE'>> = {
 const SELECT = 'h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium text-slate-800 outline-none focus:border-[#4f46e5]';
 const fmt = (iso?: string) => (iso ? new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—');
 
-const TILE = {
-  purple: ['bg-gradient-to-br from-violet-100/80 to-indigo-50', 'bg-violet-100 text-violet-600'],
-  blue: ['bg-gradient-to-br from-sky-100/80 to-blue-50', 'bg-sky-100 text-sky-600'],
-  green: ['bg-gradient-to-br from-emerald-100/70 to-green-50', 'bg-emerald-100 text-emerald-600'],
-  orange: ['bg-gradient-to-br from-brand-100/80 to-brand-50', 'bg-brand-100 text-[#6A3DE8]'],
-} as const;
-
 export const RequisitionsModule: React.FC<Props> = ({ currentUser, users, embedded = false }) => {
   const [all, setAll] = useState<Requisition[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -59,7 +51,6 @@ export const RequisitionsModule: React.FC<Props> = ({ currentUser, users, embedd
   useEffect(()=>{ if(!embedded){const next=consumeHiringJobIntent();if(next)setIntent(next);} },[embedded]);
   const [showBudgets, setShowBudgets] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
-  const [avgDays, setAvgDays] = useState<number | null>(null);
 
   useEffect(() => {
     const unsub = subscribeToRequisitions((items) => {
@@ -68,12 +59,6 @@ export const RequisitionsModule: React.FC<Props> = ({ currentUser, users, embedd
     });
     return unsub;
   }, []);
-  // Average time to hire comes from the founder dashboard; people who cannot open it simply do not get that tile.
-  useEffect(() => {
-    if (embedded) return;
-    dashService.dashboard().then((r: any) => setAvgDays(r?.dashboard?.timeToHire?.averageDays ?? null)).catch(() => undefined);
-  }, [embedded]);
-
   // Only show what this user is allowed to see
   const visible = useMemo(() => all.filter((r) => can(currentUser, 'view', r)), [all, currentUser]);
   const myActionCount = useMemo(() => visible.filter((r) => needsMyAction(currentUser, r)).length, [visible, currentUser]);
@@ -112,28 +97,6 @@ export const RequisitionsModule: React.FC<Props> = ({ currentUser, users, embedd
   const change = (fn: () => void) => { fn(); setPage(1); };
   const openReq = openId ? visible.find((r) => r.id === openId) || null : null;
 
-  // "vs last month": how many of this kind were raised this calendar month against last month.
-  const now = new Date();
-  const monthOf = (iso: string) => { const d = new Date(iso); return (now.getFullYear() - d.getFullYear()) * 12 + (now.getMonth() - d.getMonth()); };
-  const trendFor = (list: Requisition[]) => {
-    const cm = list.filter((r) => monthOf(r.createdAt) === 0).length; const pm = list.filter((r) => monthOf(r.createdAt) === 1).length;
-    return pm > 0 ? Math.round(((cm - pm) / pm) * 100) : null;
-  };
-  const tiles: { label: string; value: React.ReactNode; tone: keyof typeof TILE; Icon: React.FC<{ className?: string }>; trend?: number | null }[] = [
-    { label: 'Open jobs', value: count('OPEN'), tone: 'purple', Icon: Briefcase, trend: trendFor(visible.filter((r) => GROUP[r.status] === 'OPEN')) },
-    { label: 'In Progress Hiring', value: count('PROGRESS'), tone: 'blue', Icon: Layers, trend: trendFor(visible.filter((r) => GROUP[r.status] === 'PROGRESS')) },
-    { label: 'Total jobs', value: visible.length, tone: 'green', Icon: FileText, trend: trendFor(visible) },
-    ...(avgDays !== null ? [{ label: 'Avg. Time to Hire', value: <>{avgDays} <span className="text-xl">days</span></>, tone: 'orange' as const, Icon: Clock }] : []),
-  ];
-
-  const exportCsv = () => {
-    const q = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const head = ['Requisition ID', 'Job Title', 'Department', 'Location', 'Hiring Manager', 'Status', 'Openings', 'Created On'];
-    const body = rows.map((r) => [r.reqNo, r.positionTitle, r.departmentName, r.location, r.requestedBy?.name, STATUS_LABEL[r.status], r.vacancies, (r.createdAt || '').slice(0, 10)].map(q).join(','));
-    const url = URL.createObjectURL(new Blob([[head.map(q).join(','), ...body].join('\n')], { type: 'text/csv;charset=utf-8' }));
-    const a = document.createElement('a'); a.href = url; a.download = 'requisitions.csv'; a.click(); URL.revokeObjectURL(url);
-  };
-
   const tabs: { key: Filter; label: string; count: number }[] = [
     { key: 'MINE', label: 'Needs my action', count: myActionCount },
     { key: 'ALL', label: 'All jobs', count: visible.length },
@@ -145,38 +108,22 @@ export const RequisitionsModule: React.FC<Props> = ({ currentUser, users, embedd
 
   return (
     <div className={`flex-1 min-w-0 ${embedded ? 'space-y-4 p-3 sm:p-4' : 'space-y-5 bg-[#F7F8FA] p-4 sm:p-6 xl:p-8'}`}>
-      <div className="hx-bar flex flex-wrap items-start justify-between gap-4">
-        <div className="hx-title">
-          <h1 className={`${embedded ? 'text-lg' : 'text-3xl'} font-bold tracking-tight text-slate-950`}>{embedded ? 'Hiring requests' : 'Requisitions'}</h1>
-          <p className="mt-1 text-sm text-slate-600">{embedded ? 'Review and manage your department hiring requests.' : 'Create, track and manage hiring requisitions across your organization.'}</p>
+      {!embedded && hasPerm(currentUser.perms, 'hiring.budget.manage') && (
+        <div className="flex justify-end">
+          <button onClick={() => setShowBudgets(true)} className="inline-flex h-11 cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-800 hover:border-[#4f46e5]"><Wallet className="h-4 w-4" />Budgets</button>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {!embedded && hasPerm(currentUser.perms, 'hiring.budget.manage') && <button onClick={() => setShowBudgets(true)} className="inline-flex h-11 cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-800 hover:border-[#4f46e5]"><Wallet className="h-4 w-4" />Budgets</button>}
-          {!embedded && <button onClick={exportCsv} disabled={rows.length === 0} className="inline-flex h-11 cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-800 hover:border-[#4f46e5] disabled:opacity-50"><Download className="h-4 w-4" />Export</button>}
-          {can(currentUser, 'create') && <button onClick={() => setShowNew(true)} className="inline-flex h-11 cursor-pointer items-center gap-2 rounded-xl bg-[#4f46e5] px-5 text-sm font-bold text-white shadow-sm hover:bg-[#4338ca]"><Plus className="h-4 w-4" />Create job</button>}
-        </div>
-      </div>
-
-      {!embedded && <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Requisition summary">
-        {tiles.map((t) => (
-          <div key={t.label} className={`flex items-start gap-4 rounded-2xl border border-white px-5 py-4 ${TILE[t.tone][0]}`}>
-            <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl ${TILE[t.tone][1]}`}><t.Icon className="h-6 w-6" /></span>
-            <span className="min-w-0">
-              <span className="block text-sm text-slate-700">{t.label}</span>
-              <span className="block text-3xl font-bold leading-tight tabular-nums text-slate-950">{loaded ? t.value : '—'}</span>
-              {t.trend !== undefined && t.trend !== null && t.trend !== 0 && <span className="block text-sm"><b className={t.trend > 0 ? 'text-emerald-600' : 'text-rose-600'}>{t.trend > 0 ? '↑' : '↓'} {Math.abs(t.trend)}%</b> <span className="text-slate-600">vs last month</span></span>}
-            </span>
-          </div>
-        ))}
-      </section>}
+      )}
 
       <div className="space-y-4">
-        <nav className="flex flex-wrap gap-x-6 gap-y-1 border-b border-slate-200" role="tablist" aria-label="Requisition groups">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-slate-200">
+        <nav className="flex flex-wrap gap-x-6 gap-y-1" role="tablist" aria-label="Requisition groups">
           {tabs.map((t) => { const on = filter === t.key; return (
             <button key={t.key} type="button" role="tab" aria-selected={on} onClick={() => change(() => setFilter(t.key))} className={`-mb-px inline-flex cursor-pointer items-center gap-2 border-b-2 px-2 py-3 text-sm font-semibold ${on ? 'border-[#4f46e5] text-[#4f46e5]' : 'border-transparent text-slate-800 hover:text-slate-950'}`}>
               {t.label}<span className={`rounded-full px-2 py-0.5 text-xs tabular-nums ${on ? 'bg-violet-100 text-[#4f46e5]' : 'bg-slate-100 text-slate-700'}`}>{t.count}</span>
             </button>); })}
         </nav>
+        {can(currentUser, 'create') && <button type="button" onClick={() => setShowNew(true)} className="mb-2 inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl bg-[#4f46e5] px-5 text-sm font-bold text-white shadow-sm hover:bg-[#4338ca]"><Plus className="h-4 w-4" />Create job</button>}
+        </div>
 
         <div className="flex flex-wrap items-center gap-3">
           <div className="relative min-w-[240px] flex-1 sm:max-w-md"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden />
@@ -192,7 +139,7 @@ export const RequisitionsModule: React.FC<Props> = ({ currentUser, users, embedd
             <div className="flex flex-col items-center gap-2 p-12 text-center">
               <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100"><Inbox className="h-6 w-6 text-slate-400" /></span>
               <div className="text-sm font-bold text-slate-800">No requisitions here</div>
-              <div className="max-w-sm text-xs leading-relaxed text-slate-600">{visible.length === 0 ? (can(currentUser, 'create') ? 'Raise the first one with “Create Requisition”.' : 'Nothing has been assigned to you yet.') : 'No requisitions match these filters.'}</div>
+              <div className="max-w-sm text-xs leading-relaxed text-slate-600">{visible.length === 0 ? (can(currentUser, 'create') ? 'Raise the first one with “Create job”.' : 'Nothing has been assigned to you yet.') : 'No requisitions match these filters.'}</div>
             </div>
           ) : <>
             <div className="overflow-x-auto">

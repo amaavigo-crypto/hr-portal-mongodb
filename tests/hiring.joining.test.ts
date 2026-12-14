@@ -17,7 +17,8 @@ const call = (h: any, method: string, action: string, body: any = {}, query: any
 const TOKEN = 'a'.repeat(48);
 
 fdb.seed('employees', 'u_emp', { companyId: CID, authUid: 'u_emp', name: 'Eli Employee', email: 'u_emp@acme.com', active: true, empId: 'ACM-001' });
-fdb.seed('onboardings', 'ob1', { companyId: CID, applicationId: 'ap1', name: 'Cat Candidate', email: 'cat@x.com', designation: 'Dev', employeeId: 'ACM-009', token: TOKEN, status: 'DOCS_REQUESTED', docs: {}, accounts: {}, onboardingDate: '2030-01-10', createdAt: '', updatedAt: '' });
+fdb.seed('employees', 'u_cat', { companyId: CID, authUid: 'u_cat', name: 'Cat Candidate', email: 'cat@x.com', active: false, empId: 'ACM-009' });
+fdb.seed('onboardings', 'ob1', { employeeUid: 'u_cat', companyId: CID, applicationId: 'ap1', name: 'Cat Candidate', email: 'cat@x.com', designation: 'Dev', employeeId: 'ACM-009', token: TOKEN, status: 'DOCS_REQUESTED', docs: {}, accounts: {}, onboardingDate: '2030-01-10', createdAt: '', updatedAt: '' });
 fdb.seed('hiringItems', 'of1', { id: 'of1', companyId: CID, kind: 'offer', status: 'ACCEPTED', candidateName: 'Cat Candidate', designation: 'Dev', department: 'Eng', joiningDate: '2030-01-10', approvedCtcLpa: 9, onboardingId: 'ob1' });
 
 async function main() {
@@ -59,21 +60,44 @@ async function main() {
   ]);
   assert.deepEqual([i1.status, i2.status].sort(), [200, 409], 'one laptop cannot go to two people');
   assert.equal((await call(HR, 'POST', 'asset-issue', { id: a1.id, onboardingId: 'ob1' })).status, 409);
-  const held = fdb.all('hiringItems').find((x) => x.id === a1.id)!;
-  assert.equal(held.status, 'ISSUED');
-  if (held.holderUid === 'u_emp') assert.equal((await assetsHeldBy(CID, 'u_emp')).length, 1);
+  const register = () => fdb.all('inventoryStates')[0].rows as any[];
+  const inInventory = (id: string) => register().find((x) => x.id === id);
+  const held = inInventory(a1.id);
+  assert.equal(held.status, 'assigned', 'issuing here shows in Inventory');
+  if (held.employeeId === 'u_emp') assert.equal((await assetsHeldBy(CID, 'u_emp')).length, 1);
   assert.equal((await call(HR, 'GET', 'asset-list', {}, { status: 'ISSUED' })).json.items.length, 1);
   assert.equal((await call(HR, 'POST', 'asset-return', { id: 'zzz' })).status, 404);
-  const ret = await call(HR, 'POST', 'asset-return', { id: a1.id, condition: 'DAMAGED', note: 'Cracked corner' });
+  const ret = await call(HR, 'POST', 'asset-return', { id: a1.id, condition: 'GOOD' });
   assert.equal(ret.json.item.status, 'IN_STOCK');
   assert.equal((await call(HR, 'POST', 'asset-return', { id: a1.id })).status, 409);
-  assert.equal(ret.json.item.history.length, 2);
   await call(HR, 'POST', 'asset-issue', { id: a1.id, onboardingId: 'ob1' });
-  const lost = await call(HR, 'POST', 'asset-return', { id: a1.id, condition: 'LOST' });
-  assert.equal(lost.json.item.status, 'RETIRED', 'a lost asset leaves stock');
-  assert.equal((await call(HR, 'POST', 'asset-issue', { id: a1.id, onboardingId: 'ob1' })).status, 409);
+  assert.equal(inInventory(a1.id).employeeId, 'u_cat', 'a joiner whose account is not active yet can hold an asset');
+  assert.equal((await call(HR, 'POST', 'asset-return', { id: a1.id, condition: 'DAMAGED', note: 'Cracked corner' })).json.item.status, 'IN_REPAIR');
+  assert.equal((await call(HR, 'POST', 'asset-issue', { id: a1.id, onboardingId: 'ob1' })).status, 409, 'damaged kit is not handed out');
+  const a3 = (await call(HR, 'POST', 'asset-save', { tag: 'LAP-3', type: 'LAPTOP' })).json.item;
+  await call(HR, 'POST', 'asset-issue', { id: a3.id, onboardingId: 'ob1' });
+  assert.equal((await call(HR, 'POST', 'asset-return', { id: a3.id, condition: 'LOST' })).json.item.status, 'LOST');
+  assert.equal((await call(HR, 'POST', 'asset-issue', { id: a3.id, onboardingId: 'ob1' })).status, 409);
   const a2 = (await call(HR, 'POST', 'asset-save', { tag: 'LAP-2', type: 'LAPTOP' })).json.item;
   await call(HR, 'POST', 'asset-issue', { id: a2.id, onboardingId: 'ob1' });
+
+  // ---- rows from the old Joining register move into Inventory, once
+  const legacy = (id: string, extra: any) => fdb.seed('hiringItems', id, { id, companyId: CID, kind: 'asset', type: 'LAPTOP', serial: '', description: '', status: 'IN_STOCK', ...extra });
+  legacy('old1', { tag: 'AD1248', serial: '16561616' });
+  legacy('old2', { tag: 'OLD-2', status: 'ISSUED', holderUid: 'u_emp', holderName: 'Eli Employee' });
+  legacy('old3', { tag: 'LAP-1', serial: 'OTHER-SN' });
+  legacy('old4', { tag: 'OLD-4', status: 'RETIRED' });
+  legacy('old5', { tag: 'OLD-5', status: 'ISSUED', holderUid: 'gone', holderName: 'Old Hand' });
+  await call(HR, 'GET', 'asset-list');
+  await call(HR, 'GET', 'asset-list');
+  const byCode = (code: string) => register().filter((x) => x.kind === 'asset' && x.code === code);
+  assert.equal(byCode('AD1248').length, 1);
+  assert.equal(byCode('AD1248')[0].status, 'available');
+  assert.equal(byCode('OLD-2')[0].employeeId, 'u_emp');
+  assert.equal(byCode('LAP-1-2').length, 1, 'a different device with a used tag gets a suffix');
+  assert.equal(byCode('OLD-4')[0].status, 'retired');
+  assert.equal(byCode('OLD-5')[0].status, 'inspection', 'unknown holder: not handed out again unchecked');
+  assert.ok(fdb.all('hiringItems').filter((x) => x.kind === 'asset').every((x) => x.movedAt && x.inventoryId));
 
   // ---- welcome kit
   const kit = (await call(HR, 'GET', 'kit-get')).json.kit;
@@ -98,7 +122,7 @@ async function main() {
   assert.equal(row.kit.done, 1);
   assert.equal(row.kit.total, 2);
   assert.equal(row.itAccounts.m365.status, 'DONE');
-  assert.equal(row.assets.length, 1);
+  assert.deepEqual(row.assets.map((a: any) => a.tag), ['LAP-2']);
   assert.equal(row.docsUploaded, row.docsRequired);
   assert.equal(JSON.stringify(board).includes('password'), false, 'credentials never appear on the board');
   assert.equal(JSON.stringify(board).includes('98765'), false, 'the emergency phone number is not on the board');

@@ -8,12 +8,15 @@
  *   it-set                                IT / system setup per joiner: official email, Microsoft 365, Google, Teams, ClickUp, attendance, payroll
  *
  * The onboarding record itself (employee ID, document request, review, credentials) stays in onboarding.ts; this file adds
- * the register and the checklists around it. Assets and kit settings live in hiringItems and carry a companyId.
+ * the register and the checklists around it. Assets live in the Inventory register (assetRegister.ts); kit settings in hiringItems.
  */
 import { adminDb } from './firebaseAdmin.js';
 import { authErrorResponse, requireActiveTenant, type AuthContext } from './authContext.js';
 import { ONBOARDING_DOCUMENTS } from './onboarding.js';
-import { MANAGE_PERMS, getItem, listItems, newId, putItem, whoIs, type Item, type PipeRequest } from './pipelineApi.js';
+import { HOLDING, TYPE_LABEL, categoryId, changeAssets, inventoryState, moveLegacyAssets } from './assetRegister.js';
+import { loadPeople } from './people.js';
+import { InventoryError, type Actor } from '../../shared/inventoryEngine.js';
+import { MANAGE_PERMS, listItems, newId, putItem, whoIs, type Item, type PipeRequest } from './pipelineApi.js';
 
 type Result = { status: number; json: any };
 const db = () => adminDb();
@@ -96,11 +99,33 @@ async function itSet(ctx: AuthContext, b: any): Promise<Result> {
 
 export const ASSET_TYPES = ['LAPTOP', 'DESKTOP', 'MONITOR', 'PHONE', 'ACCESSORY', 'ID_CARD', 'SOFTWARE_LICENSE', 'OTHER'] as const;
 
+type AssetView = { id: string; tag: string; type: string; serial: string; description: string; status: string; holderUid: string; holderName: string; holderOnboardingId: string };
+
+const VIEW_STATUS: Record<string, string> = { available: 'IN_STOCK', assigned: 'ISSUED', return_requested: 'ISSUED', inspection: 'IN_REPAIR', repair: 'IN_REPAIR', lost: 'LOST', retired: 'RETIRED' };
+
+/** Inventory assets in the shape the Joining screen shows. */
+async function assetViews(cid: string): Promise<AssetView[]> {
+  const [state, joiners] = await Promise.all([inventoryState(cid), db().collection('onboardings').where('companyId', '==', cid).get()]);
+  const joinerOf = new Map<string, string>(joiners.docs.filter((d: any) => d.data().employeeUid).map((d: any) => [String(d.data().employeeUid), d.id]));
+  const categories = new Map(state.rows.filter((r) => r.kind === 'category').map((r) => [r.id, r.name]));
+  const typeOf = (name: string) => Object.keys(TYPE_LABEL).find((k) => TYPE_LABEL[k].toLowerCase() === name.toLowerCase()) || name || 'OTHER';
+  return state.rows.filter((r) => r.kind === 'asset').map((r) => ({
+    id: r.id, tag: String(r.code), type: typeOf(categories.get(r.categoryId) || ''), serial: String(r.serial || ''), description: r.name,
+    status: VIEW_STATUS[r.status] || r.status, holderUid: String(r.employeeId || ''), holderName: String(r.employeeName || ''), holderOnboardingId: joinerOf.get(String(r.employeeId || '')) || '',
+  }));
+}
+
+/** HR may hand out and take back assets from the Joining screen without the Inventory permission, as before. */
+async function assetActor(ctx: AuthContext, extra?: { uid: string; name: string }): Promise<Actor> {
+  const people = (await loadPeople(ctx.companyId!)).map(({ uid, name, active }) => ({ uid, name, active: active || uid === extra?.uid }));
+  return { uid: ctx.uid, manage: true, approve: false, view: true, recover: false, people };
+}
+
 async function assetList(cid: string, q: any): Promise<Result> {
-  let items = await listItems(cid, 'asset');
+  let items = await assetViews(cid);
   if (q.status) items = items.filter((a) => a.status === str(q.status, 20));
   if (q.uid) items = items.filter((a) => a.holderUid === str(q.uid, 128) && a.status === 'ISSUED');
-  return ok({ items: items.sort((a, b) => String(a.tag).localeCompare(String(b.tag))), types: ASSET_TYPES });
+  return ok({ items: items.sort((a, b) => a.tag.localeCompare(b.tag)), types: ASSET_TYPES });
 }
 
 async function assetSave(ctx: AuthContext, b: any): Promise<Result> {
@@ -109,86 +134,76 @@ async function assetSave(ctx: AuthContext, b: any): Promise<Result> {
   if (!tag) return fail(400, 'Give the asset a tag, for example LAP-014.');
   const type = str(b.type, 30);
   if (!(ASSET_TYPES as readonly string[]).includes(type)) return fail(400, 'Choose the asset type.');
-  const all = await listItems(cid, 'asset');
-  const prior = b.id ? all.find((a) => a.id === str(b.id, 100)) : undefined;
-  if (b.id && !prior) return fail(404, 'Asset not found.');
-  if (all.some((a) => a.tag === tag && a.id !== prior?.id)) return fail(409, `An asset with the tag ${tag} already exists.`);
-  const status = prior ? (str(b.status, 20) === 'RETIRED' && prior.status !== 'ISSUED' ? 'RETIRED' : prior.status === 'RETIRED' && str(b.status, 20) === 'IN_STOCK' ? 'IN_STOCK' : prior.status) : 'IN_STOCK';
-  const it: Item = {
-    ...(prior || {}), id: prior?.id || newId(), companyId: cid, kind: 'asset', tag, type, description: str(b.description, 200), serial: str(b.serial, 80), purchasedOn: isDay(str(b.purchasedOn, 10)) ? str(b.purchasedOn, 10) : '',
-    status, history: prior?.history || [], updatedAt: nowIso(),
-  };
-  await putItem(it);
-  return ok({ item: it });
+  const serial = str(b.serial, 80);
+  const id = await changeAssets(cid, await assetActor(ctx), async (a) => {
+    const assets = a.state.rows.filter((r) => r.kind === 'asset');
+    if (assets.some((r) => String(r.code).toUpperCase() === tag)) throw new InventoryError(`An asset with the tag ${tag} already exists.`, 409);
+    if (serial && assets.some((r) => String(r.serial).toLowerCase() === serial.toLowerCase())) throw new InventoryError(`An asset with the serial ${serial} already exists.`, 409);
+    return a.run({ action: 'asset-add', code: tag, name: str(b.description, 200) || TYPE_LABEL[type], categoryId: categoryId(a, TYPE_LABEL[type]), serial, purchaseDate: isDay(str(b.purchasedOn, 10)) ? str(b.purchasedOn, 10) : '', condition: 'Good' })[0].target;
+  });
+  return ok({ item: (await assetViews(cid)).find((x) => x.id === id) });
 }
 
 /** Who can hold an asset: a joiner on the board (onboardingId) or an employee in this company (uid). */
-async function holderFrom(cid: string, b: any): Promise<{ holderName: string; holderUid: string; holderOnboardingId: string; holderEmpId: string } | { error: string; status: number }> {
+async function holderFrom(cid: string, b: any): Promise<{ uid: string; name: string; joiner: boolean } | { error: string; status: number }> {
   const onboardingId = str(b.onboardingId, 100);
   if (onboardingId) {
     const rec = await onboardingOf(cid, onboardingId);
     if (!rec) return { error: 'Joiner not found.', status: 404 };
-    return { holderName: str(rec.name, 100), holderUid: '', holderOnboardingId: rec.id, holderEmpId: str(rec.employeeId, 40) };
+    if (!rec.employeeUid) return { error: 'This joiner has no account yet. Open Onboarding and create it first.', status: 409 };
+    return { uid: String(rec.employeeUid), name: str(rec.name, 100), joiner: true };
   }
   const uid = str(b.uid, 128);
   if (uid) {
-    const s = await db().collection('employees').where('companyId', '==', cid).get();
-    const d = s.docs.find((x: any) => String(x.get('authUid') || x.id) === uid);
-    if (!d) return { error: 'Employee not found.', status: 404 };
-    return { holderName: str(d.get('name'), 100), holderUid: uid, holderOnboardingId: '', holderEmpId: str(d.get('empId') || d.get('employeeId'), 40) };
+    const person = (await loadPeople(cid)).find((p) => p.uid === uid);
+    return person ? { uid, name: person.name, joiner: false } : { error: 'Employee not found.', status: 404 };
   }
   return { error: 'Choose who the asset is for.', status: 400 };
 }
 
 async function assetIssue(ctx: AuthContext, b: any): Promise<Result> {
   const cid = ctx.companyId!;
-  const a = await getItem(cid, str(b.id, 100), 'asset');
-  if (!a) return fail(404, 'Asset not found.');
-  if (a.status !== 'IN_STOCK') return fail(409, a.status === 'ISSUED' ? `This asset is already with ${a.holderName}.` : 'This asset is retired.');
+  const id = str(b.id, 100);
+  if (!(await inventoryState(cid)).rows.some((r) => r.id === id && r.kind === 'asset')) return fail(404, 'Asset not found.');
   const h = await holderFrom(cid, b);
   if ('error' in h) return fail(h.status, h.error);
-  const on = str(b.issuedOn, 10) || todayIst();
-  if (!isDay(on)) return fail(400, 'Enter a valid date.');
-  const who = await whoIs(ctx);
-  const next: Item = { ...a, ...h, status: 'ISSUED', issuedOn: on, issueNote: str(b.note, 200), updatedAt: nowIso(), history: [...(a.history || []), { at: nowIso(), by: who, action: 'issued', to: h.holderName, on }].slice(-30) };
-  // Re-read inside a transaction so two people cannot hand out the same laptop at once.
-  const ref = db().collection('hiringItems').doc(a.id);
-  const res = await db().runTransaction(async (tx: any) => {
-    const snap = await tx.get(ref);
-    const cur = snap.exists ? (snap.data() as Item) : null;
-    if (!cur || cur.status !== 'IN_STOCK') return false;
-    tx.set(ref, JSON.parse(JSON.stringify(next)));
-    return true;
+  // A joiner's account stays switched off until the first day, but they can already be handed their laptop.
+  const actor = await assetActor(ctx, h.joiner ? h : undefined);
+  await changeAssets(cid, actor, async (a, tx) => {
+    const row = a.state.rows.find((r) => r.id === id)!;
+    if (row.status !== 'available') throw new InventoryError(HOLDING.includes(row.status) ? `This asset is already with ${row.employeeName}.` : 'This asset is not in stock.', 409);
+    const exit = await tx.get(db().collection('lifecycleExits').doc(`${cid}__${h.uid}`));
+    if (['APPROVED', 'COMPLETED'].includes(exit.data()?.status)) throw new InventoryError('Employee is in an approved exit process.', 409);
+    a.run({ action: 'assign', id, employeeId: h.uid });
   });
-  return res ? ok({ item: next }) : fail(409, 'Someone else just issued this asset.');
+  return ok({ item: (await assetViews(cid)).find((x) => x.id === id) });
 }
 
 async function assetReturn(ctx: AuthContext, b: any): Promise<Result> {
   const cid = ctx.companyId!;
-  const a = await getItem(cid, str(b.id, 100), 'asset');
-  if (!a) return fail(404, 'Asset not found.');
-  if (a.status !== 'ISSUED') return fail(409, 'This asset is not issued to anyone.');
+  const id = str(b.id, 100);
+  if (!(await inventoryState(cid)).rows.some((r) => r.id === id && r.kind === 'asset')) return fail(404, 'Asset not found.');
   const on = str(b.returnedOn, 10) || todayIst();
   if (!isDay(on)) return fail(400, 'Enter a valid date.');
   const condition = ['GOOD', 'DAMAGED', 'LOST'].includes(str(b.condition, 10)) ? str(b.condition, 10) : 'GOOD';
-  const who = await whoIs(ctx);
-  const next: Item = {
-    ...a, status: condition === 'LOST' ? 'RETIRED' : 'IN_STOCK', holderName: '', holderUid: '', holderOnboardingId: '', holderEmpId: '', issuedOn: '', lastCondition: condition,
-    updatedAt: nowIso(), history: [...(a.history || []), { at: nowIso(), by: who, action: 'returned', from: a.holderName, on, condition, note: str(b.note, 200) }].slice(-30),
-  };
-  await putItem(next);
-  return ok({ item: next });
+  const note = str(b.note, 200) || `Returned on ${on} (Joining screen)`;
+  await changeAssets(cid, await assetActor(ctx), async (a) => {
+    if (!HOLDING.includes(a.state.rows.find((r) => r.id === id)!.status)) throw new InventoryError('This asset is not issued to anyone.', 409);
+    a.run(condition === 'LOST' ? { action: 'mark-lost', id, note } : { action: 'return', id, condition: condition === 'DAMAGED' ? 'Damaged' : 'Good', note });
+  });
+  return ok({ item: (await assetViews(cid)).find((x) => x.id === id) });
 }
 
 /** Assets still held by someone: used by exit clearance screens. */
-export async function assetsHeldBy(cid: string, uid: string): Promise<Item[]> {
-  return (await listItems(cid, 'asset')).filter((a) => a.status === 'ISSUED' && a.holderUid === uid);
+export async function assetsHeldBy(cid: string, uid: string): Promise<AssetView[]> {
+  await moveLegacyAssets(cid);
+  return (await assetViews(cid)).filter((a) => a.holderUid === uid);
 }
 
 // ------------------------------------------------------------------ joining board
 
 async function joiningBoard(cid: string): Promise<Result> {
-  const [offers, assets, kit] = await Promise.all([listItems(cid, 'offer'), listItems(cid, 'asset'), welcomeKitFor(cid)]);
+  const [offers, assets, kit] = await Promise.all([listItems(cid, 'offer'), assetViews(cid), welcomeKitFor(cid)]);
   const snap = await db().collection('onboardings').where('companyId', '==', cid).get();
   const recs = new Map<string, any>(snap.docs.map((d: any) => [d.id, { ...d.data(), id: d.id }]));
   const rows = offers
@@ -227,6 +242,7 @@ export async function routeJoining(r: PipeRequest): Promise<Result | null> {
     if (!isHr(ctx)) return fail(403, 'You do not have permission to do this.');
     const cid = ctx.companyId;
     const b = r.body && typeof r.body === 'object' ? r.body : {};
+    if (r.action === 'joining-board' || r.action.startsWith('asset-')) await moveLegacyAssets(cid);
     switch (r.action) {
       case 'joining-board': return await joiningBoard(cid);
       case 'asset-list': return await assetList(cid, r.query);
@@ -241,6 +257,8 @@ export async function routeJoining(r: PipeRequest): Promise<Result | null> {
   } catch (err: any) {
     const known = authErrorResponse(err);
     if (known) return { status: known.status, json: known.json };
+    if (err instanceof InventoryError) return fail(err.status, err.message);
+    if (err?.code === 'PAYROLL_TRANSACTION_REQUIRED') return fail(409, 'The asset register requires MongoDB replica-set transactions.');
     console.error('[Joining] error:', err);
     return fail(500, err?.message || 'Joining request failed.');
   }

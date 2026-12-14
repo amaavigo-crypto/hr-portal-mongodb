@@ -6,6 +6,7 @@ import { lifecycleService } from '../../services/lifecycleService';
 import { Avatar } from '../home/parts';
 import { Drawer, Field, Notice, btnGhost, btnPrimary, input, niceDate, useRunner } from '../leave/ui';
 import { toNameCase } from '../../../shared/nameCase';
+import { SELF_PROFILE_FIELDS } from '../../../shared/profileSelfEdit';
 import { BpProfileFields } from '../bp/BusinessPartners';
 
 type Mgr = { uid: string; name: string; empId: string } | null;
@@ -36,7 +37,7 @@ const Item: React.FC<{ label: string; value?: React.ReactNode }> = ({ label, val
 const Grid: React.FC<{ children: React.ReactNode }> = ({ children }) => <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-8 gap-y-4">{children}</div>;
 const mgrText = (m: Mgr) => (m ? `${m.empId ? m.empId + ' - ' : ''}${m.name}` : '');
 
-const EditDrawer: React.FC<{ p: Profile; open: boolean; onClose: () => void; onSaved: () => void }> = ({ p, open, onClose, onSaved }) => {
+const EditDrawer: React.FC<{ p: Profile; self: boolean; open: boolean; onClose: () => void; onSaved: () => void }> = ({ p, self, open, onClose, onSaved }) => {
   const [f, setF] = useState<Record<string, string>>({});
   const { busy, note, run } = useRunner();
   useEffect(() => {
@@ -49,7 +50,7 @@ const EditDrawer: React.FC<{ p: Profile; open: boolean; onClose: () => void; onS
   return (
     <Drawer open={open} onClose={onClose} title="Edit profile" subtitle={p.name}
       footer={<div className="flex gap-2 justify-end"><button type="button" className={btnGhost} onClick={onClose}>Cancel</button>
-        <button type="button" className={btnPrimary} disabled={busy} onClick={() => run(async () => { await lifecycleService.saveProfile(p.uid, f); onSaved(); onClose(); }, 'Saved')}>Save</button></div>}>
+        <button type="button" className={btnPrimary} disabled={busy} onClick={() => run(async () => { await lifecycleService.saveProfile(p.uid, self ? Object.fromEntries(SELF_PROFILE_FIELDS.map((k) => [k, f[k] ?? ''])) : f); onSaved(); onClose(); }, 'Saved')}>Save</button></div>}>
       <div className="space-y-3">
         {t('salutation', 'Title (Mr, Ms ...)')}{t('firstName', 'First name')}{t('middleName', 'Middle name')}{t('lastName', 'Last name')}
         {t('shortName', 'Short name')}{t('nameInLocal', 'Name in local language')}{t('fatherName', "Father's name")}
@@ -58,9 +59,12 @@ const EditDrawer: React.FC<{ p: Profile; open: boolean; onClose: () => void; onS
             <option value="">Not set</option><option>Male</option><option>Female</option><option>Other</option>
           </select>
         </Field>
-        {t('dob', 'Date of birth', 'date')}{t('mobile', 'Mobile number', 'tel')}{t('machineCode', 'Machine code')}{t('oldCode', 'Old code')}
-        {t('joinDate', 'Date of joining', 'date')}{t('confirmationDate', 'Confirmation date', 'date')}{t('wef', 'Effective from (WEF)', 'date')}{t('pfNumber', 'PF account number')}
-        <p className="text-[11px] text-slate-400">The joining date sets leave accrual and probation. The reporting manager is changed from People and Leave setup.</p>
+        {t('dob', 'Date of birth', 'date')}{t('mobile', 'Mobile number', 'tel')}
+        {!self && <>
+          {t('machineCode', 'Machine code')}{t('oldCode', 'Old code')}
+          {t('joinDate', 'Date of joining', 'date')}{t('confirmationDate', 'Confirmation date', 'date')}{t('wef', 'Effective from (WEF)', 'date')}{t('pfNumber', 'PF account number')}
+        </>}
+        <p className="text-[11px] text-slate-400">{self ? 'Ask HR to change your codes, joining details, PF number or manager.' : 'The joining date sets leave accrual and probation. The reporting manager is changed from People and Leave setup.'}</p>
         {note && <Notice tone={note.tone}>{note.text}</Notice>}
       </div>
     </Drawer>
@@ -69,7 +73,7 @@ const EditDrawer: React.FC<{ p: Profile; open: boolean; onClose: () => void; onS
 
 /** Employee Master: one employee's profile. Everyone opens their own; HR can pick anyone. */
 export const EmployeeProfilePage: React.FC<{ uid?: string }> = ({ uid }) => {
-  const [data, setData] = useState<{ profile: Profile; canEdit: boolean; canPhoto: boolean } | null>(null);
+  const [data, setData] = useState<{ profile: Profile; canEdit: boolean; canSelfEdit: boolean; canPhoto: boolean } | null>(null);
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoErr, setPhotoErr] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -114,7 +118,7 @@ export const EmployeeProfilePage: React.FC<{ uid?: string }> = ({ uid }) => {
         <div className="min-w-0 flex-1">
           <div className="flex items-start justify-between gap-2">
             <h2 className="text-sm font-bold text-slate-800">{[p.empId, p.name].filter(Boolean).join(' - ')}</h2>
-            {data.canEdit && <button type="button" className={btnGhost} onClick={() => setEdit(true)}><Pencil className="w-3.5 h-3.5" />Edit</button>}
+            {(data.canEdit || data.canSelfEdit) && <button type="button" className={btnGhost} onClick={() => setEdit(true)}><Pencil className="w-3.5 h-3.5" />Edit</button>}
           </div>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 mt-1">
             <span className="inline-flex items-center gap-1"><span className={`w-2 h-2 rounded-full ${p.active ? 'bg-emerald-500' : 'bg-slate-400'}`} />{p.active ? 'Active' : 'Inactive'}</span>
@@ -174,7 +178,7 @@ export const EmployeeProfilePage: React.FC<{ uid?: string }> = ({ uid }) => {
             : <p className="text-xs text-slate-500">No separation has been declared.</p>)}
         </section>
       </div>
-      {data.canEdit && <EditDrawer p={p} open={edit} onClose={() => setEdit(false)} onSaved={() => void load()} />}
+      {(data.canEdit || data.canSelfEdit) && <EditDrawer self={!data.canEdit} p={p} open={edit} onClose={() => setEdit(false)} onSaved={() => void load()} />}
     </div>
   );
 };

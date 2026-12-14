@@ -13,6 +13,8 @@ import { draftPayrollForApprovedExit } from './payrollExtras.js';
 import { base64Bytes, ensureStorageRoom } from './usage.js';
 import { authErrorResponse, requireActiveTenant, type AuthContext, featureGate } from './authContext.js';
 import { readProfilePhoto, writeProfilePhoto } from './profilePhoto.js';
+import { assetsInUseBy, moveLegacyAssets } from './assetRegister.js';
+import { SELF_PROFILE_FIELDS } from '../../shared/profileSelfEdit.js';
 import { hasPerm } from '../../shared/permissions.js';
 import {
   audit, db, loadPeople, loadProfiles, notify, nowIso, personByUid, profileId, profileOf, str, companyLabel, loadSettings as loadLeaveSettings, type Person, type Profile, type LeaveRequest,
@@ -568,8 +570,8 @@ async function exitComplete(w: Who, body: any): Promise<Result> {
   needManage(w);
   const e = await loadExit(w.cid, str(body?.uid, 128));
   if (!e || e.status !== 'APPROVED') return fail(409, 'The exit is not in its notice period.');
-  const inv = await db().collection('inventoryStates').doc(w.cid).get();
-  const outstandingAssets = (inv.data()?.rows || []).filter((x: any) => x.kind === 'asset' && x.employeeId === str(body?.uid, 128));
+  await moveLegacyAssets(w.cid);
+  const outstandingAssets = await assetsInUseBy(w.cid, str(body?.uid, 128));
   if (outstandingAssets.length) return fail(409, 'Recover or resolve outstanding inventory assets before completing the exit.');
   const t = clearanceTotals(e.clearance);
   if (!t.complete) return fail(409, `${t.pending} clearance item(s) are still pending.`);
@@ -891,6 +893,7 @@ async function profileGet(w: Who, q: any): Promise<Result> {
   const left = exit && exit.status === 'COMPLETED' ? exit.lastWorkingDay : exit && ['APPROVED', 'MANAGER_APPROVED', 'SUBMITTED'].includes(exit.status) ? exit.lastWorkingDay || exit.requestedLastDay : '';
   return ok({
     canEdit: w.canManage,
+    canSelfEdit: !w.canManage && uid === w.uid,
     canPhoto: w.canManage || uid === w.uid,
     profile: {
       uid, photo: await readProfilePhoto(w.cid, uid), name: person.name, email: person.email, empId: person.empId, department: person.department, title: person.title, active: person.active,
@@ -934,10 +937,12 @@ async function orgListsSave(w: Who, body: any): Promise<Result> {
 }
 
 async function profileSave(w: Who, body: any): Promise<Result> {
-  needManage(w);
   const uid = str(body?.uid, 128);
-  if (!(await personByUid(w.cid, uid))) return fail(404, 'Employee not found.');
   const f = body?.fields && typeof body.fields === 'object' ? body.fields : {};
+  if (!w.canManage && (uid !== w.uid || Object.keys(f).some((k) => !(SELF_PROFILE_FIELDS as readonly string[]).includes(k)))) {
+    return fail(403, 'You can only change your own personal details. Ask HR to change the rest.');
+  }
+  if (!(await personByUid(w.cid, uid))) return fail(404, 'Employee not found.');
   const next: Record<string, string> = {};
   for (const k of PROFILE_TEXT) if (f[k] !== undefined) next[k] = str(f[k], k === 'mobile' ? 20 : 80);
   for (const k of ['firstName', 'middleName', 'lastName', 'shortName'] as const) if (next[k] !== undefined) next[k] = toNameCase(next[k]);

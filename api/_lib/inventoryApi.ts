@@ -5,6 +5,7 @@ import { loadPeople } from './people.js';
 import { hasPerm } from '../../shared/permissions.js';
 import { emptyState, transition, visibleRows, InventoryError, type State, type Actor } from '../../shared/inventoryEngine.js';
 import { routeLibrary } from './libraryApi.js';
+import { moveLegacyAssets } from './assetRegister.js';
 export async function routeInventory(r:{method:string;action:string;headers:Record<string,any>;body:any}) {
   const ok=(data:any)=>({status:200,json:{success:true,...data}});
   try{
@@ -17,6 +18,7 @@ export async function routeInventory(r:{method:string;action:string;headers:Reco
     if(!me&&!ctx.isCompanyAdmin)throw new AuthError(403,'Active employee required.');
     const perm=(p:string)=>ctx.isCompanyAdmin||hasPerm(ctx.perms,p);
     const actor:Actor={uid:ctx.uid,manage:perm('inventory.manage'),view:perm('inventory.view'),approve:perm('inventory.approve'),recover:perm('inventory.recovery'),people:people.map(({uid,name,active})=>({uid,name,active}))};
+    await moveLegacyAssets(cid);
     const ref=db.collection('inventoryStates').doc(cid);const b=r.body||{};
     if(r.action==='inventory-list'||r.action==='inventory-employee'){
       const snap=await ref.get();const state:State=snap.exists?snap.data() as unknown as State:emptyState();

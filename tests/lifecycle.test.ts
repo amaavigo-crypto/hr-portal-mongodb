@@ -211,7 +211,10 @@ assert.equal(myProfile.reportingManager.uid, 'u_mgr');
 assert.equal(myProfile.joinDate, '2022-03-01');
 assert.equal(myProfile.firstName, 'Esha');
 assert.equal((await call(EMP, 'GET', 'profile', {}, { uid: 'u_mgr' })).status, 403, 'others cannot open someone else\'s profile');
-assert.equal((await call(EMP, 'POST', 'profile-save', { uid: 'u_emp', fields: { mobile: '1' } })).status, 403);
+// An employee may change their own personal details, but not HR fields, and not anyone else's record.
+await ok(EMP, 'POST', 'profile-save', { uid: 'u_emp', fields: { mobile: '+91 90000 00000', fatherName: 'R Shah' } });
+assert.equal((await call(EMP, 'POST', 'profile-save', { uid: 'u_emp', fields: { mobile: '+91 90000 00000', machineCode: '1' } })).status, 403);
+assert.equal((await call(EMP, 'POST', 'profile-save', { uid: 'u_other', fields: { mobile: '+91 90000 00000' } })).status, 403);
 await ok(HR, 'POST', 'profile-save', { uid: 'u_emp', fields: { machineCode: '504', mobile: '+91 87799 89858', gender: 'Female', dob: '2000-03-14', confirmationDate: '2022-09-01' } });
 const hrView = (await call(HR, 'GET', 'profile', {}, { uid: 'u_emp' })).json;
 assert.equal(hrView.profile.machineCode, '504');

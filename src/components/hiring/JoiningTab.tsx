@@ -63,7 +63,7 @@ const Assets: React.FC = () => {
   const items: any[] = a.data?.items || [];
   const joiners: any[] = (board.data?.rows || []).filter((r: any) => r.onboardingId);
   return (
-    <Card title="Asset register" subtitle="Laptops, phones, ID cards. Each asset tag is unique; issue to a joiner and mark returned later.">
+    <Card title="Asset register" subtitle="Same register as Inventory. Issue to a joiner and mark returned later.">
       {note && <Notice tone={note.tone}>{note.text}</Notice>}
       <div className="grid gap-2 sm:grid-cols-5">
         <input className={input} placeholder="Asset tag" value={f.tag} onChange={(e) => setF({ ...f, tag: e.target.value })} />
@@ -75,7 +75,7 @@ const Assets: React.FC = () => {
       <Loading error={a.error} loading={a.loading} />
       <ul className="mt-3 divide-y divide-slate-100 text-sm">{items.map((x) => (
         <li key={x.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-          <span><b>{x.tag}</b> - {x.type}{x.serial ? ` - ${x.serial}` : ''} <Pill tone={x.status === 'ISSUED' ? 'amber' : x.status === 'IN_STOCK' ? 'green' : 'slate'}>{String(x.status).toLowerCase()}</Pill>{x.holderName ? ` held by ${x.holderName}` : ''}</span>
+          <span><b>{x.tag}</b> - {x.type}{x.serial ? ` - ${x.serial}` : ''} <Pill tone={x.status === 'ISSUED' ? 'amber' : x.status === 'IN_STOCK' ? 'green' : 'slate'}>{String(x.status).toLowerCase().replace('_', ' ')}</Pill>{x.holderName ? ` held by ${x.holderName}` : ''}</span>
           <span className="flex items-center gap-2">
             {x.status === 'IN_STOCK' && (issue.id === x.id ? (
               <>
