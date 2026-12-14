@@ -1,0 +1,11 @@
+.git
+.github
+node_modules
+dist
+data
+logs
+.env*
+*service-account*.json
+hr.json
+gen-lang-client-*.json
+migration-password-links.csv
