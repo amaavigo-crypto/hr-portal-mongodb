@@ -108,7 +108,7 @@ export const RequisitionsModule: React.FC<Props> = ({ currentUser, users, embedd
 
   return (
     <div className={`flex-1 min-w-0 ${embedded ? 'space-y-4 p-3 sm:p-4' : 'space-y-5 bg-[#F7F8FA] p-4 sm:p-6 xl:p-8'}`}>
-      {!embedded && hasPerm(currentUser.perms, 'hiring.budget.manage') && (
+      {!embedded && (currentUser.isCompanyAdmin || hasPerm(currentUser.perms, 'hiring.budget.manage')) && (
         <div className="flex justify-end">
           <button onClick={() => setShowBudgets(true)} className="inline-flex h-11 cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-800 hover:border-[#4f46e5]"><Wallet className="h-4 w-4" />Budgets</button>
         </div>

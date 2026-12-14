@@ -43,17 +43,20 @@ export function can(user: User | null | undefined, action: RequisitionAction, re
   const p = perms(user);
 
   switch (action) {
+    // A company admin may always raise, see and assign, as the server already allows (their permission list can be empty,
+    // e.g. a group administrator working in another organisation).
     case 'create':
-      return hasPerm(p, 'req.create');
+      return !!user.isCompanyAdmin || hasPerm(p, 'req.create');
 
     case 'view':
+      if (user.isCompanyAdmin) return true;
       if (!req) return hasPerm(p, 'req.view_all') || hasPerm(p, 'req.create') || isHr(user) || isFounder(user);
       if (hasPerm(p, 'req.view_all')) return true;
       if (isHr(user)) return sameUser(req.ownerHr, user) || sameUser(req.raisedBy, user);
       return sameUser(req.requestedBy, user) || sameUser(req.raisedBy, user);
 
     case 'assign':
-      return canAssign(user) && !!req && req.status !== 'REJECTED' && req.status !== 'CLOSED';
+      return (!!user.isCompanyAdmin || canAssign(user)) && !!req && req.status !== 'REJECTED' && req.status !== 'CLOSED';
 
     case 'hrDecide':
       return isHr(user) && !!req && req.status === 'PENDING_HR' && sameUser(req.ownerHr, user);
