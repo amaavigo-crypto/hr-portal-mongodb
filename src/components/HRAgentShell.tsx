@@ -38,6 +38,11 @@ import {
   Bell,
   LayoutGrid,
   BarChart3,
+  FileText,
+  ShieldCheck,
+  Library as LibraryIcon,
+  MessageSquare,
+  History,
 } from 'lucide-react';
 import { User, UserRole } from '../types';
 import { AmaavigoLogo } from './AmaavigoLogo';
@@ -46,7 +51,7 @@ import { useLeaveNav, leaveNav, resolveSection as resolveLeaveSection } from './
 import { WorkspaceTabs, type WsTab } from './shell/WorkspaceTabs';
 import { NavBadge } from './NavBadge';
 import { sumOf, useNavBadges } from '../services/navBadges';
-import { ModuleSubNav } from './moduleNav';
+import { ModuleSubNav, type ModuleNav, type NavItem } from './moduleNav';
 import { FLOW_MANAGE_PERMS, hiringPageLabel, hiringTabs, isHiringModule } from './hiring/shell/hiringNav';
 import { OrgSwitcher } from './OrgSwitcher';
 import { payrollNav } from './payroll/payrollNav';
@@ -111,9 +116,15 @@ interface HRAgentShellProps {
   onOpenNotifications?: () => void;
   /** Unread notifications: shows a dot on the bell. */
   notificationCount?: number;
+  /** Sections of Document Version Control, listed in the dropdown under its sidebar entry. */
+  docSections: NavItem[];
+  docSection: string;
+  onSelectDocSection: (key: string) => void;
   children: React.ReactNode;
 }
 
+
+const DOC_ICONS = { creator: FileText, reviewer: ShieldCheck, library: LibraryIcon, compliance: Users, suggestions: MessageSquare, audit: History };
 
 export const HRAgentShell: React.FC<HRAgentShellProps> = ({
   currentUser,
@@ -126,6 +137,9 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
   pendingPolicyCount = 0,
   onOpenNotifications,
   notificationCount = 0,
+  docSections,
+  docSection,
+  onSelectDocSection,
   children,
 }) => {
   const isHR = currentUser.role === UserRole.CREATOR;
@@ -155,6 +169,16 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
   const toggleGroup = (key: SectionModule) => {
     setOpenGroup((g) => (g === key ? null : key));
     void ensureSections(key, currentUser);
+  };
+  // The app owns the selected section, so this menu only reads it and reports clicks.
+  const docNav: ModuleNav = {
+    useNav: () => ({ section: docSection, items: docSections }),
+    setSection: onSelectDocSection,
+    getState: () => ({ section: docSection, items: docSections }),
+    subscribe: () => () => {},
+    publish: () => {},
+    resolve: (section) => section,
+    icons: DOC_ICONS,
   };
   // Counts of what is waiting for this person, shown on the module titles and their sections.
   const badges = useNavBadges();
@@ -622,13 +646,13 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
                 {/* 2. DOCUMENT VERSION CONTROL (Authorized check)       */}
                 {/* ---------------------------------------------------- */}
                 {hasDocGovAccess && inPlan('document-version-control') && (
+                  <>
+                  <div className="relative">
                   <button
                     id="nav-module-document-version-control"
                     type="button"
-                    onClick={() => {
-                      onSelectModule('document-version-control');
-                      setIsMobileSidebarOpen(false);
-                    }}
+                    onClick={() => setOpenGroup((g) => (g === 'document-version-control' ? null : 'document-version-control'))}
+                    aria-expanded={openGroup === 'document-version-control'}
                     className={`w-full px-3 py-2.5 rounded-xl border flex items-center justify-between text-left transition-all cursor-pointer ${
                       activeModule === 'document-version-control'
                         ? 'bg-gradient-to-r from-[#5931c8] to-[#7546df] border-transparent text-white shadow-lg shadow-black/30'
@@ -664,6 +688,12 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
                     </div>
 
                   </button>
+                    <ChevronDown aria-hidden className={`pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 transition-transform ${openGroup === 'document-version-control' ? 'text-white/80' : '-rotate-90 text-slate-300'}`} />
+                  </div>
+                  {openGroup === 'document-version-control' && (
+                    <ModuleSubNav highlight={activeModule === 'document-version-control'} nav={docNav} label="Document sections" variant="sidebar" idPrefix="nav-submodule-doc" onNavigate={() => setIsMobileSidebarOpen(false)} />
+                  )}
+                  </>
                 )}
 
                 {/* ---------------------------------------------------- */}

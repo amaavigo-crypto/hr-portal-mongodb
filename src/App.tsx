@@ -11,8 +11,6 @@ import {
 import { governanceEngine, isEmployeeInDepartment } from './services/governance';
 import { auditService } from './services/audit';
 import { firestoreService } from './services/firestoreService';
-import { HRHeader } from './components/HRHeader';
-import { ApproverHeader } from './components/ApproverHeader';
 import { HomePage } from './components/home/HomePage';
 import { leaveNav } from './components/leave/leaveNav';
 import { payrollNav } from './components/payroll/payrollNav';
@@ -600,6 +598,18 @@ export default function App() {
     )} />
   );
 
+  // Document Version Control sections, shown as a dropdown under the module in the sidebar.
+  const canSwitchDocView = !!currentUser?.isCompanyAdmin && currentUser.role === UserRole.CREATOR;
+  const approverScreen = currentUser?.role !== UserRole.CREATOR || (canSwitchDocView && docView === 'approver');
+  const docSections = [
+    approverScreen ? { key: 'reviewer', label: 'Review Queue' } : { key: 'creator', label: 'Creator Studio' },
+    { key: 'library', label: 'Library' },
+    { key: 'compliance', label: 'Compliance Tracker' },
+    { key: 'suggestions', label: approverScreen ? 'Policy Suggestions' : 'Policy Requests', badge: activeSuggestions.length },
+    { key: 'audit', label: 'Audit Trail' },
+  ];
+  const docSection = docSections.some((i) => i.key === activeTab) ? activeTab : docSections[0].key;
+
   // "Open" on a Home card: go to the module, and to the section or tab inside it.
   const openDashboardTarget = (t: WidgetTarget) => {
     if (t.module === 'document-version-control') {
@@ -675,6 +685,9 @@ export default function App() {
           pendingPolicyCount={employeePendingCount}
           onOpenNotifications={() => setIsNotifDrawerOpen(true)}
           notificationCount={notificationCount + hiringUnread}
+          docSections={docSections}
+          docSection={docSection}
+          onSelectDocSection={(key) => { setActiveTab(key as typeof activeTab); handleSelectHRAgentModule('document-version-control'); }}
         >
           {hrAgentModule === 'home' && (
             <div className="flex-1 min-w-0 overflow-y-auto">
@@ -743,8 +756,6 @@ export default function App() {
 
           {/* Selected Module: Document Version Control (Default) */}
           {hrAgentModule === 'document-version-control' && planAllows(currentUser?.planFeatures, hrAgentModule) && (() => {
-            const canSwitchDocView = !!currentUser.isCompanyAdmin && currentUser.role === UserRole.CREATOR;
-            const approverScreen = currentUser.role !== UserRole.CREATOR || (canSwitchDocView && docView === 'approver');
             const chooseDocView = (v: 'creator' | 'approver') => {
               setDocView(v);
               try { localStorage.setItem('amaavigo_doc_view', v); } catch { /* ignore */ }
@@ -752,30 +763,6 @@ export default function App() {
             };
             return (
             <div className="flex-1 flex flex-col min-w-0">
-              {!approverScreen ? (
-                <HRHeader
-                  currentUser={currentUser}
-                  onLogout={handleLogout}
-                  activeTab={activeTab === 'library' || activeTab === 'compliance' || activeTab === 'audit' || activeTab === 'suggestions' ? activeTab : 'creator'}
-                  setActiveTab={(tab) => setActiveTab(tab)}
-                  pendingComplianceCount={pendingComplianceCount}
-                  suggestionsCount={activeSuggestions.length}
-                  isSidebarOpen={isSidebarOpen}
-                  onToggleSidebar={handleToggleSidebar}
-                />
-              ) : (
-                <ApproverHeader
-                  currentUser={currentUser}
-                  onLogout={handleLogout}
-                  activeTab={activeTab === 'library' || activeTab === 'compliance' || activeTab === 'audit' || activeTab === 'suggestions' ? activeTab : 'reviewer'}
-                  setActiveTab={(tab) => setActiveTab(tab)}
-                  pendingComplianceCount={pendingComplianceCount}
-                  suggestionsCount={activeSuggestions.length}
-                  isSidebarOpen={isSidebarOpen}
-                  onToggleSidebar={handleToggleSidebar}
-                />
-              )}
-
               <div className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
                 {canSwitchDocView && (
                   <div className="mb-4 flex flex-wrap items-center gap-3">
