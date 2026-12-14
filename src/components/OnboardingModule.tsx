@@ -30,7 +30,7 @@ const TABS: { key: 'onboarding' | 'documents' | 'accounts'; label: string }[] = 
 
 const exportCsv = (rows: OnboardingListItem[]) => {
   const q = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const lines = [['Employee ID', 'Name', 'Email', 'Designation', 'Onboarding date', 'Stage'].join(',')].concat(
+  const lines = [['Employee ID', 'Name', 'Email', 'Designation', 'Onboarding Date', 'Stage'].join(',')].concat(
     rows.map((r) => [r.employeeId, r.name, r.email, r.designation, r.onboardingDate, STATUS_LABELS[r.status] || r.status].map(q).join(','))
   );
   const url = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' }));
@@ -47,25 +47,6 @@ const Check3: React.FC<{ on: boolean; label: string }> = ({ on, label }) => (
     {label}
   </li>
 );
-
-/** The joiner's own account in this app. Sign-in stays blocked until their documents are verified. */
-const AccountPanel: React.FC<{ record: any; busy: boolean; onAction: () => void }> = ({ record: r, busy, onAction }) => {
-  const verified = ['ACCOUNTS_PENDING', 'READY_FOR_JOINING', 'ONBOARDED'].includes(r.status);
-  const text = !r.employeeUid ? 'No account yet.'
-    : r.accountOrigin === 'LINKED' ? 'Linked to an account that already existed for this email. Its sign-in is not changed from here.'
-    : r.accountState === 'ACTIVE' ? `Account on. ${r.inviteSentAt ? 'The sign-in invitation was emailed.' : 'No invitation has been sent yet.'}`
-    : verified ? 'Account is switched off.' : 'Account created. They cannot sign in until you verify their documents.';
-  const label = !r.employeeUid ? 'Create account'
-    : r.accountOrigin === 'CREATED' && verified ? (r.accountState === 'ACTIVE' ? 'Send invitation again' : 'Switch on and send invitation') : '';
-  return (
-    <div className="rounded-xl border border-slate-200 p-4">
-      <h3 className="text-base font-bold text-slate-900">Portal account</h3>
-      <p className="mt-1 text-sm text-slate-600">{text}</p>
-      {r.accountNote && <p className="mt-2 rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-900">{r.accountNote}</p>}
-      {label && <button type="button" disabled={busy} onClick={onAction} className="mt-3 px-3 py-2 rounded-lg bg-[#6050D0] text-white text-xs font-bold cursor-pointer disabled:opacity-50">{label}</button>}
-    </div>
-  );
-};
 
 export const OnboardingModule: React.FC<{ currentUser: User }> = ({ currentUser }) => {
   const isHr = currentUser.role === UserRole.CREATOR;
@@ -290,11 +271,6 @@ export const OnboardingModule: React.FC<{ currentUser: User }> = ({ currentUser 
                       </div>
                     </div>
                   )}
-
-                  {!['PRIOR_EMPLOYEE_REVIEW', 'HR_STOPPED', 'REJECTED'].includes(d.status) && <AccountPanel record={d} busy={busy} onAction={() => run(async () => {
-                    const r = await onboardingService.account(currentUser, d.id);
-                    setNote(r.accountNote || (r.invited ? 'The sign-in invitation was emailed.' : r.accountState === 'BLOCKED' ? 'Account ready. The invitation goes out when you verify the documents.' : 'Done.'));
-                  })} />}
 
                   {docDefs.length > 0 && (
                     <div>

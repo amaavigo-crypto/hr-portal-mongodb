@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import './landing.css';
 import type { LandingOverrides } from '../../shared/landingContent';
+import type { PublicPlan } from '../../shared/billing';
 import { ContentProvider } from './content';
 import { MarketingShell } from './MarketingShell';
 import { NAVIGATE_EVENT, isMarketingPath, normalizePath } from './routes';
@@ -19,6 +20,16 @@ function readInjectedContent(): LandingOverrides | null {
   }
 }
 
+function readInjectedPlans(): PublicPlan[] | null {
+  try {
+    const raw = document.getElementById('landing-plans')?.textContent;
+    const parsed = raw ? JSON.parse(raw) : null;
+    return Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The public marketing site: several pages, one shell. It keeps its own current path and moves
  * between pages with the History API, so going from page to page never reloads the app.
@@ -26,6 +37,24 @@ function readInjectedContent(): LandingOverrides | null {
 export const MarketingSite: React.FC = () => {
   const [path, setPath] = useState(() => normalizePath(window.location.pathname));
   const [overrides, setOverrides] = useState<LandingOverrides | null>(() => readInjectedContent());
+  const [plans, setPlans] = useState<PublicPlan[] | null>(() => readInjectedPlans());
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/tenant/billing-public-plans', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => { if (!cancelled) setPlans((known) => (j?.success ? j.plans || [] : known || [])); })
+      .catch(() => { if (!cancelled) setPlans((p) => p || []); });
+    return () => { cancelled = true; };
+  }, []);
+
+  // With no published plan there is no pricing page.
+  useEffect(() => {
+    if (path === '/pricing' && plans && !plans.length) {
+      window.history.replaceState({}, '', '/');
+      setPath('/');
+    }
+  }, [path, plans]);
 
   useEffect(() => {
     const sync = () => {
@@ -69,7 +98,7 @@ export const MarketingSite: React.FC = () => {
   }, [path, overrides]);
 
   return (
-    <ContentProvider overrides={overrides}>
+    <ContentProvider overrides={overrides} plans={plans}>
       <MarketingShell path={path} />
       <ThemeSwitch />
     </ContentProvider>

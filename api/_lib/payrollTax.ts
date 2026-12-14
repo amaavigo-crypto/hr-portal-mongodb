@@ -243,7 +243,7 @@ export async function tdsRegister(who: Who, q: any): Promise<Result> {
   const fy = needFy(q);
   const [{ settings }, people, structures, decls] = await Promise.all([loadPayrollSettings(who.cid), loadPeople(who.cid), loadStructures(who.cid), loadDeclarations(who.cid, fy)]);
   const paidMap = await paidLinesInFy(who.cid, fy);
-  const header = ['Employee ID', 'Name', 'PAN', 'Regime', 'Gross salary paid', 'Taxable income', 'Tax for the year', 'Tax deducted', 'Difference'];
+  const header = ['Employee ID', 'Name', 'PAN', 'Regime', 'Gross Salary Paid', 'Taxable Income', 'Tax for the Year', 'Tax Deducted', 'Difference'];
   const rows = people.filter((p) => paidMap.has(p.uid)).map((p) => {
     const lines = paidMap.get(p.uid) || [];
     const paid = sumPaid(lines, settings.components);

@@ -8,7 +8,6 @@ import { defaultStorageProvider } from './src/services/storage';
 import { defaultEmailProvider } from './src/services/email';
 import { routeEmail } from './api/_lib/emailGate';
 import { runFollowUpsAll } from './api/_lib/followUpApi';
-import { sweepBookings } from './api/_lib/bookingApi';
 import { routeHiring } from './api/_lib/hiringRouter.js';
 import { routeApply } from './api/_lib/applicationsApi';
 import { routeHrbp } from './api/_lib/hrbpApi.js';
@@ -23,11 +22,14 @@ import { routeHome } from './api/_lib/homeApi';
 import { routeWellbeing } from './api/_lib/wellbeingApi';
 import { founderMetrics } from './api/_lib/founderApi.js';
 import { UserRole } from './src/types';
-import { registerOnboardingRoutes } from './api/_lib/onboardingExpress';
+import { routeOnboarding } from './api/_lib/onboarding';
 import { routeTenant } from './api/_lib/tenantAdmin';
 import { loadLandingContent } from './api/_lib/landingContentApi';
+import { loadLandingPlans } from './api/_lib/publicPlans';
 import { buildRobotsTxt, buildSitemapXml, isLandingRequest, renderLandingPage, siteOrigin } from './api/_lib/landingSeo';
 import { authErrorResponse, requireActiveTenant } from './api/_lib/authContext';
+import { ensureStorageRoom } from './api/_lib/usage';
+import { adminDb } from './api/_lib/firebaseAdmin';
 import { signStorageToken, verifyStorageToken } from './api/_lib/storageToken';
 import { generateCorporatePdfBlob } from './src/utils/pdfGenerator';
 import { generateCorporateDocxBlob } from './src/utils/documentStamper';
@@ -44,7 +46,7 @@ try {
 
 async function startServer() {
   const app = express();
-  const PORT = 3000;
+  const PORT = Number(process.env.PORT) || 3000;
 
   // The public application webhook takes small JSON or form posts only (parsed before the large-upload parsers below).
   // Public careers form: room for a 5 MB resume (about 7 MB once encoded) and nothing like the general limit.
@@ -289,7 +291,33 @@ async function startServer() {
   });
 
   // Candidate onboarding (replaces the n8n onboarding workflow)
-  registerOnboardingRoutes(app);
+  const onboardingHandler = async (req: express.Request, res: express.Response) => {
+    try {
+      const proto = (req.headers['x-forwarded-proto'] as string) || req.protocol;
+      const origin = req.headers.host ? `${proto}://${req.headers.host}` : undefined;
+      const isRaw = Buffer.isBuffer(req.body);
+      const { status, json, file } = await routeOnboarding({
+        method: req.method,
+        action: req.params.action,
+        query: req.query as Record<string, any>,
+        body: isRaw ? {} : req.body,
+        headers: req.headers as Record<string, any>,
+        origin,
+        raw: isRaw ? (req.body as Buffer) : undefined,
+      });
+      if (file) {
+        res.setHeader('Content-Type', file.mime);
+        res.setHeader('Content-Disposition', `inline; filename="${file.name.replace(/[^\w.\- ]/g, '_')}"`);
+        return res.status(status).send(file.data);
+      }
+      res.status(status).json(json);
+    } catch (err: any) {
+      console.error('Error in /api/onboarding:', err);
+      res.status(500).json({ success: false, error: err?.message || 'Onboarding request failed' });
+    }
+  };
+  app.put('/api/onboarding/upload', express.raw({ type: () => true, limit: '6mb' }), onboardingHandler);
+  app.all('/api/onboarding/:action', onboardingHandler);
 
   // Auth Users
   app.get('/api/auth/users', (req, res) => {
@@ -596,8 +624,23 @@ async function startServer() {
       const fileId = `${safeDocId}_${Date.now()}_${Math.random().toString(36).substring(2, 7)}${ext}`;
       const targetPath = path.join(UPLOADS_DIR, fileId);
 
+      // The company's plan may limit storage; note the size so it counts towards it.
+      const uploader = (req as any).auth;
+      try {
+        await ensureStorageRoom(uploader?.companyId, buffer.length);
+      } catch (e) {
+        const known = authErrorResponse(e);
+        if (known) return res.status(known.status).json(known.json);
+        throw e;
+      }
+
       // Write media binary to persistent disk storage
       fs.writeFileSync(targetPath, buffer);
+      if (uploader?.companyId) {
+        await adminDb().collection('storageUploads').doc(fileId.replace(/[^a-zA-Z0-9_-]/g, '_')).set({
+          companyId: uploader.companyId, fileId, sizeBytes: buffer.length, uploadedAt: new Date().toISOString(),
+        }).catch((e: any) => console.warn('[storage] could not note the upload size:', e?.message || e));
+      }
 
       // Write metadata file
       const meta = {
@@ -988,12 +1031,14 @@ async function startServer() {
       res.type('text/plain').send(buildRobotsTxt(siteOrigin(req.headers as any, req.protocol)));
     });
     app.get('/sitemap.xml', async (req, res) => {
-      res.type('application/xml').send(buildSitemapXml(siteOrigin(req.headers as any, req.protocol), await loadLandingContent()));
+      res.type('application/xml').send(buildSitemapXml(siteOrigin(req.headers as any, req.protocol), await loadLandingContent(), (await loadLandingPlans()).length > 0));
     });
-    app.get(['/', '/modules', '/modules/:key', '/smart-features', '/security', '/how-it-works'], async (req, res, next) => {
+    app.get(['/', '/modules', '/modules/:key', '/smart-features', '/security', '/how-it-works', '/pricing'], async (req, res, next) => {
       try {
         if (!isLandingRequest(req.path, req.query as any)) return next();
-        const html = await renderLandingPage(shell(), req.path, await loadLandingContent(), siteOrigin(req.headers as any, req.protocol));
+        const plans = await loadLandingPlans();
+        if (req.path.startsWith('/pricing') && !plans.length) return next();
+        const html = await renderLandingPage(shell(), req.path, await loadLandingContent(), siteOrigin(req.headers as any, req.protocol), plans);
         res.set('Cache-Control', 'no-cache').type('html').send(html);
       } catch (err) {
         console.warn('[landing] could not pre-render, serving the plain page:', (err as any)?.message || err);
@@ -1062,13 +1107,6 @@ async function startServer() {
         console.warn('[Scheduler] Daily re-review check error:', err);
       }
     }, 24 * 60 * 60 * 1000);
-
-    // Interview booking links: one reminder to the candidate, expiry, and telling HR. Only does anything when links exist.
-    setInterval(() => {
-      sweepBookings()
-        .then((r) => { if (r.reminded || r.expired || r.alerts) console.log(`[Scheduler] Booking links: ${r.reminded} reminded, ${r.expired} expired, ${r.alerts} alerts.`); })
-        .catch((err) => console.warn('[Scheduler] Booking pass error:', err?.message || err));
-    }, 30 * 60 * 1000);
 
     // Hiring follow-ups: only companies that switched them on, only in working hours, once a day per person per task.
     setInterval(() => {

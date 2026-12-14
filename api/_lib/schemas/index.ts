@@ -19,10 +19,11 @@ import { leave } from './leave.js';
 import { payroll } from './payroll.js';
 import { hiring } from './hiring.js';
 import { people } from './people.js';
+import { billing } from './billing.js';
 
 export { HIRING_KINDS, HRBP_KINDS } from './hiring.js';
 
-export const SCHEMAS: Record<string, Def> = { ...core, ...accounts, ...documents, ...employee, ...leave, ...payroll, ...hiring, ...people };
+export const SCHEMAS: Record<string, Def> = { ...core, ...accounts, ...documents, ...employee, ...leave, ...payroll, ...hiring, ...people, ...billing };
 
 export type ValidationMode = 'off' | 'warn' | 'enforce';
 export function validationMode(): ValidationMode {
@@ -45,7 +46,7 @@ const modelFor = (key: string, schema: mongoose.Schema): Model<any> => {
   return m;
 };
 
-export interface SchemaProblem { path: string; message: string; kind?: string }
+export interface SchemaProblem { path: string; message: string }
 
 /** Drops FieldValue sentinels (increment, arrayUnion, delete ...): they are operations, not values. */
 function plain(v: any): any {
@@ -70,7 +71,7 @@ async function check(key: string, schema: mongoose.Schema, data: Record<string, 
     return [];
   } catch (err: any) {
     if (!err?.errors) throw err;
-    return Object.values(err.errors).map((e: any) => ({ path: String(e.path), message: String(e.message), kind: String(e.kind || e.name || 'invalid') }));
+    return Object.values(err.errors).map((e: any) => ({ path: String(e.path), message: String(e.message) }));
   }
 }
 
@@ -118,8 +119,7 @@ export async function checkWrite(collection: string, id: string, data: Record<st
     const k = `${collection}:${p.path}`;
     if (reported.has(k)) continue;
     reported.add(k);
-    // Only the field and the kind of problem: the full message repeats the value, which may be personal or pay data.
-    console.warn(`[schema] ${collection}/${id} ${p.path}: ${p.kind || 'invalid'}`);
+    console.warn(`[schema] ${collection}/${id} ${p.path}: ${p.message}`);
   }
 }
 

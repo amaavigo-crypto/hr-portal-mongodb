@@ -112,7 +112,7 @@ export const Salaries: React.FC<{ canManage: boolean }> = ({ canManage }) => {
   // The exact columns the importer reads, with one row for each employee who has no salary yet (name is for reference only; it is ignored on import).
   const downloadTemplate = () => {
     const codes: string[] = data.settings.components.filter((c: any) => c.active).map((c: any) => c.code);
-    const header = ['email', 'name', ...codes, 'annual_ctc', 'state', 'pan', 'uan', 'esic_no', 'bank_name', 'bank_account', 'ifsc', 'pf', 'esic'];
+    const header = ['Email', 'Name', ...codes, 'Annual CTC', 'State', 'PAN', 'UAN', 'ESIC No', 'Bank Name', 'Bank Account', 'IFSC', 'PF', 'ESIC'];
     const body = rows.filter((r) => !r.hasStructure).map((r) => [r.email, r.name, ...codes.map(() => ''), '', '', '', '', '', '', '', '', 'yes', 'yes']);
     downloadCsv('salary-import-template.csv', [header, ...body]);
   };
@@ -133,7 +133,7 @@ export const Salaries: React.FC<{ canManage: boolean }> = ({ canManage }) => {
         </div>)}>
         {note && <div className="mb-2"><Notice tone={note.tone === 'ok' ? 'ok' : 'error'}>{note.text}</Notice></div>}
         {importResult && <div className="mb-2"><Notice tone={importResult.errors.length ? 'info' : 'ok'}>Saved {importResult.saved}. {importResult.errors.slice(0, 6).map((e: any) => `Row ${e.row}: ${e.error}. `)}</Notice></div>}
-        {canManage && <p className="text-[11px] text-slate-400 mb-2">CSV columns: <b>email</b>, then one column per component code ({data.settings.components.filter((c: any) => c.active).map((c: any) => c.code).join(', ')}) or <b>annual_ctc</b> to use the CTC template (fill one or the other). Use <b>Download template</b> for a file with every column and your employees listed. Optional: state, pan, uan, esic_no, bank_name, bank_account, ifsc, pf (yes/no), esic (yes/no). Importing again replaces that person's salary.</p>}
+        {canManage && <p className="text-[11px] text-slate-400 mb-2">CSV columns: <b>Email</b>, then one column per component code ({data.settings.components.filter((c: any) => c.active).map((c: any) => c.code).join(', ')}) or <b>Annual CTC</b> to use the CTC template (fill one or the other). Use <b>Download template</b> for a file with every column and your employees listed. Optional: State, PAN, UAN, ESIC No, Bank Name, Bank Account, IFSC, PF (yes/no), ESIC (yes/no). Importing again replaces that person's salary.</p>}
         {missing > 0 && <div className="mb-2"><Notice>{missing} active employee(s) have no salary yet and will be left out of payroll runs.</Notice></div>}
         <input className={`${input} max-w-xs mb-2`} placeholder="Search name, email, ID" value={q} onChange={(e) => setQ(e.target.value)} />
         <div className="overflow-x-auto">

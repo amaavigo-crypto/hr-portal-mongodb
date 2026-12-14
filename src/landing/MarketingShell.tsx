@@ -2,6 +2,7 @@ import React from 'react';
 import { Footer, Header } from './Layout';
 import { HomePage, HowItWorksPage, ModuleDetailPage, ModulesPage, SecurityPage, SmartFeaturesPage } from './pages';
 import { moduleKeyFromPath } from './routes';
+import { PricingPage } from './PricingPage';
 
 /**
  * The marketing pages with their header and footer, for a given path. It has no effects and reads nothing from the
@@ -16,6 +17,7 @@ export const MarketingShell: React.FC<{ path: string }> = ({ path }) => {
   else if (path === '/smart-features') page = <SmartFeaturesPage />;
   else if (path === '/security') page = <SecurityPage />;
   else if (path === '/how-it-works') page = <HowItWorksPage />;
+  else if (path === '/pricing') page = <PricingPage />;
   else page = <HomePage />;
 
   return (

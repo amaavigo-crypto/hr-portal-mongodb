@@ -10,10 +10,6 @@
  *   generate-jd                                                        AI job description draft (was /api/requisitions/generate-jd)
  *   budget-list, budget-save, budget-check, req-founder-approve        department hiring budgets, budget check, founder approval + Position ID
  *   jdlib-*, post-*, ref-*, cand-*, resume-extract, score-*             JD library, posting tracker, referrals, candidate fields, scoring (pipelineApi.ts)
- *   slotplan-*, book-*                                                  saved interview slots and candidate booking links (bookingApi.ts)
- *   meetlink-get / meetlink-save                                        the company's saved default meeting link (meetLinkApi.ts)
- *   fb-public-*                                                         outside interviewers' feedback links (interviewApi.ts)
- *   hupdates-*                                                          a person's in-app hiring updates (hiringUpdatesApi.ts)
  *   screen-*, assess-*, int-*, pipe-board                               screening, assessments, interviews, feedback (interviewApi.ts)
  *   joining-board, asset-*, kit-*, it-set                                joiner checklist, asset register, welcome kit (joiningApi.ts)
  *   ai-*, dup-*                                                         recruitment AI: resume reading, duplicates, comparison, recommendation, drafts (aiHiringApi.ts)
@@ -31,7 +27,7 @@
  * New hiring features (budgets, posting tracker, screening, interviews ...) are added here as further actions, so they never
  * need another serverless function. Shared by server.ts (local) and api/recruitment/[action].ts (Vercel).
  */
-import { authErrorResponse, requirePermission } from './authContext.js';
+import { authErrorResponse, requirePermission, featureGate } from './authContext.js';
 import { routeApplications } from './applicationsApi.js';
 import { routeRecruitment } from './recruitmentApi.js';
 import { publishForCompany } from './careersPublisher.js';
@@ -48,9 +44,6 @@ import { routeScreeningLink, sweepScreeningLinks } from './screeningLinkApi.js';
 import { routeFlow, sweepFlows } from './flowApi.js';
 import { routeFollowUps, runFollowUpsAll } from './followUpApi.js';
 import { routeQuickRules } from './quickRulesApi.js';
-import { routeBooking, sweepBookings } from './bookingApi.js';
-import { routeHiringUpdates } from './hiringUpdatesApi.js';
-import { routeMeetLink } from './meetLinkApi.js';
 import { routeCareersPage } from './careersPageApi.js';
 import { sweepOffers } from './offerApi.js';
 import { sweepProbation, sweepQuarterly } from './talentCycleApi.js';
@@ -75,6 +68,10 @@ const APP_PREFIX = 'app-';
 
 export async function routeHiring(r: HiringRequest): Promise<HiringResult> {
   const action = String(r.action || '');
+
+  // The daily job and the pages candidates open carry no signed-in company user, so the check passes them by.
+  const gated = action === 'hiring-daily' ? null : await featureGate(r.headers, 'hiring');
+  if (gated) return gated;
 
   // Candidate applications: app-list, app-add, app-import ...
   if (action.startsWith(APP_PREFIX)) {
@@ -117,7 +114,7 @@ export async function routeHiring(r: HiringRequest): Promise<HiringResult> {
     const auth = String(r.headers?.authorization || r.headers?.Authorization || '');
     if (!secret || auth !== `Bearer ${secret}`) return { status: 401, json: { success: false, error: 'Not allowed.' } };
     const out: Record<string, any> = {};
-    for (const [name, fn] of [['offers', sweepOffers], ['probation', sweepProbation], ['quarterly', sweepQuarterly], ['interviews', () => sendDueReminders()], ['screeningLinks', sweepScreeningLinks], ['websiteCandidates', sweepWebsiteApplications], ['hiringFlows', sweepFlows], ['followUps', runFollowUpsAll], ['bookings', sweepBookings]] as const) {
+    for (const [name, fn] of [['offers', sweepOffers], ['probation', sweepProbation], ['quarterly', sweepQuarterly], ['interviews', () => sendDueReminders()], ['screeningLinks', sweepScreeningLinks], ['websiteCandidates', sweepWebsiteApplications], ['hiringFlows', sweepFlows], ['followUps', runFollowUpsAll]] as const) {
       try { out[name] = await (fn as () => Promise<any>)(); } catch (e: any) { out[name] = { error: e?.message || 'failed' }; }
     }
     return { status: 200, json: { success: true, ...out } };
@@ -165,12 +162,6 @@ export async function routeHiring(r: HiringRequest): Promise<HiringResult> {
   if (followUps) return followUps;
   const quickRules = await routeQuickRules(pipe);
   if (quickRules) return quickRules;
-  const booking = await routeBooking(pipe);
-  if (booking) return booking;
-  const updates = await routeHiringUpdates(pipe);
-  if (updates) return updates;
-  const meetLink = await routeMeetLink(pipe);
-  if (meetLink) return meetLink;
   const careersPage = await routeCareersPage(pipe);
   if (careersPage) return careersPage;
   const stest = await routeSkillTest(pipe);

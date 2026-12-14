@@ -6,7 +6,7 @@
 export const MODULE_KEYS = ['hiring', 'leave', 'payroll', 'performance', 'people', 'policies', 'tasks'] as const;
 export type ModuleKey = (typeof MODULE_KEYS)[number];
 
-const STATIC_PATHS = ['/', '/modules', '/smart-features', '/security', '/how-it-works'];
+const STATIC_PATHS = ['/', '/modules', '/smart-features', '/security', '/how-it-works', '/pricing'];
 
 export function normalizePath(path: string): string {
   const clean = (path || '/').split('?')[0].split('#')[0].replace(/\/+$/, '');

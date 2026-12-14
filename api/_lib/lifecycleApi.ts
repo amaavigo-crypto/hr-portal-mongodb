@@ -9,13 +9,13 @@
  *   lifecycleExits/{cid__uid}      one exit case per person: resignation, approvals, notice, clearance
  *   lifecycleLetters/{id}          letters issued (the text is stored as issued)
  */
-import { readProfilePhoto, writeProfilePhoto } from './profilePhoto.js';
-import { authErrorResponse, requireActiveTenant, type AuthContext } from './authContext.js';
+import { base64Bytes, ensureStorageRoom } from './usage.js';
+import { authErrorResponse, requireActiveTenant, type AuthContext, featureGate } from './authContext.js';
 import { hasPerm } from '../../shared/permissions.js';
 import {
   audit, db, loadPeople, loadProfiles, notify, nowIso, personByUid, profileId, profileOf, str, companyLabel, type Person, type Profile,
 } from './leaveCore.js';
-import { IDENTITY_TYPES, MAX_IDENTITY_FILES, checkAttachment, checkIdentityImage, identityProblem, identityTypeKeys, maskIdentity, normalizeIdentity } from '../../shared/employeeIdentity.js';
+import { IDENTITY_TYPES, MAX_IDENTITY_FILES, checkAttachment, identityProblem, identityTypeKeys, maskIdentity, normalizeIdentity } from '../../shared/employeeIdentity.js';
 import type { PersonRow } from '../../shared/employeeAgentTools.js';
 import { PERSONAL_FIELDS, checkPersonalField } from '../../shared/employeePersonal.js';
 import { MAX_QUALIFICATIONS, cleanQualification } from '../../shared/employeeQualification.js';
@@ -825,7 +825,7 @@ async function profileGet(w: Who, q: any): Promise<Result> {
     canEdit: w.canManage,
     canPhoto: w.canManage || uid === w.uid,
     profile: {
-      uid, photo: await readProfilePhoto(w.cid, uid), name: person.name, email: person.email, empId: person.empId, department: person.department, title: person.title, active: person.active,
+      uid, photo: typeof x.photo === 'string' ? x.photo : '', name: person.name, email: person.email, empId: person.empId, department: person.department, title: person.title, active: person.active,
       salutation: x.salutation || '', firstName: x.firstName || fallbackFirst, middleName: x.middleName ?? fallbackMiddle, lastName: x.lastName || fallbackLast,
       shortName: x.shortName || '', nameInLocal: x.nameInLocal || '', machineCode: x.machineCode || '', oldCode: x.oldCode || '', mobile: x.mobile || '',
       gender: x.gender || (pr?.gender === 'M' ? 'Male' : pr?.gender === 'F' ? 'Female' : pr?.gender === 'O' ? 'Other' : ''),
@@ -879,7 +879,7 @@ async function profileSave(w: Who, body: any): Promise<Result> {
   return ok({});
 }
 
-// Profile photo: a small square JPEG (the browser crops and shrinks it). Storage is in profilePhoto.ts.
+// Profile photo: a small square JPEG (the browser crops and shrinks it) kept on the employeeProfiles document.
 // The person themselves or HR can change it. An empty dataUrl removes it.
 const MAX_PHOTO_CHARS = 150_000;
 async function profilePhotoSave(w: Who, body: any): Promise<Result> {
@@ -894,7 +894,9 @@ async function profilePhotoSave(w: Who, body: any): Promise<Result> {
     const head = Buffer.from(m[1].slice(0, 8), 'base64');
     if (!(head[0] === 0xff && head[1] === 0xd8)) return fail(400, 'That file is not a valid photo.');
   }
-  await writeProfilePhoto(w.cid, uid, dataUrl, w.uid);
+  const ref = db().collection('employeeProfiles').doc(profileDocId(w.cid, uid));
+  const cur = await ref.get();
+  await ref.set(clean({ ...(cur.exists ? cur.data() : {}), photo: dataUrl, uid, companyId: w.cid, updatedAt: nowIso(), updatedBy: w.uid }));
   return ok({});
 }
 
@@ -1026,12 +1028,13 @@ async function identityFileAdd(w: Who, body: any): Promise<Result> {
   const uid = await identityFileAccess(w, body?.uid);
   const type = str(body?.type, 40);
   if (!identityTypeKeys.includes(type)) return fail(400, 'Unknown identity type.');
-  const problem = checkIdentityImage(body?.dataUrl);
+  const problem = checkAttachment(body?.dataUrl);
   if (problem) return fail(400, problem);
   const have = await db().collection('employeeIdentityFiles').where('companyId', '==', w.cid).where('uid', '==', uid).where('type', '==', type).get();
   if (have.size >= MAX_IDENTITY_FILES) return fail(400, `You can keep up to ${MAX_IDENTITY_FILES} photos for each document. Remove one first.`);
   const ref = db().collection('employeeIdentityFiles').doc();
   const dataUrl = body.dataUrl as string;
+  await ensureStorageRoom(w.cid, base64Bytes(dataUrl));
   await db().collection('employeeIdentityData').doc(ref.id).set({ companyId: w.cid, uid, dataUrl });
   await ref.set({ companyId: w.cid, uid, type, kb: Math.round((dataUrl.length * 3) / 4 / 1024), createdAt: nowIso(), createdBy: w.uid });
   return ok({ id: ref.id });
@@ -1043,9 +1046,10 @@ async function identityFileReplace(w: Who, body: any): Promise<Result> {
   const meta = await db().collection('employeeIdentityFiles').doc(id).get();
   const m: any = meta.exists ? meta.data() : null;
   if (!m || m.companyId !== w.cid || m.uid !== uid) return fail(404, 'Photo not found.');
-  const problem = checkIdentityImage(body?.dataUrl);
+  const problem = checkAttachment(body?.dataUrl);
   if (problem) return fail(400, problem);
   const dataUrl = body.dataUrl as string;
+  await ensureStorageRoom(w.cid, base64Bytes(dataUrl));
   await db().collection('employeeIdentityData').doc(id).set({ companyId: w.cid, uid, dataUrl });
   await db().collection('employeeIdentityFiles').doc(id).update({ kb: Math.round((dataUrl.length * 3) / 4 / 1024), updatedAt: nowIso(), updatedBy: w.uid });
   return ok({ id });
@@ -1236,9 +1240,10 @@ async function qualDocSet(w: Who, body: any): Promise<Result> {
   const id = str(body?.id, 128);
   const d = await qualOwn(w, uid, id);
   if (!d) return fail(404, 'That qualification was not found.');
-  const problem = checkIdentityImage(body?.dataUrl);
+  const problem = checkAttachment(body?.dataUrl);
   if (problem) return fail(400, problem);
   const dataUrl = body.dataUrl as string;
+  await ensureStorageRoom(w.cid, base64Bytes(dataUrl));
   await db().collection('employeeQualificationData').doc(id).set({ companyId: w.cid, uid, dataUrl });
   await db().collection('employeeQualifications').doc(id).set(clean({ ...d, hasDocument: true, docKb: Math.round((dataUrl.length * 3) / 4 / 1024), updatedAt: nowIso(), updatedBy: w.uid }));
   return ok({});
@@ -1302,6 +1307,7 @@ async function sepFileSet(w: Who, body: any): Promise<Result> {
   const problem = checkAttachment(body?.dataUrl);
   if (problem) return fail(400, problem);
   const dataUrl = body.dataUrl as string;
+  await ensureStorageRoom(w.cid, base64Bytes(dataUrl));
   await db().collection('lifecycleExitFiles').doc(exitId(w.cid, uid)).set({
     companyId: w.cid, uid, dataUrl, mime: dataUrl.slice(5, dataUrl.indexOf(';')), fileName: str(body?.fileName, 120) || 'document',
     kb: Math.round((dataUrl.length * 3) / 4 / 1024), createdAt: nowIso(), createdBy: w.uid,
@@ -1356,6 +1362,11 @@ async function saveSettings(w: Who, body: any): Promise<Result> {
 export async function routeLifecycle(r: LifecycleRequestIn): Promise<Result> {
   try {
     const body = r.body && typeof r.body === 'object' ? r.body : {};
+    // Employee records (profile, directory, identity, qualifications) are in every plan; onboarding, exits and letters are a module.
+    if (/^(onboarding|task-|exit|separation|letter|letters|my-letters|submit-bank)/.test(r.action)) {
+      const gated = await featureGate(r.headers, 'people');
+      if (gated) return gated;
+    }
     let w: Who;
     try {
       w = await whoIs(r.headers);

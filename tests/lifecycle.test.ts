@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { routeHome } from '../api/_lib/homeApi.ts';
 import { __useFakeAdmin } from '../api/_lib/firebaseAdmin.ts';
 import { FakeFirestore } from './fakeFirestore.ts';
 import { routeLifecycle } from '../api/_lib/lifecycleApi.ts';
@@ -237,23 +236,6 @@ assert.equal((await call(EMP, 'POST', 'profile-photo-save', { dataUrl: 'data:ima
 assert.equal((await call(EMP, 'POST', 'profile-photo-save', { dataUrl: 'data:image/jpeg;base64,AAAAAAAAAAAA' })).status, 400, 'not a real JPEG');
 await ok(EMP, 'POST', 'profile-photo-save', { dataUrl: '' });
 assert.equal((await call(EMP, 'GET', 'profile')).json.profile.photo, '', 'photo removed');
-
-// one photo on every screen: the account menu and Home card read 'my-photo', the profile page reads 'profile'
-const mine2 = async () => (await routeHome({ method: 'GET', action: 'my-photo', headers: EMP, body: {}, query: {} })).json.photo;
-const menuSave = async (photo: string) => assert.equal((await routeHome({ method: 'POST', action: 'my-photo', headers: EMP, body: { photo }, query: {} })).status, 200);
-const pagePhoto = async () => (await call(EMP, 'GET', 'profile')).json.profile.photo;
-await ok(EMP, 'POST', 'profile-photo-save', { dataUrl: JPEG });
-assert.equal(await mine2(), JPEG, 'uploaded on the profile page, shown on Home');
-await menuSave('');
-assert.equal(await pagePhoto(), '', 'removed from the menu, gone from the profile page');
-await menuSave(JPEG);
-assert.equal(await pagePhoto(), JPEG, 'uploaded from the menu, shown on the profile page');
-await ok(EMP, 'POST', 'profile-photo-save', { dataUrl: '' });
-assert.equal(await mine2(), '', 'removed on the profile page, gone from Home');
-// a photo saved earlier in only one place still shows
-fdb.seed('employeeProfiles', `${CID}__u_emp`, { companyId: CID, uid: 'u_emp', photo: JPEG });
-assert.equal(await mine2(), JPEG);
-fdb.seed('employeeProfiles', `${CID}__u_emp`, { companyId: CID, uid: 'u_emp', photo: '' });
 assert.equal((await call(FOREIGN, 'GET', 'profile', {}, { uid: 'u_emp' })).status, 404, 'another company cannot read it');
 
 // ---- employee identity
@@ -372,6 +354,19 @@ assert.equal((await call(FOREIGN, 'GET', 'profile', {}, { uid: 'u_emp' })).statu
   await ok(EMP, 'POST', 'identity-file-delete', { id: a.id });
   assert.equal((await files(EMP)).length, 1);
   assert.equal((await call(EMP, 'GET', 'identity-file', {}, { id: a.id })).status, 404, 'gone for good');
+  // a PDF is accepted too, but only a real one
+  const pdf = 'data:application/pdf;base64,' + Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\n').toString('base64');
+  assert.equal((await call(EMP, 'POST', 'identity-file-add', { type: 'AADHAAR', dataUrl: 'data:application/pdf;base64,' + Buffer.from('definitely not a pdf').toString('base64') })).status, 400, 'PDF bytes are checked');
+  assert.equal((await call(EMP, 'POST', 'identity-file-add', { type: 'AADHAAR', dataUrl: pdf + 'A'.repeat(950000) })).status, 400, 'PDF too large');
+  assert.equal((await call(EMP, 'POST', 'identity-file-add', { type: 'AADHAAR', dataUrl: 'data:text/html;base64,PGI+aGk8L2I+' })).status, 400, 'other types still refused');
+  const p1 = (await call(EMP, 'POST', 'identity-file-add', { type: 'AADHAAR', dataUrl: pdf })).json;
+  assert.ok(p1.id, 'PDF added');
+  assert.equal((await call(EMP, 'GET', 'identity-file', {}, { id: p1.id })).json.dataUrl, pdf);
+  assert.equal((await call(HR, 'GET', 'identity-file', {}, { id: p1.id, uid: 'u_emp' })).json.dataUrl, pdf, 'HR can open the PDF');
+  await ok(EMP, 'POST', 'identity-file-replace', { id: p1.id, dataUrl: jpeg });
+  await ok(EMP, 'POST', 'identity-file-replace', { id: p1.id, dataUrl: pdf });
+  assert.equal((await call(EMP, 'POST', 'identity-file-replace', { id: p1.id, dataUrl: 'data:application/pdf;base64,AAAA' })).status, 400);
+  await ok(EMP, 'POST', 'identity-file-delete', { id: p1.id });
 }
 
 // ---- employee qualifications
@@ -403,6 +398,10 @@ assert.equal((await call(FOREIGN, 'GET', 'profile', {}, { uid: 'u_emp' })).statu
   assert.equal((await call(FOREIGN, 'GET', 'qualifications', {}, { uid: 'u_emp' })).status, 404);
   // certificate photo
   assert.equal((await call(EMP, 'POST', 'qualification-doc-set', { id: bach.id, dataUrl: 'data:image/png;base64,AAAA' })).status, 400);
+  const qpdf = 'data:application/pdf;base64,' + Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\n').toString('base64');
+  assert.equal((await call(EMP, 'POST', 'qualification-doc-set', { id: bach.id, dataUrl: 'data:application/pdf;base64,' + Buffer.from('nope nope').toString('base64') })).status, 400, 'PDF bytes are checked');
+  await ok(EMP, 'POST', 'qualification-doc-set', { id: bach.id, dataUrl: qpdf });
+  assert.equal((await call(HR, 'GET', 'qualification-doc', {}, { id: bach.id, uid: 'u_emp' })).json.dataUrl, qpdf, 'a certificate can be a PDF');
   await ok(EMP, 'POST', 'qualification-doc-set', { id: bach.id, dataUrl: jpeg });
   assert.equal((await list(EMP)).find((r: any) => r.id === bach.id).hasDocument, true);
   assert.ok(!JSON.stringify(await list(EMP)).includes('base64'), 'listing never carries the pictures');

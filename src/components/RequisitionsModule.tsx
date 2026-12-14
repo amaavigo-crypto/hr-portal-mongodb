@@ -200,7 +200,7 @@ export const RequisitionsModule: React.FC<Props> = ({ currentUser, users, embedd
                     <td className="px-4 py-4 tabular-nums text-slate-800">{r.vacancies}</td>
                     <td className="px-4 py-4 whitespace-nowrap text-slate-800">{fmt(r.createdAt)}</td>
                     <td className="px-4 py-4">{needsMyAction(currentUser, r)
-                      ? <button type="button" onClick={() => setOpenId(r.id)} className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-brand-200 bg-brand-50 px-2.5 py-1.5 text-xs font-bold text-[#3F3393]"><AlertCircle className="h-3.5 w-3.5" />Your turn</button>
+                      ? <button type="button" onClick={() => setOpenId(r.id)} className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-brand-200 bg-brand-50 px-2.5 py-1.5 text-xs font-bold text-[#B94B0D]"><AlertCircle className="h-3.5 w-3.5" />Your turn</button>
                       : <button type="button" aria-label={`Open ${r.reqNo}`} onClick={() => setOpenId(r.id)} className="cursor-pointer rounded-lg p-1.5 text-slate-600 hover:bg-slate-100"><MoreHorizontal className="h-5 w-5" /></button>}</td>
                   </tr>))}</tbody>
               </table>

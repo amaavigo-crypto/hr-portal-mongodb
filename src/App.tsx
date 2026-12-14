@@ -24,6 +24,7 @@ import type { WidgetTarget } from '../shared/dashboard';
 import { hasAnyPerm } from '../shared/permissions';
 import { AuthScreen } from './components/AuthScreen';
 import { PendingApprovalView } from './components/PendingApprovalView';
+import { ServiceEndedView } from './components/billing/ServiceEndedView';
 import { onSession, reloadSession, signOutUser, type SessionState } from './services/authService';
 import { CreatorDashboard } from './components/CreatorDashboard';
 import { ReviewerDashboard } from './components/ReviewerDashboard';
@@ -41,13 +42,13 @@ import { downloadDocumentWithIntactFormat } from './utils/documentStamper';
 import { FileText, X, Download, ExternalLink, Users, FileSpreadsheet, UserCheck } from 'lucide-react';
 import { StatusBadge } from './components/StatusBadge';
 import { HRAgentShell, HRAgentModule } from './components/HRAgentShell';
-import { pipelineService } from './services/pipelineService';
 import { HiringShell } from './components/hiring/shell/HiringShell';
 import { HiringHome } from './components/hiring/shell/HiringHome';
 import { HiringOnboarding } from './components/hiring/shell/HiringOnboarding';
 import { FLOW_MANAGE_PERMS, isHiringModule, type HiringAccess } from './components/hiring/shell/hiringNav';
 import { lazyPage } from './utils/lazyPage';
 import { hasModulePermission, normalizeAuthorizedModules } from './utils/authorization';
+import { planAllows } from './utils/planAccess';
 import { DocumentSuggestion } from './types';
 import { LandingPage } from './components/LandingPage';
 import { isMarketingPath } from './landing/routes';
@@ -151,6 +152,8 @@ export default function App() {
       return;
     }
 
+    if (!planAllows(currentUser?.planFeatures, module)) return;
+
     setHrAgentModule(module);
     try {
       localStorage.setItem(HR_AGENT_MODULE_STORAGE_KEY, module);
@@ -169,12 +172,6 @@ export default function App() {
       window.history.replaceState({}, '', window.location.pathname);
       setHrAgentModule('administration');
     } catch { /* nothing to remember */ }
-  }, [currentUser]);
-
-  // Arriving from the "Give feedback" link in an email (main.tsx remembered which interview): open My interviews.
-  useEffect(() => {
-    if (!currentUser) return;
-    try { if (sessionStorage.getItem('amaavigo_open_interview')) setHrAgentModule('my-hiring'); } catch { /* nothing to open */ }
   }, [currentUser]);
 
   // URL Routing synchronization to maintain clean URLs across roles
@@ -231,8 +228,6 @@ export default function App() {
   const [suggestions, setSuggestions] = useState<DocumentSuggestion[]>(() =>
     governanceEngine.getDocumentSuggestions()
   );
-  const [hiringUnread, setHiringUnread] = useState(0);
-  const [hiringOpenKey, setHiringOpenKey] = useState(0);
   const [pendingComplianceCount, setPendingComplianceCount] = useState(0);
 
   // Modals
@@ -368,16 +363,6 @@ export default function App() {
 
   // Company data is only loaded once the person is signed in AND their company is approved.
   const sessionReady = session.kind === 'ready';
-
-  // The dot on the bell also counts unread interview updates. Checked on sign-in, when the panel closes, and every 2 minutes.
-  useEffect(() => {
-    if (!sessionReady || isNotifDrawerOpen) return;
-    let live = true;
-    const check = () => pipelineService.updates().then((r: any) => { if (live) setHiringUnread(Number(r.unread) || 0); }).catch(() => undefined);
-    check();
-    const t = setInterval(check, 120_000);
-    return () => { live = false; clearInterval(t); };
-  }, [sessionReady, isNotifDrawerOpen]);
   useEffect(() => {
     if (!sessionReady) return;
     refreshData();
@@ -604,6 +589,19 @@ export default function App() {
             if (next.kind === 'ready') applySessionUser(next.user);
           }}
         />
+      ) : session.kind === 'ended' ? (
+        <ServiceEndedView
+          company={session.company}
+          email={session.email}
+          isCompanyAdmin={session.isCompanyAdmin}
+          ended={session.ended}
+          onLogout={handleLogout}
+          onCheckAgain={async () => {
+            const next = await reloadSession();
+            setSession(next);
+            if (next.kind === 'ready') applySessionUser(next.user);
+          }}
+        />
       ) : session.kind === 'error' ? (
         <div className="h-screen flex flex-col items-center justify-center gap-4 bg-[#F8FAFC] px-6 text-center">
           <p className="max-w-md text-sm font-bold text-slate-700">{session.message}</p>
@@ -628,11 +626,11 @@ export default function App() {
           onRefreshData={refreshData}
           pendingPolicyCount={employeePendingCount}
           onOpenNotifications={() => setIsNotifDrawerOpen(true)}
-          notificationCount={notificationCount + hiringUnread}
+          notificationCount={notificationCount}
         >
           {hrAgentModule === 'home' && (
             <div className="flex-1 min-w-0 overflow-y-auto">
-              <HomePage fallbackName={currentUser.name} onOpen={openDashboardTarget} isAdmin={!!currentUser.isCompanyAdmin} />
+              <HomePage fallbackName={currentUser.name} onOpen={openDashboardTarget} isAdmin={!!currentUser.isCompanyAdmin} features={currentUser.planFeatures} />
             </div>
           )}
 
@@ -644,7 +642,7 @@ export default function App() {
             </div>
           )}
 
-          {hrAgentModule === 'policies' && (
+          {hrAgentModule === 'policies' && planAllows(currentUser?.planFeatures, hrAgentModule) && (
             <div className="flex-1 min-w-0 overflow-y-auto">
               <div className="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
                 <div className="mb-5 inline-flex rounded-xl border border-slate-200 bg-white p-1 text-xs font-bold">
@@ -665,19 +663,19 @@ export default function App() {
             </div>
           )}
 
-          {hrAgentModule === 'leave-management' && currentUser && (
+          {hrAgentModule === 'leave-management' && planAllows(currentUser?.planFeatures, hrAgentModule) && currentUser && (
             <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
               <LeaveModule currentUser={currentUser} />
             </div>
           )}
 
-          {hrAgentModule === 'payroll' && currentUser && (
+          {hrAgentModule === 'payroll' && planAllows(currentUser?.planFeatures, hrAgentModule) && currentUser && (
             <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
               <PayrollModule currentUser={currentUser} />
             </div>
           )}
 
-          {hrAgentModule === 'people' && currentUser && (
+          {hrAgentModule === 'people' && planAllows(currentUser?.planFeatures, hrAgentModule) && currentUser && (
             <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
               <PeopleModule currentUser={currentUser} />
             </div>
@@ -694,7 +692,7 @@ export default function App() {
           )}
 
           {/* Selected Module: Document Version Control (Default) */}
-          {hrAgentModule === 'document-version-control' && (() => {
+          {hrAgentModule === 'document-version-control' && planAllows(currentUser?.planFeatures, hrAgentModule) && (() => {
             const canSwitchDocView = !!currentUser.isCompanyAdmin && currentUser.role === UserRole.CREATOR;
             const approverScreen = currentUser.role !== UserRole.CREATOR || (canSwitchDocView && docView === 'approver');
             const chooseDocView = (v: 'creator' | 'approver') => {
@@ -842,7 +840,7 @@ export default function App() {
           })()}
 
           {/* Hiring: one section for jobs, candidates, onboarding and automation */}
-          {isHiringModule(hrAgentModule) && currentUser && (() => {
+          {isHiringModule(hrAgentModule) && planAllows(currentUser?.planFeatures, hrAgentModule) && currentUser && (() => {
             const access: HiringAccess = {
               talent: hasModulePermission(currentUser, 'talent-acquisition'),
               canRequest: hasAnyPerm(currentUser.perms, ['req.create']),
@@ -871,31 +869,31 @@ export default function App() {
                 ) : home)}
                 {m === 'talent-acquisition-onboarding' && (access.talent ? <HiringOnboarding currentUser={currentUser} /> : home)}
                 {m === 'talent-acquisition-careers' && (access.talent && access.manageFlows ? <CareersAdmin /> : home)}
-                {m === 'my-hiring' && <MyHiringModule key={hiringOpenKey} currentUser={currentUser} />}
-                {m === 'hiring-automation' && (access.manageFlows ? <HiringAutomationModule currentUser={currentUser} users={allUsers} /> : home)}
+                {m === 'my-hiring' && <MyHiringModule currentUser={currentUser} />}
+                {m === 'hiring-automation' && (access.manageFlows ? <HiringAutomationModule currentUser={currentUser} /> : home)}
               </HiringShell>
             );
           })()}
 
-          {hrAgentModule === 'performance' && currentUser && (
+          {hrAgentModule === 'performance' && planAllows(currentUser?.planFeatures, hrAgentModule) && currentUser && (
             <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
               <PerformanceModule currentUser={currentUser} users={allUsers} />
             </div>
           )}
 
-          {hrAgentModule === 'tasks' && currentUser && (
+          {hrAgentModule === 'tasks' && planAllows(currentUser?.planFeatures, hrAgentModule) && currentUser && (
             <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
               <TasksModule currentUser={currentUser} users={allUsers} />
             </div>
           )}
 
-          {hrAgentModule === 'wellbeing' && currentUser && (
+          {hrAgentModule === 'wellbeing' && planAllows(currentUser?.planFeatures, hrAgentModule) && currentUser && (
             <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
               <WellbeingModule currentUser={currentUser} />
             </div>
           )}
 
-          {hrAgentModule === 'hrbp' && currentUser && (
+          {hrAgentModule === 'hrbp' && planAllows(currentUser?.planFeatures, hrAgentModule) && currentUser && (
             <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
               <HrbpModule currentUser={currentUser} users={allUsers} />
             </div>
@@ -1058,18 +1056,8 @@ export default function App() {
       {/* NOTIFICATION CENTER: what needs attention, and updates */}
       <NotificationCenter
         isOpen={isNotifDrawerOpen}
-        onOpenUpdate={(link) => {
-          const interview = link.startsWith('hiring-interview:') ? link.slice('hiring-interview:'.length) : '';
-          if (interview) {
-            try { sessionStorage.setItem('amaavigo_open_interview', interview); } catch { /* opens the list */ }
-            setHiringOpenKey((k) => k + 1);
-            handleSelectHRAgentModule('my-hiring');
-          } else if (link === 'hiring-candidates') handleSelectHRAgentModule('talent-acquisition-pipeline');
-        }}
         onClose={() => setIsNotifDrawerOpen(false)}
         state={attention}
-        hiringUnread={hiringUnread}
-        onHiringRead={setHiringUnread}
         onOpen={openDashboardTarget}
       />
       {session.kind === 'ready' && currentUser && !claimAppMode() && <QuickClaimLauncher />}

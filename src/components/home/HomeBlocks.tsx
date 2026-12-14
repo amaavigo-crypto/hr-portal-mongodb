@@ -190,10 +190,10 @@ const ACTIONS: { label: string; Icon: React.FC<{ className?: string }>; target?:
 // Shown to company administrators only. The page has no sidebar item, so this is the way in; the server checks the admin again.
 const AUDIT_ACTION: (typeof ACTIONS)[number] = { label: 'Audit Trail', Icon: History, target: { module: 'audit-trail' } };
 
-export const QuickActionsGrid: React.FC<{ onOpen: (t: WidgetTarget) => void; isAdmin?: boolean }> = ({ onOpen, isAdmin }) => (
+export const QuickActionsGrid: React.FC<{ onOpen: (t: WidgetTarget) => void; isAdmin?: boolean; inPlan?: (module: string) => boolean }> = ({ onOpen, isAdmin, inPlan = () => true }) => (
   <Card className="min-w-0" title={<span className="inline-flex items-center gap-2"><Zap className="h-5 w-5" />Quick Actions</span>}>
     <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-      {(isAdmin ? [...ACTIONS.slice(0, -1), AUDIT_ACTION, ...ACTIONS.slice(-1)] : ACTIONS).map((a) => (
+      {(isAdmin ? [...ACTIONS.slice(0, -1), AUDIT_ACTION, ...ACTIONS.slice(-1)] : ACTIONS).filter((a) => !a.target || inPlan(a.target.module)).map((a) => (
         <button key={a.label} type="button"
           onClick={() => (a.target ? onOpen(a.target) : document.getElementById('home-more')?.scrollIntoView({ behavior: 'smooth', block: 'start' }))}
           className="flex min-h-[3.5rem] flex-col items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-2 text-center text-[11px] font-medium leading-tight text-slate-800 shadow-sm hover:border-[#6050D0]/60 hover:bg-brand-50/40 cursor-pointer">

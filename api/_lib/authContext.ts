@@ -5,6 +5,8 @@
  */
 import { adminAuth } from './firebaseAdmin.js';
 import { touchActivity } from './userActivity.js';
+import { SERVICE_ENDED, featureMessage, hasFeature, serviceHasEnded } from './access.js';
+import type { FeatureKey } from '../../shared/billing.js';
 import { hasPerm, type TenantClaims } from '../../shared/permissions.js';
 
 export interface AuthContext {
@@ -15,6 +17,11 @@ export interface AuthContext {
   perms: string[];
   isCompanyAdmin: boolean;
   isPlatformAdmin: boolean;
+  /** Group administrators can switch between the organisations of their account. */
+  isGroupAdmin?: boolean;
+  accountId?: string | null;
+  /** The organisation the person's employee record belongs to (differs from companyId while switched). */
+  homeCompanyId?: string | null;
 }
 
 export class AuthError extends Error {
@@ -52,6 +59,9 @@ export async function authenticate(headers: Record<string, any> | undefined): Pr
     perms: Array.isArray(claims.perms) ? claims.perms.map(String) : [],
     isCompanyAdmin: claims.adm === true,
     isPlatformAdmin: claims.pa === true,
+    isGroupAdmin: claims.ga === true && !!claims.aid,
+    accountId: claims.aid ? String(claims.aid) : null,
+    homeCompanyId: claims.hid ? String(claims.hid) : null,
   };
 }
 
@@ -62,6 +72,7 @@ export async function requireActiveTenant(headers: Record<string, any> | undefin
   if (!ctx.companyId) throw new AuthError(403, 'Your account is not linked to a company.');
   if (ctx.companyStatus === 'PENDING') throw new AuthError(403, 'Your company is awaiting approval.');
   if (ctx.companyStatus !== 'ACTIVE') throw new AuthError(403, 'Your company account is not active.');
+  if (await serviceHasEnded(ctx.companyId)) throw new AuthError(402, SERVICE_ENDED);
   return ctx;
 }
 
@@ -78,6 +89,23 @@ export async function requirePlatformAdmin(headers: Record<string, any> | undefi
   const ctx = await authenticate(headers);
   if (!ctx.isPlatformAdmin) throw new AuthError(403, 'Platform administrators only.');
   return ctx;
+}
+
+/**
+ * For a router that serves one module: the refusal to send when the caller's plan does not include it, or null to carry on.
+ * It only ever refuses a signed-in company user; anything else (public links, cron, bad tokens) is left to the router's own checks.
+ */
+export async function featureGate(headers: Record<string, any> | undefined, feature: FeatureKey): Promise<{ status: number; json: { success: false; error: string } } | null> {
+  if (!header(headers, 'authorization')) return null;
+  let ctx: AuthContext;
+  try {
+    ctx = await authenticate(headers);
+  } catch {
+    return null;
+  }
+  if (ctx.isPlatformAdmin || !ctx.companyId || ctx.companyStatus !== 'ACTIVE') return null;
+  if (await hasFeature(ctx.companyId, feature)) return null;
+  return { status: 403, json: { success: false, error: featureMessage(feature) } };
 }
 
 export function authErrorResponse(err: unknown): { status: number; json: { success: false; error: string } } | null {

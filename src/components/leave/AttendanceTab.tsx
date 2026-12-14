@@ -309,7 +309,7 @@ export const AttendanceTab: React.FC<{ me: any; reload: () => void }> = ({ me })
 
   const exportCsv = () => {
     const q = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const lines = [['Date', 'Check-in', 'Check-out', 'Work hours', 'Break', 'Status'].join(',')].concat(
+    const lines = [['Date', 'Check-In', 'Check-Out', 'Work Hours', 'Break', 'Status'].join(',')].concat(
       records.map((d) => [d.date, d.checkIn, d.checkOut, hm(d.workedMinutes), breakOf(d) ? `${breakOf(d)}m` : '', STATUS_LABEL[d.status] || d.status].map(q).join(','))
     );
     const url = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' }));

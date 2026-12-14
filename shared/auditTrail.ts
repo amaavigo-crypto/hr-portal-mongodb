@@ -13,6 +13,7 @@ export const AUDIT_MODULES = [
   { key: 'performance', label: 'Performance' },
   { key: 'tasks', label: 'Tasks' },
   { key: 'wellbeing', label: 'Wellbeing' },
+  { key: 'organisations', label: 'Organisations' },
 ] as const;
 
 export type AuditModuleKey = (typeof AUDIT_MODULES)[number]['key'];
@@ -42,6 +43,8 @@ export const AUDIT_SOURCES = [
   { key: 'wbAudit', timeField: 'at' },
   { key: 'pmLog', timeField: 'at', kind: 'AUDIT' },
   { key: 'taskLog', timeField: 'at', kind: 'ACTIVITY' },
+  /** Account-level (spans organisations): only group administrators see it. */
+  { key: 'accountAudit', timeField: 'at' },
 ] as const;
 
 export type AuditSourceKey = (typeof AUDIT_SOURCES)[number]['key'];
@@ -115,6 +118,10 @@ export function toAuditRow(source: AuditSourceKey, id: string, d: Record<string,
       return { ...base, module: 'performance', actorUid: text(d.actorUid), actorName: text(d.actor), record: text(d.ref), details: text(d.detail), at: text(d.at) };
     case 'taskLog':
       return { ...base, module: 'tasks', actorUid: text(d.byUid), actorName: text(d.byName), record: text(d.taskId), details: text(d.detail), at: text(d.at) };
+    case 'accountAudit': {
+      const { id: _id, accountId: _account, action: _action, by: _by, at: _at, ...rest } = d;
+      return { ...base, module: 'organisations', actorUid: text(d.by), record: text(d.name || d.companyId || d.to), details: brief(Object.keys(rest).length ? rest : ''), at: text(d.at) };
+    }
   }
 }
 
@@ -161,7 +168,7 @@ function csvCell(v: string): string {
 }
 
 export function auditCsv(rows: AuditRow[]): string {
-  const head = ['Time (IST)', 'Module', 'Action', 'Done by', 'Record', 'Details', 'IP address', 'Browser'];
+  const head = ['Time (IST)', 'Module', 'Action', 'Done By', 'Record', 'Details', 'IP Address', 'Browser'];
   const ist = (iso: string) => {
     const d = new Date(iso);
     return Number.isNaN(d.getTime()) ? iso : d.toLocaleString('en-GB', { timeZone: 'Asia/Kolkata', hour12: false });

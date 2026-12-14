@@ -92,6 +92,6 @@ assert.ok(pack.problems.some((p) => /short payment/.test(p)));
 const bad = tdsQuarter({ fy: '2026-27', quarter: 1, tan: '', pan: 'x', legalName: '', runs: [], challans: [] });
 assert.equal(bad.problems.filter((p) => /TAN|PAN/.test(p)).length, 2);
 const csv = tdsQuarterCsv(pack);
-assert.match(csv, /^Deductor,"Acme"/); assert.match(csv, /Total deducted,4500/);
+assert.match(csv, /^Deductor,"Acme"/); assert.match(csv, /Total Deducted,4500/);
 
 console.log('payroll.statutory ok');

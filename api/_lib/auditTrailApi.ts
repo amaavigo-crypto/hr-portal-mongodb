@@ -2,8 +2,8 @@
  * POST /api/tenant/audit-trail: every module's history in one list, for Company Admins only. Read-only.
  * Lives under /api/tenant so it does not use another Vercel function. The shape and the filters are in shared/auditTrail.ts.
  *
- * Always limited to the caller's own company (from the verified token, never from the request).
- * `platformAudit` belongs to the platform operator and is never read here.
+ * Always limited to the caller's own company (from the verified token, never from the request). Account-level entries are
+ * added only for group administrators. `platformAudit` belongs to the platform operator and is never read here.
  */
 import { adminDb } from './firebaseAdmin.js';
 import { authErrorResponse, requireActiveTenant, AuthError, type AuthContext } from './authContext.js';
@@ -21,7 +21,9 @@ const PAGE_SIZE = 50;
 const clip = (v: unknown, max = 200) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 
 async function readSource(c: AuthContext, source: (typeof AUDIT_SOURCES)[number], fromIso: string, toIso: string, limit: number) {
-  let q: any = adminDb().collection(source.key).where('companyId', '==', c.companyId);
+  const account = source.key === 'accountAudit';
+  if (account && !(c.isGroupAdmin && c.accountId)) return { rows: [] as AuditRow[], truncated: false };
+  let q: any = adminDb().collection(source.key).where(account ? 'accountId' : 'companyId', '==', account ? c.accountId : c.companyId);
   if ('kind' in source) q = q.where('kind', '==', source.kind);
   if (fromIso) q = q.where(source.timeField, '>=', fromIso);
   if (toIso) q = q.where(source.timeField, '<=', toIso);
@@ -89,7 +91,7 @@ export async function auditTrailRoute(headers: Record<string, any>, body: any, l
         page,
         pageSize: PAGE_SIZE,
         truncated: read.some((r) => r.truncated),
-        modules: AUDIT_MODULES,
+        modules: AUDIT_MODULES.filter((m) => m.key !== 'organisations' || c.isGroupAdmin),
         actions,
         people: Array.from(people, ([key, name]) => ({ key, name })).sort((a, b2) => a.name.localeCompare(b2.name)),
       },

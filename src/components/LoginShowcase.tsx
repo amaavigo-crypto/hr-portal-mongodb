@@ -1,10 +1,10 @@
 import React from 'react';
 import { Sparkles, Bot, ShieldCheck, Zap } from 'lucide-react';
-import hrAIAgentShowcaseImg from '../assets/images/hr_ai_agent_showcase_purple.jpg';
+import hrAIAgentShowcaseImg from '../assets/images/hr_ai_agent_showcase_1789457077569.jpg';
 
 export const LoginShowcase: React.FC = () => {
   return (
-    <div className="hidden lg:flex w-full lg:w-[42%] xl:w-[40%] h-full max-h-screen relative bg-gradient-to-br from-[#F4F2FD] via-[#F9F8FE] to-[#EAE7FB]/40 flex-col items-center justify-center p-4 xl:p-6 overflow-hidden select-none">
+    <div className="hidden lg:flex w-full lg:w-[42%] xl:w-[40%] h-full max-h-screen relative bg-gradient-to-br from-[#F4F2FD] via-[#FFF9F5] to-[#EAE7FB]/40 flex-col items-center justify-center p-4 xl:p-6 overflow-hidden select-none">
       {/* Organic background curved glow shapes */}
       <div className="absolute -top-24 -right-24 w-80 h-80 bg-gradient-to-br from-[#6050D0]/20 to-brand-200/20 rounded-full blur-3xl pointer-events-none" />
       <div className="absolute -bottom-24 -left-24 w-80 h-80 bg-gradient-to-tr from-[#6050D0]/15 to-brand-100/30 rounded-full blur-3xl pointer-events-none" />

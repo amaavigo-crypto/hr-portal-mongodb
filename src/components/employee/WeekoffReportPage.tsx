@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { titleHeadings } from '../../../shared/headings';
 import { Download, Printer, RotateCcw } from 'lucide-react';
 import { leaveService, downloadCsv } from '../../services/leaveService';
 import { btnGhost, btnPrimary, Field, input, Notice, Skeleton, todayIst, addDaysIso } from '../leave/ui';
@@ -53,7 +54,7 @@ export const WeekoffReportPage: React.FC = () => {
   const rows = useMemo(() => (data ? weekoffRows(data.report, opt) : []), [data, opt]);
   const groups = useMemo(() => groupRows(rows, opt.groupBy), [rows, opt.groupBy]);
   const subtitle = data ? `${fmtLong(data.range.from)} - ${fmtLong(data.range.to)} · ${uid === 'ALL' ? 'All employees' : people.find((p) => p.uid === uid)?.name || ''}` : '';
-  const csv = () => { const t = weekoffTable(rows, opt.groupBy); downloadCsv(`weekoff-holiday-${data!.range.from}_${data!.range.to}.csv`, [t.headers, ...t.rows]); };
+  const csv = () => { const t = weekoffTable(rows, opt.groupBy); downloadCsv(`weekoff-holiday-${data!.range.from}_${data!.range.to}.csv`, [titleHeadings(t.headers), ...t.rows]); };
   const print = () => {
     const w = window.open('', '_blank');
     if (!w) { setError('Allow pop-ups to print, or use Download CSV.'); return; }

@@ -17,7 +17,7 @@
  * Also routed from here: payrollExtras.ts (salary revisions, expense claims, full and final settlements) and
  * payrollTax.ts (tax declarations, TDS projection, annual tax statement). Shared helpers live in payrollKit.ts.
  */
-import { authErrorResponse } from './authContext.js';
+import { authErrorResponse, featureGate } from './authContext.js';
 import { monthRange } from './leaveApi.js';
 import { companyLedger, companyRequests, db, loadPeople, nowIso, personByUid, str } from './leaveCore.js';
 import { markCorrectionsApplied } from './leavePayroll.js';
@@ -732,23 +732,23 @@ async function exportRun(who: Who, q: any): Promise<Result> {
       rows = lines.filter((l) => l.line.net > 0).map((l) => [l.employee.empId, l.employee.name, l.employee.bankName, l.bank.account, l.employee.ifsc, l.line.net, `Salary ${month}`]);
       break;
     case 'pf':
-      header = ['UAN', 'Name', 'PF wage', 'Employee PF', 'Employer PF', 'EDLI', 'Admin charge'];
+      header = ['UAN', 'Name', 'PF Wage', 'Employee PF', 'Employer PF', 'EDLI', 'Admin Charge'];
       rows = lines.filter((l) => l.line.statutory.pfEmployee > 0).map((l) => [l.employee.uan, l.employee.name, l.line.statutory.pfWage, l.line.statutory.pfEmployee, l.line.statutory.pfEmployer, l.line.statutory.edli, l.line.statutory.pfAdmin]);
       break;
     case 'esic':
-      header = ['ESIC number', 'Name', 'Paid days', 'ESIC wage', 'Employee ESIC', 'Employer ESIC'];
+      header = ['ESIC Number', 'Name', 'Paid Days', 'ESIC Wage', 'Employee ESIC', 'Employer ESIC'];
       rows = lines.filter((l) => l.line.statutory.esicEmployee > 0).map((l) => [l.employee.esicNo, l.employee.name, l.line.paidDays, l.line.statutory.esicWage, l.line.statutory.esicEmployee, l.line.statutory.esicEmployer]);
       break;
     case 'pt':
-      header = ['Employee ID', 'Name', 'State', 'Gross', 'Professional tax'];
+      header = ['Employee ID', 'Name', 'State', 'Gross', 'Professional Tax'];
       rows = lines.filter((l) => l.line.statutory.pt > 0).map((l) => [l.employee.empId, l.employee.name, l.employee.state, l.line.gross, l.line.statutory.pt]);
       break;
     case 'tds':
-      header = ['Employee ID', 'Name', 'PAN', 'Gross', 'Income tax (TDS)'];
+      header = ['Employee ID', 'Name', 'PAN', 'Gross', 'Income Tax (TDS)'];
       rows = lines.filter((l) => l.line.tds > 0).map((l) => [l.employee.empId, l.employee.name, l.employee.pan, l.line.gross, l.line.tds]);
       break;
     case 'register':
-      header = ['Employee ID', 'Name', 'Department', 'Paid days', 'LOP days', 'Gross', 'PF', 'ESIC', 'Professional tax', 'Income tax (TDS)', 'Other deductions', 'Reimbursements', 'Net pay', 'Employer cost'];
+      header = ['Employee ID', 'Name', 'Department', 'Paid Days', 'LOP Days', 'Gross', 'PF', 'ESIC', 'Professional Tax', 'Income Tax (TDS)', 'Other Deductions', 'Reimbursements', 'Net Pay', 'Employer Cost'];
       rows = lines.map((l) => {
         const s = l.line.statutory;
         return [l.employee.empId, l.employee.name, l.employee.department, l.line.paidDays, l.inputs.lopDays, l.line.gross, s.pfEmployee, s.esicEmployee, s.pt,
@@ -766,6 +766,8 @@ async function exportRun(who: Who, q: any): Promise<Result> {
 export async function routePayroll(r: PayrollRequestIn): Promise<Result> {
   try {
     const body = r.body && typeof r.body === 'object' ? r.body : {};
+    const gated = await featureGate(r.headers, 'payroll');
+    if (gated) return gated;
     let who: Who;
     try {
       who = await whoIs(r.headers);

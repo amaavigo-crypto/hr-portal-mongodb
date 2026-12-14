@@ -498,6 +498,15 @@ service cloud.firestore {
     match /leaveRegularizations/{id} { allow read, write: if false; }
     match /leaveLocks/{id} { allow read, write: if false; }
     match /leaveDocs/{id} { allow read, write: if false; }
+    // Plans, billing and registration details: server-only.
+    match /companyProfiles/{id} { allow read, write: if false; }
+    match /plans/{id} { allow read, write: if false; }
+    match /subscriptions/{id} { allow read, write: if false; }
+    match /billingDocs/{id} { allow read, write: if false; }
+    match /billingRequests/{id} { allow read, write: if false; }
+    match /platformSettings/{id} { allow read, write: if false; }
+    match /companyUsage/{id} { allow read, write: if false; }
+    match /storageUploads/{id} { allow read, write: if false; }
     match /leaveDocData/{id} { allow read, write: if false; }
     match /leavePolicyDrafts/{id} { allow read, write: if false; }
     match /leavePolicyVersions/{id} { allow read, write: if false; }

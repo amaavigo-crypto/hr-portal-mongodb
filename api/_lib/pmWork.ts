@@ -92,7 +92,7 @@ export async function importCsv(c: C, text: string, by: string, onlyUids?: Set<s
   if (!rows.length) return { added: 0, skipped: 0, problems: ['The file is empty.'] };
   const head = rows[0].map((h) => lc(h));
   const col = (n: string) => head.indexOf(n);
-  if (col('email') < 0 || col('date') < 0 || col('kpi') < 0 || col('title') < 0) return { added: 0, skipped: 0, problems: [`The first row must name the columns: ${IMPORT_COLUMNS.join(', ')}.`] };
+  if (col('email') < 0 || col('date') < 0 || col('kpi') < 0 || col('title') < 0) return { added: 0, skipped: 0, problems: [`The first row must name the columns: Email, Date, KPI, Title, Link.`] };
   const plans = (await list(c.cid, 'plans')).filter((p) => p.status === 'ACTIVE');
   const byEmail = new Map(active(c).map((p) => [p.email, p]));
   let added = 0; let skipped = 0; const problems: string[] = [];

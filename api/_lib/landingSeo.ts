@@ -19,6 +19,7 @@ import {
   textFor,
   type LandingOverrides,
 } from '../../shared/landingContent.js';
+import type { PublicPlan } from '../../shared/billing.js';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const jsonForScript = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c').replace(/[\u2028\u2029]/g, (c) => (c === '\u2028' ? '\\u2028' : '\\u2029'));
@@ -98,12 +99,12 @@ function stripShellSeo(html: string): string {
 }
 
 /** The shell with this landing page's tags and text in it. Throws if the page cannot be rendered. */
-export async function renderLandingPage(shell: string, urlPath: string, overrides: LandingOverrides, origin: string): Promise<string> {
+export async function renderLandingPage(shell: string, urlPath: string, overrides: LandingOverrides, origin: string, plans: PublicPlan[] = []): Promise<string> {
   const path = normalizePath(urlPath);
   if (!seoKeyForPath(path)) throw new Error(`Not a landing page: ${path}`);
   // Loaded only when needed, so a problem with the page code can never stop the rest of the server from starting.
   const { renderLandingHtml } = await import('../../src/landing/ssr.tsx');
-  const body = renderLandingHtml(path, overrides);
+  const body = renderLandingHtml(path, overrides, plans);
   const { title, tags } = headTags(path, origin, overrides);
 
   const head = [
@@ -112,6 +113,7 @@ export async function renderLandingPage(shell: string, urlPath: string, override
     // The pre-rendered text is for search engines and link previews. It stays hidden until the live page takes over, so signed-in people never see a flash of the marketing page.
     `<style>#root[data-ssr]{visibility:hidden}</style>`,
     `<script id="landing-content" type="application/json">${jsonForScript({ text: overrides.text, seo: overrides.seo, updatedAt: overrides.updatedAt })}</script>`,
+    `<script id="landing-plans" type="application/json">${jsonForScript(plans)}</script>`,
   ].join('\n    ');
 
   let html = stripShellSeo(shell);
@@ -125,9 +127,9 @@ export function buildRobotsTxt(origin: string): string {
   return ['User-agent: *', 'Allow: /', 'Disallow: /api/', 'Disallow: /login', 'Disallow: /onboarding/', origin ? `Sitemap: ${origin}/sitemap.xml` : ''].filter(Boolean).join('\n') + '\n';
 }
 
-export function buildSitemapXml(origin: string, overrides: LandingOverrides): string {
+export function buildSitemapXml(origin: string, overrides: LandingOverrides, hasPlans = false): string {
   const lastmod = overrides.updatedAt ? overrides.updatedAt.slice(0, 10) : '';
-  const urls = LANDING_PATHS.filter((p) => !resolveSeo(seoKeyForPath(p)!, overrides).noindex).map((p) => {
+  const urls = LANDING_PATHS.filter((p) => (p !== '/pricing' || hasPlans) && !resolveSeo(seoKeyForPath(p)!, overrides).noindex).map((p) => {
     const priority = p === '/' ? '1.0' : p.startsWith('/modules/') ? '0.7' : '0.8';
     return `  <url><loc>${esc(`${origin}${p === '/' ? '/' : p}`)}</loc>${lastmod ? `<lastmod>${lastmod}</lastmod>` : ''}<priority>${priority}</priority></url>`;
   });

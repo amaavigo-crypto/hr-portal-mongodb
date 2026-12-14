@@ -229,9 +229,9 @@ assert.equal(stmt.employee.pan, 'ABCDE1234F');
 assert.equal(stmt.regime, 'OLD');
 assert.ok(Array.isArray(stmt.months));
 assert.equal((await call(EMP, 'GET', 'tax-statement', {}, { uid: 'u_other' })).status, 403);
-assert.ok((await ok(PV, 'GET', 'tds-register')).header.includes('Tax deducted'));
+assert.ok((await ok(PV, 'GET', 'tds-register')).header.includes('Tax Deducted'));
 assert.equal((await call(EMP, 'GET', 'tds-register')).status, 403);
-assert.equal((await ok(PM, 'GET', 'export', undefined, { month: M2, kind: 'tds' })).header[4], 'Income tax (TDS)');
+assert.equal((await ok(PM, 'GET', 'export', undefined, { month: M2, kind: 'tds' })).header[4], 'Income Tax (TDS)');
 
 // ================================================================ full and final settlement
 const LWD = `${CUR}-15`;

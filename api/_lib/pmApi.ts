@@ -3,7 +3,7 @@
  * This file checks who is asking, builds each person's to-do list, and runs the daily job.
  * The work itself lives in pmSetup / pmPlans / pmWork / pmReviews / pmGrowth.
  */
-import { authErrorResponse, requireActiveTenant } from './authContext.js';
+import { authErrorResponse, requireActiveTenant, featureGate } from './authContext.js';
 import { adminDb } from './firebaseAdmin.js';
 import { REVIEW_WORDS, istToday, previousQuarter } from '../../shared/pmEngine.js';
 import { SETUP_ROUTES } from './pmSetup.js';
@@ -81,10 +81,9 @@ async function home(c: C): Promise<Result> {
 /** Everything about me on one screen. */
 async function my(c: C): Promise<Result> {
   const uid = c.ctx.uid;
-  const [s, plans, evidence, checkins, reviews, growth] = await Promise.all([settingsOf(c.cid), list(c.cid, 'plans', { uid }), list(c.cid, 'evidence', { uid }), list(c.cid, 'checkins', { uid }), list(c.cid, 'reviews', { uid }), list(c.cid, 'growth', { uid })]);
+  const [plans, evidence, checkins, reviews, growth] = await Promise.all([list(c.cid, 'plans', { uid }), list(c.cid, 'evidence', { uid }), list(c.cid, 'checkins', { uid }), list(c.cid, 'reviews', { uid }), list(c.cid, 'growth', { uid })]);
   const plan = openPlanOf(plans, uid);
   return ok({
-    weights: s.weights,
     plan: plan ? await planView(c, plan) : null,
     pastPlans: plans.filter((p) => p.status === 'CLOSED').map((p) => ({ id: p.id, designation: p.designation, department: p.department, effectiveFrom: p.effectiveFrom, effectiveTo: p.effectiveTo })),
     evidence: evidence.filter((e) => !plan || e.planId === plan.id).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 100),
@@ -163,6 +162,8 @@ export async function routePm(r: PmRequest): Promise<Result> {
     for (const d of snap.docs) { try { results[d.id] = await runDaily(d.id); } catch (e: any) { results[d.id] = { error: e?.message || 'failed' }; } }
     return ok({ companies: snap.size, results });
   }
+  const gated = await featureGate(r.headers, 'performance');
+  if (gated) return gated;
   const route = ROUTES[r.action];
   if (!route) return fail(404, 'Unknown Performance action.');
   try {

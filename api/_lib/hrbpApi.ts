@@ -23,13 +23,12 @@
  */
 import { createHash } from 'node:crypto';
 import { adminDb } from './firebaseAdmin.js';
-import { authErrorResponse, requireActiveTenant, type AuthContext } from './authContext.js';
+import { authErrorResponse, requireActiveTenant, type AuthContext, featureGate } from './authContext.js';
 import { loadPeople, loadProfiles, notify, profileId, type Person } from './leaveCore.js';
 import { syncDepartmentManagers } from './deptManager.js';
 import { wouldCycle } from '../../shared/lifecycleEngine.js';
 import { routeCycle } from './talentCycleApi.js';
 import { routePlanner } from './projectPlannerApi.js';
-import { nineBoxLevel } from '../../shared/pmEngine.js';
 import {
   allocationSummary, certStatus, cleanAllocations, kpiAttainment, kpiStatus, nineBox, pipTransition, successionGap, surveyAggregate, validatePipPlan,
   PIP_FINAL, type PipAction, type PipStatus, type Readiness, type SurveyQuestion,
@@ -708,31 +707,6 @@ async function me(c: Ctx): Promise<Result> {
   });
 }
 
-// ------------------------------------------------------------------ talent review suggestions from Performance
-
-const SCORED_REVIEW = ['APPROVED', 'PUBLISHED', 'ACKNOWLEDGED', 'DISPUTED', 'RESOLVED'];
-
-/**
- * The 9-box performance level suggested by each person's latest HR-approved Performance review.
- * A suggestion only: HR still saves the talent review and always decides potential.
- */
-async function talentSuggest(c: Ctx): Promise<Result> {
-  const snap = await db().collection('pmReviews').where('companyId', '==', c.cid).get();
-  const latest = new Map<string, any>();
-  for (const d of snap.docs) {
-    const r = d.data() as any;
-    if (!SCORED_REVIEW.includes(r.status) || typeof r.score?.overall !== 'number') continue;
-    const cur = latest.get(r.uid);
-    if (!cur || String(r.cycleKey) > String(cur.cycleKey)) latest.set(r.uid, r);
-  }
-  const items = [...latest.values()]
-    .map((r) => ({ person: c.byKey.get(r.uid), r }))
-    .filter(({ person: p }) => p && p.active !== false)
-    .map(({ person: p, r }) => ({ employeeUid: p!.uid, employeeName: p!.name, cycleKey: r.cycleKey, cycleName: r.cycleName, overall: r.score.overall, band: r.score.band, performance: nineBoxLevel(r.score.overall), status: r.status }))
-    .sort((a, b) => a.employeeName.localeCompare(b.employeeName));
-  return ok({ items });
-}
-
 // ------------------------------------------------------------------ router
 
 type Who = 'any' | 'manage' | 'view';
@@ -744,7 +718,6 @@ const ROUTES: Record<string, { method: 'GET' | 'POST'; who: Who }> = {
   'survey-list': { method: 'GET', who: 'any' }, 'survey-save': { method: 'POST', who: 'manage' }, 'survey-close': { method: 'POST', who: 'manage' }, 'survey-respond': { method: 'POST', who: 'any' }, 'survey-results': { method: 'GET', who: 'manage' },
   'recog-list': { method: 'GET', who: 'any' }, 'recog-give': { method: 'POST', who: 'any' },
   'well-join': { method: 'POST', who: 'any' },
-  'talent-suggest': { method: 'GET', who: 'manage' },
   'assign-list': { method: 'GET', who: 'any' }, 'path-assign': { method: 'POST', who: 'manage' }, 'path-progress': { method: 'POST', who: 'any' },
 };
 for (const [prefix, spec] of Object.entries(SPECS)) {
@@ -755,6 +728,8 @@ for (const [prefix, spec] of Object.entries(SPECS)) {
 }
 
 export async function routeHrbp(r: HrbpRequest): Promise<Result> {
+  const gated = await featureGate(r.headers, 'hrbp');
+  if (gated) return gated;
   // Probation, OKRs, promotions and the quarterly review round live in talentCycleApi.ts.
   const cycle = await routeCycle(r);
   if (cycle) return cycle;
@@ -795,7 +770,6 @@ export async function routeHrbp(r: HrbpRequest): Promise<Result> {
       case 'recog-list': return await recogList(c);
       case 'recog-give': return await recogGive(c, b);
       case 'well-join': return await wellJoin(c, b);
-      case 'talent-suggest': return await talentSuggest(c);
       case 'assign-list': return await assignList(c, r.query);
       case 'path-assign': return await pathAssign(c, b);
       default: return await pathProgress(c, b);

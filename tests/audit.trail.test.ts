@@ -33,6 +33,7 @@ async function main() {
   fdb.seed('taskItems', 't1', { companyId: 'c1', title: 'Prepare offer letters' });
   fdb.seed('taskLog', 'k1', { companyId: 'c1', taskId: 't1', kind: 'ACTIVITY', action: 'CREATED', byUid: 'boss', byName: 'Bina', at: '2026-11-08T10:00:00.000Z' });
   fdb.seed('taskLog', 'k2', { companyId: 'c1', taskId: 't1', kind: 'COMMENT', action: 'COMMENT', detail: 'private chat', byUid: 'boss', byName: 'Bina', at: '2026-11-08T11:00:00.000Z' });
+  fdb.seed('accountAudit', 'a1', { accountId: 'acc1', action: 'TRANSFER', by: 'boss', at: '2026-11-09T10:00:00.000Z', to: 'c9', moved: 1 });
   fdb.seed('platformAudit', 'x1', { companyId: 'c1', action: 'DELETE_COMPANY', deletedAt: '2026-11-10T10:00:00.000Z' });
   fdb.seed('auditLogs', 'other', { companyId: 'c2', action: 'DOCUMENT_CREATED', performedAt: '2026-11-11T10:00:00.000Z' });
 
@@ -49,7 +50,12 @@ async function main() {
   assert.equal(everything.rows[2].actorName, 'Hema HR', 'an email actor is shown by name');
   assert.equal(everything.rows[7].ip, '10.0.0.1');
   assert.equal(everything.truncated, false);
+  assert.equal(everything.modules.some((m: any) => m.key === 'organisations'), false);
   assert.equal((await rows({ companyId: 'c2' })).total, 8, 'the company comes from the token, never the request');
+
+  // account entries are for group administrators of that account only
+  assert.ok(ids(await rows({}, tok('boss', { adm: true, ga: true, aid: 'acc1' }))).includes('accountAudit:a1'));
+  assert.equal(ids(await rows({}, tok('boss', { adm: true, ga: true, aid: 'acc2' }))).includes('accountAudit:a1'), false);
 
   // ---- filters
   assert.deepEqual(ids(await rows({ module: 'documents' })), ['auditLogs:d1']);

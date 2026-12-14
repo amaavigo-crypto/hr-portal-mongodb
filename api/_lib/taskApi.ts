@@ -4,7 +4,7 @@
  * The rules themselves (who may assign, who may approve, the numbers on the dashboards) are in shared/taskEngine.ts.
  */
 import { randomBytes } from 'node:crypto';
-import { authErrorResponse, requireActiveTenant } from './authContext.js';
+import { authErrorResponse, requireActiveTenant, featureGate } from './authContext.js';
 import { adminDb } from './firebaseAdmin.js';
 import { audit, get as pmGet, list as pmList, put as pmPut, del as pmDel, managerOf as pmManagerOf, remindNow } from './pmCore.js';
 import { openPlanOf } from './pmPlans.js';
@@ -479,6 +479,8 @@ export async function routeTasks(r: TaskRequest): Promise<Result> {
     for (const d of snap.docs) { try { results[d.id] = await runDaily(d.id); } catch (e: any) { results[d.id] = { error: e?.message || 'failed' }; } }
     return ok({ companies: snap.size, results });
   }
+  const gated = await featureGate(r.headers, 'tasks');
+  if (gated) return gated;
   const route = ROUTES[r.action];
   if (!route) return fail(404, 'Unknown Tasks action.');
   try {

@@ -7,6 +7,7 @@
  */
 import { createHash } from 'node:crypto';
 import { adminDb } from './firebaseAdmin.js';
+import { companyAccess } from './access.js';
 
 export const aiKey = (): string => {
   const k = (process.env.OPENAI_API_KEY || '').trim();
@@ -14,22 +15,31 @@ export const aiKey = (): string => {
 };
 export const aiEnabled = () => !!aiKey();
 export const monthlyCap = () => { const n = Number(process.env.AI_MONTHLY_CALLS); return Number.isFinite(n) && n >= 0 ? Math.floor(n) : 500; };
+/** The company's own limit from its plan; a plan that sets none (or no plan) uses the server's default. */
+export async function monthlyCapFor(cid: string): Promise<number> {
+  try {
+    return (await companyAccess(cid)).subscription?.terms.limits.aiCallsPerMonth || monthlyCap();
+  } catch {
+    return monthlyCap();
+  }
+}
 const thisMonth = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 7);
 const usageId = (cid: string) => `aiu_${cid}_${thisMonth()}`;
 const db = () => adminDb();
 
 export async function aiUsage(cid: string): Promise<{ month: string; used: number; cap: number; enabled: boolean }> {
   const s = await db().collection('hiringItems').doc(usageId(cid)).get();
-  return { month: thisMonth(), used: s.exists ? Number((s.data() as any).calls || 0) : 0, cap: monthlyCap(), enabled: aiEnabled() };
+  return { month: thisMonth(), used: s.exists ? Number((s.data() as any).calls || 0) : 0, cap: await monthlyCapFor(cid), enabled: aiEnabled() };
 }
 
 /** Reserves one call, or says why not. Done in a transaction so parallel requests cannot all slip under the limit. */
 async function reserve(cid: string): Promise<string> {
   const ref = db().collection('hiringItems').doc(usageId(cid));
+  const cap = await monthlyCapFor(cid);
   return db().runTransaction(async (tx: any) => {
     const s = await tx.get(ref);
     const calls = s.exists ? Number((s.data() as any).calls || 0) : 0;
-    if (calls >= monthlyCap()) return `The monthly AI limit (${monthlyCap()} calls) has been reached. It resets next month, or an admin can raise AI_MONTHLY_CALLS.`;
+    if (calls >= cap) return `The monthly AI limit (${cap} calls) has been reached. It resets next month, or ask for a plan with a higher limit.`;
     tx.set(ref, { id: ref.id, companyId: cid, kind: 'aiUsage', month: thisMonth(), calls: calls + 1, updatedAt: new Date().toISOString() });
     return '';
   });

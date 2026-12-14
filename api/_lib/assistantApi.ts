@@ -31,7 +31,7 @@ import { runPerformanceAgentTool } from './performanceAgent.js';
 import { HR_ACTIONS, runHrConfirm, runLeaveHrTool } from './leaveAgentHr.js';
 import { latestNudge, markNudgeSeen, runWatcherAll } from './agentWatcher.js';
 import { db, give, istDay, makeProposal, plainText, proposed, PROPOSALS, route, str, type Result, type Run, type Source } from './agentKit.js';
-import { authErrorResponse, requireActiveTenant, type AuthContext } from './authContext.js';
+import { authErrorResponse, requireActiveTenant, type AuthContext, featureGate } from './authContext.js';
 import { aiEnabled, aiKey, reserveAiCall } from './openaiHelper.js';
 import { routeLeave } from './leaveApi.js';
 import { routeLifecycle } from './lifecycleApi.js';
@@ -603,6 +603,8 @@ export async function routeAssistant(r: AssistantRequest): Promise<Result> {
       if (supplied !== secret) return fail(401, 'Invalid cron key.');
       return await runWatcherAll({ dry: str(r.query?.dry, 5) === '1' });
     }
+    const gated = await featureGate(r.headers, 'assistant');
+    if (gated) return gated;
     const ctx = await requireActiveTenant(r.headers);
     if (!ctx.companyId) return fail(403, 'Open this as a company user.');
     const cid = ctx.companyId;

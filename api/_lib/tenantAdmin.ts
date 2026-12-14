@@ -9,6 +9,12 @@
  * The browser can read its own company's data directly from Firestore (rules enforce the claims),
  * but it can never write users, roles, departments or companies - only this file can.
  */
+import { routeBilling, assignPlan, publishedPlans } from './billingApi.js';
+import { routeCompanyProfile, newBranchId, type StoredProfile } from './companyProfileApi.js';
+import { companyAccess, clearAccessCache } from './access.js';
+import { ensureSeatAvailable } from './usage.js';
+import { checkProfile } from '../../shared/companyProfile.js';
+import { cutoffAt, effectiveFeatures, isExpired, offersCycle } from '../../shared/billing.js';
 import { randomBytes } from 'node:crypto';
 import type { DocumentReference, Firestore, Query } from 'firebase-admin/firestore';
 import { FieldValue } from './fieldValue.js';
@@ -20,6 +26,9 @@ import { authenticate, requirePermission, requirePlatformAdmin, authErrorRespons
 import { dispatchLiveEmail } from './serverEmail.js';
 import { syncDepartmentManagers, syncDepartmentManagersQuietly } from './deptManager.js';
 import { nextFreeEmployeeCode } from '../../shared/employeeCode.js';
+import { accountIdFor, backfillAccounts, newAccountDoc, releaseAccountIfEmpty, type AccountDoc } from './accounts.js';
+import { routeOrgAction, requireGroupAdmin } from './orgAdmin.js';
+import { routeTransferAction } from './orgTransfer.js';
 import {
   ALL_MODULE_KEYS,
   DEFAULT_ROLE_TEMPLATES,
@@ -68,6 +77,8 @@ interface CompanyDoc {
   status: 'PENDING' | 'ACTIVE' | 'SUSPENDED';
   modules: string[];
   plan: string;
+  /** The account (customer) this organisation belongs to. */
+  accountId?: string;
   adminEmail: string;
   employeeIdPrefix: string;
   nextEmployeeNumber: number;
@@ -162,7 +173,7 @@ async function findEmployeeRef(uid: string): Promise<DocumentReference | null> {
  * Recomputes everything derived from a user's roles (permissions, portal, modules) from the source of
  * truth, writes it back to their employee doc and stamps it onto their ID token claims.
  */
-export async function syncUser(uid: string, preloaded?: { company?: CompanyDoc; roles?: RoleDef[] }): Promise<void> {
+export async function syncUser(uid: string, preloaded?: { company?: CompanyDoc; roles?: RoleDef[]; account?: AccountDoc | null }): Promise<void> {
   const ref = await findEmployeeRef(uid);
   if (!ref) return;
   const emp = (await ref.get()).data() as EmployeeDoc;
@@ -172,12 +183,19 @@ export async function syncUser(uid: string, preloaded?: { company?: CompanyDoc; 
   const modules = company.status === 'ACTIVE' ? company.modules : [];
   const perms = effectivePermissions(mine, company.status === 'ACTIVE' ? company.modules : ALL_MODULE_KEYS, emp.extraPermissions || []);
   const isAdmin = mine.some((r) => r.isAdmin);
+  // A group administrator acts as administrator in every organisation of the account, including this one.
+  let account: AccountDoc | null = null;
+  if (company.accountId) {
+    account = preloaded && 'account' in preloaded ? preloaded.account ?? null : (await db().collection('accounts').doc(company.accountId).get()).data() as AccountDoc | null ?? null;
+  }
+  const isGroupAdmin = !!account && emp.active && (account.groupAdminUids || []).includes(emp.authUid || uid);
 
   const claims: TenantClaims = {
     cid: company.id,
     cs: company.status,
     perms: emp.active && company.status === 'ACTIVE' ? perms : [],
-    adm: emp.active && company.status === 'ACTIVE' && isAdmin,
+    adm: emp.active && company.status === 'ACTIVE' && (isAdmin || isGroupAdmin),
+    ...(isGroupAdmin ? { aid: account!.id, ga: true, hid: company.id } : {}),
   };
   if (!claimsFitLimit(claims)) throw new Error('Too many permissions to fit in the sign-in token. Remove some from the role.');
 
@@ -199,23 +217,22 @@ export async function syncUser(uid: string, preloaded?: { company?: CompanyDoc; 
 
 async function syncCompanyUsers(companyId: string): Promise<number> {
   const [company, roles] = await Promise.all([loadCompany(companyId), loadRoles(companyId)]);
+  const account = company.accountId ? ((await db().collection('accounts').doc(company.accountId).get()).data() as AccountDoc | undefined) ?? null : null;
   const snap = await db().collection('employees').where('companyId', '==', companyId).get();
   let n = 0;
   for (const d of snap.docs) {
     const uid = (d.data() as EmployeeDoc).authUid;
     if (!uid) continue;
-    await syncUser(uid, { company, roles });
+    await syncUser(uid, { company, roles, account });
     n++;
   }
   return n;
 }
 
-async function nextEmployeeId(companyId: string): Promise<string> {
+export async function nextEmployeeId(companyId: string): Promise<string> {
   const ref = db().collection('companies').doc(companyId);
   // Codes can be edited by hand (People > Directory), so skip any code someone already holds instead of repeating it.
   const taken = (await db().collection('employees').where('companyId', '==', companyId).get()).docs.map((d: any) => String((d.data() as any).empId || ''));
-  // Codes onboarding has already given to a joiner are reserved too.
-  (await db().collection('onboardings').where('companyId', '==', companyId).get()).docs.forEach((d: any) => taken.push(String((d.data() as any).employeeId || '')));
   return db().runTransaction(async (tx) => {
     const c = (await tx.get(ref)).data() as CompanyDoc;
     const next = nextFreeEmployeeCode(c.employeeIdPrefix, c.nextEmployeeNumber || 1, taken);
@@ -280,6 +297,24 @@ async function signup(body: any, origin?: string): Promise<TenantResult> {
   if (!EMAIL_RE.test(email)) return fail(400, 'A valid work email is required.');
   if (password.length < 8) return fail(400, 'Password must be at least 8 characters.');
 
+  const { profile, problems } = checkProfile(body, newBranchId);
+  if (Object.keys(problems).length) return { status: 400, json: { success: false, error: Object.values(problems)[0], problems } };
+
+  // Once plans are published, a new company says which one it wants. The platform admin confirms (or changes) it on approval.
+  const offered = await publishedPlans();
+  let requested: StoredProfile['requested'] = null;
+  if (offered.length) {
+    const plan = offered.find((p) => p.id === str(body.planId, 80));
+    if (!plan) return fail(400, 'Choose a plan.');
+    const cycle = str(body.cycle, 20);
+    if (!offersCycle(plan, cycle)) return fail(400, 'Choose a billing cycle.');
+    const seats = Math.floor(Number(body.seats));
+    if (!Number.isFinite(seats) || seats < 1 || seats > (plan.limits.users || 100000)) {
+      return fail(400, plan.limits.users ? `Choose between 1 and ${plan.limits.users} users.` : 'Enter how many users you need.');
+    }
+    requested = { planId: plan.id, planName: plan.name, cycle, seats };
+  }
+
   const auth = adminAuth();
   try {
     await auth.getUserByEmail(email);
@@ -297,6 +332,7 @@ async function signup(body: any, origin?: string): Promise<TenantResult> {
     status: 'PENDING',
     modules: [],
     plan: 'trial',
+    accountId: accountIdFor(companyId),
     adminEmail: email,
     employeeIdPrefix: prefixFromName(companyName),
     nextEmployeeNumber: 2,
@@ -306,7 +342,10 @@ async function signup(body: any, origin?: string): Promise<TenantResult> {
 
   const user = await auth.createUser({ email, password, displayName: adminName, emailVerified: false });
   try {
+    await db().collection('accounts').doc(company.accountId!).set(newAccountDoc(company, ts));
     await db().collection('companies').doc(companyId).set(company);
+    const stored: StoredProfile = { ...profile, companyId, requested, updatedAt: ts };
+    await db().collection('companyProfiles').doc(companyId).set(JSON.parse(JSON.stringify(stored)));
     const roles = await seedDefaultRoles(companyId);
     const deptId = newId('dep');
     await db().collection('departments').doc(deptId).set({
@@ -340,6 +379,7 @@ async function signup(body: any, origin?: string): Promise<TenantResult> {
     // Roll back so a failed signup never leaves half a company behind.
     await auth.deleteUser(user.uid).catch(() => {});
     await db().collection('companies').doc(companyId).delete().catch(() => {});
+    await db().collection('accounts').doc(company.accountId!).delete().catch(() => {});
     throw err;
   }
   return ok({ companyId, status: 'PENDING', message: 'Registration received. We will review it and activate your account.' });
@@ -358,7 +398,13 @@ async function setCompanyStatus(headers: Record<string, any>, body: any, status:
   const company = await loadCompany(companyId);
   const update: Partial<CompanyDoc> = { status, updatedAt: nowIso() };
 
-  if (status === 'ACTIVE') {
+  // Approving with a plan: the plan decides the modules, limits and end date.
+  const withPlan = status === 'ACTIVE' && body.subscription && typeof body.subscription === 'object';
+  if (withPlan) {
+    await assignPlan(companyId, body.subscription, { syncCompanyUsers });
+    update.approvedAt = nowIso();
+    update.approvedBy = actor.email;
+  } else if (status === 'ACTIVE' && !(await companyAccess(companyId)).subscription) {
     const requested: string[] = Array.isArray(body.modules) ? body.modules.map(String) : company.modules.length ? company.modules : ALL_MODULE_KEYS;
     update.modules = requested.filter((m) => (ALL_MODULE_KEYS as string[]).includes(m));
     if (!update.modules.length) return fail(400, 'Enable at least one module for this company.');
@@ -484,7 +530,8 @@ async function deleteCompany(headers: Record<string, any>, body: any): Promise<T
     deleted: counts,
   });
   await db().collection('companies').doc(companyId).delete();
-  return ok({ companyId, done: true, deleted: counts });
+  const accountRemoved = await releaseAccountIfEmpty(db(), company.accountId);
+  return ok({ companyId, done: true, deleted: counts, accountRemoved });
 }
 
 async function updateCompanyModules(headers: Record<string, any>, body: any): Promise<TenantResult> {
@@ -493,9 +540,116 @@ async function updateCompanyModules(headers: Record<string, any>, body: any): Pr
   const modules = (Array.isArray(body.modules) ? body.modules.map(String) : []).filter((m: string) => (ALL_MODULE_KEYS as string[]).includes(m));
   if (!modules.length) return fail(400, 'Enable at least one module.');
   await loadCompany(companyId);
+  clearAccessCache();
+  if ((await companyAccess(companyId)).subscription) return fail(400, 'This company is on a plan, which decides its modules. Change them under Plans & billing.');
   await db().collection('companies').doc(companyId).update({ modules, updatedAt: nowIso(), ...(body.plan ? { plan: str(body.plan, 40) } : {}) });
   const updated = await syncCompanyUsers(companyId);
   return ok({ companyId, modules, usersUpdated: updated });
+}
+
+/** Group administrator: add an organisation to their account, optionally copying departments, custom roles and leave/people settings. */
+async function createOrganisation(headers: Record<string, any>, body: any): Promise<TenantResult> {
+  const { ctx, account } = await requireGroupAdmin(headers);
+  const name = str(body.name, 120);
+  if (name.length < 2) return fail(400, 'Organisation name is required.');
+  const existing = (await db().collection('companies').where('accountId', '==', account.id).get()).docs.map((d: any) => d.data() as CompanyDoc);
+  const limit = account.orgLimit || 1;
+  if (existing.length >= limit) return fail(403, `Your plan allows ${limit} organisation${limit === 1 ? '' : 's'}. Ask us to raise the limit.`);
+  if (existing.some((c) => c.name.toLowerCase() === name.toLowerCase())) return fail(409, 'An organisation with this name already exists in your account.');
+
+  const sourceId = str(body.cloneFromCompanyId, 128) || ctx.companyId || '';
+  const source = existing.find((c) => c.id === sourceId);
+  if (!source) return fail(400, 'Choose one of your own organisations to copy from.');
+
+  const id = newId('cmp');
+  const ts = nowIso();
+  const company: CompanyDoc = {
+    id, name, slug: slugify(name) || id, status: 'ACTIVE',
+    modules: account.modules?.length ? account.modules : source.modules,
+    plan: account.plan || source.plan,
+    accountId: account.id, adminEmail: ctx.email, employeeIdPrefix: prefixFromName(name), nextEmployeeNumber: 1,
+    createdAt: ts, updatedAt: ts, approvedAt: ts, approvedBy: ctx.email,
+  };
+  await db().collection('companies').doc(id).set(company);
+  await seedDefaultRoles(id);
+
+  const clone = (body.clone && typeof body.clone === 'object' ? body.clone : {}) as Record<string, unknown>;
+  const copied: string[] = [];
+  if (clone.departments) {
+    const deps = await db().collection('departments').where('companyId', '==', source.id).get();
+    for (const d of deps.docs) {
+      const x = d.data() as any;
+      const did = newId('dep');
+      await db().collection('departments').doc(did).set({ id: did, companyId: id, name: x.name, createdAt: ts, updatedAt: ts }); // no department head: people are not copied
+    }
+    copied.push(`${deps.size} department${deps.size === 1 ? '' : 's'}`);
+  }
+  if (clone.roles) {
+    const roles = (await loadRoles(source.id)).filter((r) => !r.isDefault);
+    for (const r of roles) {
+      const rid = `${id}_${newId('r')}`;
+      await db().collection('roles').doc(rid).set({ ...r, id: rid, companyId: id, createdAt: ts, updatedAt: ts });
+    }
+    copied.push(`${roles.length} custom role${roles.length === 1 ? '' : 's'}`);
+  }
+  if (clone.leaveSettings) {
+    for (const col of ['leaveSettings', 'lifecycleSettings']) {
+      const snap = await db().collection(col).doc(source.id).get();
+      if (snap.exists) { await db().collection(col).doc(id).set({ ...(snap.data() as any), companyId: id, updatedAt: ts }); copied.push(col === 'leaveSettings' ? 'leave settings' : 'people settings'); }
+    }
+  }
+  await db().collection('accountAudit').doc(newId('aa')).set({ accountId: account.id, action: 'ORG_CREATED', by: ctx.uid, at: ts, companyId: id, name, copiedFrom: source.id, copied });
+  return ok({ company: { id, name, status: 'ACTIVE' }, copied });
+}
+
+/** Platform admin: plan, modules and organisation limit for a whole account. Modules and plan are applied to each of its organisations. */
+async function updateAccount(headers: Record<string, any>, body: any): Promise<TenantResult> {
+  await requirePlatformAdmin(headers);
+  const accountId = str(body.accountId, 128);
+  const accSnap = await db().collection('accounts').doc(accountId).get();
+  if (!accSnap.exists) return fail(404, 'Account not found.');
+  const update: Record<string, unknown> = { updatedAt: nowIso() };
+  if (body.orgLimit !== undefined) {
+    const n = Number(body.orgLimit);
+    if (!Number.isInteger(n) || n < 1 || n > 1000) return fail(400, 'The organisation limit must be a whole number from 1 to 1000.');
+    const inUse = (await db().collection('companies').where('accountId', '==', accountId).get()).size;
+    if (n < inUse) return fail(400, `This account already has ${inUse} organisations. Remove one first or choose a higher limit.`);
+    update.orgLimit = n;
+  }
+  let modules: string[] | undefined;
+  if (body.modules !== undefined) {
+    modules = (Array.isArray(body.modules) ? body.modules.map(String) : []).filter((m: string) => (ALL_MODULE_KEYS as string[]).includes(m));
+    if (!modules.length) return fail(400, 'Enable at least one module.');
+    update.modules = modules;
+  }
+  const plan = body.plan ? str(body.plan, 40) : undefined;
+  if (plan) update.plan = plan;
+  await db().collection('accounts').doc(accountId).update(update);
+
+  let usersUpdated = 0;
+  if (modules || plan) {
+    const orgs = await db().collection('companies').where('accountId', '==', accountId).get();
+    for (const o of orgs.docs) {
+      await db().collection('companies').doc(o.id).update({ ...(modules ? { modules } : {}), ...(plan ? { plan } : {}), updatedAt: nowIso() });
+      usersUpdated += await syncCompanyUsers(o.id);
+    }
+  }
+  return ok({ accountId, ...update, usersUpdated });
+}
+
+/** Platform admin: every account with how many organisations it holds. */
+async function listAccounts(headers: Record<string, any>): Promise<TenantResult> {
+  await requirePlatformAdmin(headers);
+  const [accs, cos] = await Promise.all([db().collection('accounts').get(), db().collection('companies').get()]);
+  const counts = new Map<string, number>();
+  cos.docs.forEach((c: any) => { const a = (c.data() as any).accountId; if (a) counts.set(a, (counts.get(a) || 0) + 1); });
+  return ok({ accounts: accs.docs.map((d: any) => ({ ...(d.data() as any), organisations: counts.get(d.id) || 0 })).sort((a: any, b: any) => String(a.name).localeCompare(String(b.name))) });
+}
+
+/** Platform admin: gives every existing company an account. Safe to run again. */
+async function backfillAccountsRoute(headers: Record<string, any>): Promise<TenantResult> {
+  await requirePlatformAdmin(headers);
+  return ok(await backfillAccounts(db()));
 }
 
 async function createUser(headers: Record<string, any>, body: any, origin?: string): Promise<TenantResult> {
@@ -505,8 +659,7 @@ async function createUser(headers: Record<string, any>, body: any, origin?: stri
   return ok(row);
 }
 
-/** `fixed` is only for server code (never taken from a request): a reserved employee code, and an account that cannot sign in yet. */
-async function createUserInternal(actor: AuthContext, companyId: string, body: any, origin?: string, cache?: { company: CompanyDoc; roles: RoleDef[]; depts: Map<string, string> }, fixed?: { empId?: string; blocked?: boolean }) {
+async function createUserInternal(actor: AuthContext, companyId: string, body: any, origin?: string, cache?: { company: CompanyDoc; roles: RoleDef[]; depts: Map<string, string> }) {
   const name = toNameCase(str(body.name, 120));
   const email = str(body.email, 200).toLowerCase();
   if (name.length < 2) throw new AuthError(400, 'Name is required.');
@@ -537,12 +690,11 @@ async function createUserInternal(actor: AuthContext, companyId: string, body: a
     if (e?.code !== 'auth/user-not-found') throw e;
   }
 
+  await ensureSeatAvailable(companyId);
   const tempPassword = randomBytes(18).toString('base64url');
-  const user = await adminAuth().createUser({ email, password: tempPassword, displayName: name, ...(fixed?.blocked ? { disabled: true } : {}) });
+  const user = await adminAuth().createUser({ email, password: tempPassword, displayName: name });
   const ts = nowIso();
-  const reserved = fixed?.empId || '';
-  const reservedTaken = !!reserved && !(await db().collection('employees').where('companyId', '==', companyId).where('empId', '==', reserved).get()).empty;
-  const empId = reserved && !reservedTaken ? reserved : await nextEmployeeId(companyId);
+  const empId = await nextEmployeeId(companyId);
   const employee: EmployeeDoc = {
     id: user.uid,
     authUid: user.uid,
@@ -560,7 +712,7 @@ async function createUserInternal(actor: AuthContext, companyId: string, body: a
     role: 'EMPLOYEE',
     perms: [],
     authorizedModules: 'ALL',
-    active: !fixed?.blocked,
+    active: true,
     createdAt: ts,
     updatedAt: ts,
   };
@@ -590,32 +742,6 @@ async function createUserInternal(actor: AuthContext, companyId: string, body: a
     // Set when no invite went out and there is no link to share either, so the screen can say so instead of claiming success.
     inviteError: !invite && body.sendInvite !== false ? inviteError : undefined,
   };
-}
-
-/** A joiner's account that cannot sign in yet (see onboardingAccount.ts). Ordinary Employee role only, no email sent. */
-export async function createBlockedJoinerAccount(companyId: string, p: { name: string; email: string; title?: string; empId?: string }): Promise<{ uid: string; empId: string }> {
-  const system = { uid: 'system', email: '', companyId, isCompanyAdmin: true, perms: [] } as unknown as AuthContext;
-  const row = await createUserInternal(system, companyId, { name: p.name, email: p.email, title: p.title || '', roleIds: [`${companyId}_employee`], sendInvite: false }, undefined, undefined, { empId: p.empId, blocked: true });
-  return { uid: row.userId, empId: row.empId };
-}
-
-async function joinerRecord(companyId: string, uid: string): Promise<{ ref: DocumentReference; emp: EmployeeDoc }> {
-  const ref = await findEmployeeRef(uid);
-  const emp = ref ? ((await ref.get()).data() as EmployeeDoc) : null;
-  if (!ref || !emp || emp.companyId !== companyId) throw new AuthError(404, 'Employee not found.');
-  return { ref, emp };
-}
-
-export async function setJoinerActive(companyId: string, uid: string, active: boolean): Promise<void> {
-  const { ref } = await joinerRecord(companyId, uid);
-  await ref.update({ active, updatedAt: nowIso() });
-  await syncUser(uid);
-}
-
-/** Emails the set-password invitation. False when the email did not go out. */
-export async function inviteJoiner(companyId: string, uid: string, origin?: string): Promise<boolean> {
-  const { emp } = await joinerRecord(companyId, uid);
-  return (await sendInvite(emp.email, emp.name, (await loadCompany(companyId)).name, origin)).emailed;
 }
 
 /**
@@ -754,6 +880,7 @@ async function updateUser(headers: Record<string, any>, body: any, origin?: stri
   }
   const nextActive = body.active === undefined ? current.active !== false : body.active === true;
   updates.active = nextActive;
+  if (nextActive && current.active === false) await ensureSeatAvailable(companyId);
 
   const wasAdmin = current.active !== false && current.roleIds.some((r) => adminRoleIds.includes(r));
   const willBeAdmin = nextActive && nextRoleIds.some((r) => adminRoleIds.includes(r));
@@ -993,7 +1120,14 @@ async function me(headers: Record<string, any>): Promise<TenantResult> {
   if (ctx.isPlatformAdmin) return ok({ platformAdmin: true, email: ctx.email });
   if (!ctx.companyId) return fail(403, 'Your account is not linked to a company.');
   const company = await loadCompany(ctx.companyId);
-  return ok({ company: { id: company.id, name: company.name, status: company.status, modules: company.modules } });
+  // Whether the subscription has ended, and which modules the plan includes (null = all of them).
+  const { subscription } = await companyAccess(company.id);
+  return ok({
+    company: { id: company.id, name: company.name, status: company.status, modules: company.modules },
+    isCompanyAdmin: ctx.isCompanyAdmin,
+    features: subscription ? effectiveFeatures(subscription) : null,
+    ended: subscription && isExpired(subscription) ? { at: cutoffAt(subscription).toISOString(), planName: subscription.terms.name } : null,
+  });
 }
 
 // ------------------------------------------------------------------ router
@@ -1058,8 +1192,16 @@ export async function routeTenant(r: TenantRequest): Promise<TenantResult> {
     if (r.method === 'POST' && action === 'audit-trail') return await auditTrailRoute(headers, b);
 
     if (r.method === 'POST' && action === 'signup') return await signup(b, origin);
+    if (action.startsWith('billing-')) return await routeBilling({ method: r.method, action, headers, body: b }, { syncCompanyUsers });
+    if (action.startsWith('company-profile-') || action === 'company-branch-leave') {
+      return await routeCompanyProfile({ method: r.method, action, headers, body: b });
+    }
     if (r.method === 'GET' && action === 'me') return await me(headers);
     if (r.method === 'GET' && action === 'companies') return await listCompanies(headers);
+    if (r.method === 'GET' && action === 'accounts') return await listAccounts(headers);
+    const orgDeps = { syncUser: (uid: string) => syncUser(uid), nextEmployeeId };
+    const orgResult = (await routeOrgAction(r.method, action, headers, b, orgDeps)) ?? (await routeTransferAction(r.method, action, headers, b, orgDeps));
+    if (orgResult) return orgResult as TenantResult;
 
     if (r.method !== 'POST') return fail(405, 'Method not allowed.');
     switch (action) {
@@ -1067,6 +1209,9 @@ export async function routeTenant(r: TenantRequest): Promise<TenantResult> {
       case 'suspend-company': return await setCompanyStatus(headers, b, 'SUSPENDED');
       case 'update-company-modules': return await updateCompanyModules(headers, b);
       case 'delete-company': return await deleteCompany(headers, b);
+      case 'backfill-accounts': return await backfillAccountsRoute(headers);
+      case 'create-organisation': return await createOrganisation(headers, b);
+      case 'update-account': return await updateAccount(headers, b);
       case 'landing-content-save': return await saveLandingContentRoute(headers, b);
       case 'landing-content-undo': return await undoLandingContentRoute(headers);
       case 'create-user': return await createUser(headers, b, origin);

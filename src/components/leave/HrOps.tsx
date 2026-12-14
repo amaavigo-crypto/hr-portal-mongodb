@@ -43,7 +43,7 @@ export const HrPeople: React.FC<{ currentUser?: User; canAddPeople?: boolean }> 
           await load();
         }, 'Saved.')}>Save {Object.keys(dirty).length || ''} change(s)</button>
       </div>}>
-      <p className="text-[11px] text-slate-400 mb-2">CSV columns: email, location, policy, manager_email, join_date (YYYY-MM-DD), gender (F/M/O). Blank cells keep the current value.</p>
+      <p className="text-[11px] text-slate-400 mb-2">CSV columns: Email, Location, Policy, Manager Email, Join Date (YYYY-MM-DD), Gender (F/M/O). Blank cells keep the current value.</p>
       {note && <div className="mb-2"><Notice tone={note.tone === 'ok' ? 'ok' : 'error'}>{note.text}</Notice></div>}
       {importResult && <div className="mb-2"><Notice tone={importResult.errors.length ? 'info' : 'ok'}>Saved {importResult.saved}. {importResult.errors.slice(0, 5).map((e: any) => `Row ${e.row}: ${e.error}. `)}</Notice></div>}
       {canAddPeople && currentUser && (
@@ -113,7 +113,7 @@ export const HrBalances: React.FC = () => {
         </div>}
       </Card>
       <Card title="Import opening balances" subtitle="Moving from another system? Upload everyone's current balance once.">
-        <p className="text-[11px] text-slate-500 mb-2">CSV columns: email, type (code such as CL), balance. Importing again replaces the opening balance for the current leave year.</p>
+        <p className="text-[11px] text-slate-500 mb-2">CSV columns: Email, Type (code such as CL), Balance. Importing again replaces the opening balance for the current leave year.</p>
         <label className={`${btnGhost} cursor-pointer`}>Choose CSV
           <input type="file" accept=".csv" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) run(async () => {
             const r = await leaveService.importBalances(await readCsv(f));
@@ -198,7 +198,7 @@ export const HrReports: React.FC<{ canManage: boolean }> = ({ canManage }) => {
   useEffect(() => { leaveService.reportBalances().then(setBal).catch(() => undefined); }, []);
 
   const exportAtt = () => att && downloadCsv(`attendance-${month}.csv`, [
-    ['Employee ID', 'Name', 'Department', 'Present', 'Late', 'Half days', 'Leave', 'Absent', 'Incomplete', 'Holidays', 'Weekly offs', 'Loss of pay days', 'Late deduction (suggested)'],
+    ['Employee ID', 'Name', 'Department', 'Present', 'Late', 'Half Days', 'Leave', 'Absent', 'Incomplete', 'Holidays', 'Weekly Offs', 'Loss of Pay Days', 'Late Deduction (Suggested)'],
     ...att.rows.map((r: any) => [r.empId, r.name, r.department, r.present, r.late, r.halfDay, r.leave, r.absent, r.incomplete, r.holidays, r.weeklyOffs, r.lossOfPayDays, r.lateDeductionDays]),
   ]);
   const exportBal = () => bal && downloadCsv('leave-balances.csv', [
