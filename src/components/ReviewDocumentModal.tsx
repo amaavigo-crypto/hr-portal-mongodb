@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   X,
-  ShieldCheck,
   CheckCircle2,
   XCircle,
   AlertTriangle,
@@ -52,6 +51,19 @@ interface ReviewDocumentModalProps {
   onApproveSuccess: () => void;
   onRejectSuccess: () => void;
 }
+
+const POINT_TAGS: Record<PointDiffItem['type'], [string, string]> = {
+  added: ['Added', 'bg-emerald-50 text-emerald-700'],
+  modified: ['Modified', 'bg-amber-50 text-amber-700'],
+  removed: ['Removed', 'bg-rose-50 text-rose-700'],
+  unchanged: ['Unchanged', 'bg-slate-100 text-slate-500'],
+};
+
+const PointTag = ({ type }: { type: PointDiffItem['type'] }) => (
+  <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${POINT_TAGS[type][1]}`}>
+    {POINT_TAGS[type][0]}
+  </span>
+);
 
 export const ReviewDocumentModal: React.FC<ReviewDocumentModalProps> = ({
   version,
@@ -315,61 +327,54 @@ export const ReviewDocumentModal: React.FC<ReviewDocumentModalProps> = ({
     <div className="fixed inset-0 z-[70] overflow-y-auto bg-black/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4">
       <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-6xl max-h-[94vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
         {/* MODAL HEADER */}
-        <div className="bg-slate-900 text-white px-6 py-4 flex items-center justify-between border-b border-slate-800 shrink-0">
-          <div className="flex items-center space-x-3">
-            <div className="w-10 h-10 rounded-xl bg-[#6A3DE8]/20 border border-[#6A3DE8]/40 flex items-center justify-center shadow-inner">
-              <ShieldCheck className="w-6 h-6 text-[#6A3DE8]" />
+        <div className="px-6 pt-5 pb-3 flex items-start justify-between gap-4 shrink-0">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <h2 className="text-lg font-semibold text-slate-900">{version.documentTitle}</h2>
+              <span
+                className={`text-[11px] px-2 py-0.5 rounded-full font-semibold ${
+                  version.status === VersionStatus.PUBLISHED
+                    ? 'bg-emerald-50 text-emerald-700'
+                    : version.status === VersionStatus.REVISION_REQUIRED
+                    ? 'bg-rose-50 text-rose-700'
+                    : 'bg-[#6A3DE8]/10 text-[#6A3DE8]'
+                }`}
+              >
+                v{version.versionNumber} ({version.status.replace('_', ' ')})
+              </span>
             </div>
-            <div>
-              <div className="flex items-center space-x-2">
-                <span className="font-mono text-xs font-bold text-slate-200 bg-slate-800 px-2.5 py-0.5 rounded-lg border border-slate-700">
-                  {version.documentId}
-                </span>
-                <h2 className="text-lg font-bold text-white">{version.documentTitle}</h2>
-                <span
-                  className={`text-xs px-2.5 py-0.5 rounded-full font-bold border ${
-                    version.status === VersionStatus.PUBLISHED
-                      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
-                      : version.status === VersionStatus.REVISION_REQUIRED
-                      ? 'bg-rose-500/20 text-rose-300 border-rose-500/30'
-                      : 'bg-[#6A3DE8]/20 text-[#6A3DE8] border-[#6A3DE8]/30'
-                  }`}
-                >
-                  v{version.versionNumber} ({version.status.replace('_', ' ')})
-                </span>
-              </div>
-              <p className="text-xs text-slate-400 mt-0.5">
-                Submitted by <span className="text-slate-200 font-semibold">{creator.name}</span>
-                {creator.title && <span className="text-slate-400"> ({creator.title})</span>} on{' '}
-                {formatISTDate(version.createdAt)} • Comparison Baseline:{' '}
-                <span className="text-[#6A3DE8] font-semibold">
-                  {activeBaseline
-                    ? `v${activeBaseline.versionNumber} (${activeBaseline.status.replace('_', ' ')})`
-                    : 'Initial Baseline'}
-                </span>
-              </p>
-            </div>
+            <p className="text-xs text-slate-500 mt-1">
+              <span className="font-mono">{version.documentId}</span> • Submitted by{' '}
+              <span className="text-slate-700 font-medium">{creator.name}</span>
+              {creator.title && <span> ({creator.title})</span>} on {formatISTDate(version.createdAt)} • Comparison
+              Baseline:{' '}
+              <span className="text-slate-700 font-medium">
+                {activeBaseline
+                  ? `v${activeBaseline.versionNumber} (${activeBaseline.status.replace('_', ' ')})`
+                  : 'Initial Baseline'}
+              </span>
+            </p>
           </div>
 
-          <div className="flex items-center space-x-2">
+          <div className="flex items-center gap-1 shrink-0">
             <button
               id="btn-download-review-version"
               onClick={handleDownloadVersion}
               disabled={isDownloading}
-              className="inline-flex items-center space-x-1.5 text-xs font-semibold text-slate-200 hover:text-white bg-slate-800 hover:bg-slate-700 px-3 py-2 rounded-xl transition-all border border-slate-700 cursor-pointer disabled:opacity-60 shadow-xs"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 border border-slate-200 px-3 py-2 rounded-lg cursor-pointer disabled:opacity-60"
               title={`Download Version v${version.versionNumber} (${version.fileName || 'PDF'})`}
             >
               {isDownloading ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin text-[#6A3DE8]" />
               ) : (
-                <Download className="w-3.5 h-3.5 text-slate-300" />
+                <Download className="w-3.5 h-3.5" />
               )}
               <span>Download v{version.versionNumber}</span>
             </button>
 
             <button
               onClick={onClose}
-              className="text-slate-400 hover:text-white p-2 rounded-xl hover:bg-slate-800 transition-colors"
+              className="text-slate-400 hover:text-slate-900 p-2 rounded-lg hover:bg-slate-100"
             >
               <X className="w-5 h-5" />
             </button>
@@ -413,35 +418,25 @@ export const ReviewDocumentModal: React.FC<ReviewDocumentModalProps> = ({
         )}
 
         {/* METADATA & HASH VERIFICATION BAR */}
-        <div className="bg-slate-50 px-6 py-2.5 border-b border-slate-200 flex flex-wrap items-center justify-between text-xs text-slate-600 shrink-0 gap-2">
-          <div className="flex items-center space-x-4">
-            <div>
-              <span className="text-slate-500">Category:</span> <span className="font-semibold text-slate-800">{master?.category}</span>
+        <dl className="px-6 pb-3 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-x-4 gap-y-2 text-xs shrink-0">
+          {[
+            ['Category', master?.category],
+            ['Department', master?.departmentName],
+            ['Confidentiality', master?.confidentiality],
+            ['Revised Effective Date', formatDDMMYYYY(version.effectiveFrom || version.createdAt)],
+            ['Re-review Date', formatDDMMYYYY(version.reviewDueDate, '1 Year')],
+            ['Acknowledgement', master?.acknowledgementRequired ? 'Mandatory' : 'Optional'],
+          ].map(([label, value]) => (
+            <div key={label} className="min-w-0">
+              <dt className="text-[11px] text-slate-400">{label}</dt>
+              <dd className="font-medium text-slate-800">{value}</dd>
             </div>
-            <div>
-              <span className="text-slate-500">Department:</span> <span className="font-semibold text-slate-800">{master?.departmentName}</span>
-            </div>
-            <div>
-              <span className="text-slate-500">Confidentiality:</span> <span className="font-semibold text-slate-800">{master?.confidentiality}</span>
-            </div>
-            <div>
-              <span className="text-slate-500">Revised Effective Date:</span>{' '}
-              <span className="font-bold text-[#6A3DE8] font-mono">{formatDDMMYYYY(version.effectiveFrom || version.createdAt)}</span>
-            </div>
-            <div>
-              <span className="text-slate-500">Re-review Date:</span>{' '}
-              <span className="font-bold text-slate-800 font-mono">{formatDDMMYYYY(version.reviewDueDate, '1 Year')}</span>
-            </div>
-            <div>
-              <span className="text-slate-500">Acknowledgement:</span>{' '}
-              <span className="font-semibold text-slate-800">{master?.acknowledgementRequired ? 'Mandatory' : 'Optional'}</span>
-            </div>
-          </div>
-        </div>
+          ))}
+        </dl>
 
         {/* NAVIGATION TABS */}
-        <div className="bg-white border-b border-slate-200 px-6 pt-3 flex items-center justify-between shrink-0">
-          <div className="flex space-x-4">
+        <div className="border-b border-slate-200 px-6 pt-1 flex items-center justify-between shrink-0 overflow-x-auto">
+          <div className="flex space-x-6 whitespace-nowrap">
             <button
               id="tab-side-by-side"
               onClick={() => setActiveTab('sideBySide')}
@@ -489,7 +484,7 @@ export const ReviewDocumentModal: React.FC<ReviewDocumentModalProps> = ({
         </div>
 
         {/* MAIN COMPARISON CONTENT CONTAINER */}
-        <div className="flex-1 overflow-y-auto p-6 bg-slate-50">
+        <div className="flex-1 overflow-y-auto px-6 py-4 bg-slate-50">
           {loading ? (
             <div className="py-20 text-center text-slate-500">
               <Clock className="w-8 h-8 mx-auto mb-2 animate-spin text-[#6A3DE8]" />
@@ -501,16 +496,15 @@ export const ReviewDocumentModal: React.FC<ReviewDocumentModalProps> = ({
               {activeTab === 'sideBySide' && (
                 <div className="space-y-4">
                   {/* Baseline Header Notice & Comparison Target Selector */}
-                  <div className="bg-white border border-slate-200 rounded-xl p-3 text-xs text-slate-700 flex flex-wrap items-center justify-between shadow-2xs gap-3">
-                    <div className="flex items-center space-x-2.5">
-                      <Info className="w-4 h-4 text-[#6A3DE8] shrink-0" />
-                      <span className="font-semibold text-slate-900">Comparing against:</span>
+                  <div className="text-xs text-slate-600 flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2">
+                      <span>Comparing against:</span>
                       {candidateBaselines.length > 1 ? (
                         <select
                           id="select-comparison-baseline"
                           value={selectedBaselineId}
                           onChange={(e) => setSelectedBaselineId(e.target.value)}
-                          className="bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1 text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#6A3DE8]/30 focus:border-[#6A3DE8] cursor-pointer"
+                          className="bg-white border border-slate-200 rounded-lg px-2.5 py-1 text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#6A3DE8]/30 cursor-pointer"
                         >
                           {candidateBaselines.map((b) => {
                             const isPrevDraft = b.id === version.previousVersionId;
@@ -524,62 +518,24 @@ export const ReviewDocumentModal: React.FC<ReviewDocumentModalProps> = ({
                           })}
                         </select>
                       ) : (
-                        <span>
-                          <strong>v{activeBaseline?.versionNumber || '1.0'} ({activeBaseline?.status?.replace('_', ' ') || 'Initial'})</strong>
-                        </span>
+                        <strong className="text-slate-900">
+                          v{activeBaseline?.versionNumber || '1.0'} ({activeBaseline?.status?.replace('_', ' ') || 'Initial'})
+                        </strong>
                       )}
-                    </div>
-
-                    <div className="flex items-center space-x-3 text-slate-500 font-mono text-xs">
-                      {/* View Mode Switcher */}
-                      <div className="flex items-center space-x-1 bg-slate-100 p-1 rounded-xl font-sans font-semibold">
-                        <button
-                          id="btn-mode-cards"
-                          onClick={() => setSideBySideMode('cards')}
-                          className={`px-2.5 py-1 rounded-lg text-xs transition-all cursor-pointer ${
-                            sideBySideMode === 'cards'
-                              ? 'bg-white text-[#6A3DE8] font-bold shadow-2xs'
-                              : 'text-slate-600 hover:text-slate-900'
-                          }`}
-                        >
-                          Point-by-Point View
-                        </button>
-                        <button
-                          id="btn-mode-lines"
-                          onClick={() => setSideBySideMode('lines')}
-                          className={`px-2.5 py-1 rounded-lg text-xs transition-all cursor-pointer ${
-                            sideBySideMode === 'lines'
-                              ? 'bg-white text-[#6A3DE8] font-bold shadow-2xs'
-                              : 'text-slate-600 hover:text-slate-900'
-                          }`}
-                        >
-                          Line Code Table
-                        </button>
-                      </div>
-
+                      <span className="text-slate-300">|</span>
                       <span>
                         Similarity: <strong className="text-slate-900">{comparison?.statistics.similarityPercentage}%</strong>
                       </span>
                     </div>
-                  </div>
 
-                  {/* POINT CARDS SIDE BY SIDE VIEW */}
-                  {sideBySideMode !== 'lines' ? (
-                    <div className="space-y-4">
-                      {/* Sub-filter Bar */}
-                      <div className="bg-white p-3 rounded-xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-                        <div className="font-bold text-slate-900 flex items-center space-x-2">
-                          <Split className="w-4 h-4 text-[#6A3DE8]" />
-                          <span>Full Document Side-by-Side Comparison with Point Highlights</span>
-                        </div>
-                        <div className="flex items-center space-x-1 bg-slate-100 p-1 rounded-xl font-semibold shrink-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {sideBySideMode !== 'lines' && (
+                        <div className="flex items-center gap-1 bg-slate-200/60 p-1 rounded-lg">
                           <button
                             id="btn-sb-filter-all"
                             onClick={() => setSummaryFilter('all')}
-                            className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer ${
-                              summaryFilter === 'all'
-                                ? 'bg-white text-slate-900 font-bold shadow-2xs'
-                                : 'text-slate-600 hover:text-slate-900'
+                            className={`px-2.5 py-1 rounded-md cursor-pointer ${
+                              summaryFilter === 'all' ? 'bg-white text-slate-900 font-semibold shadow-2xs' : 'text-slate-600 hover:text-slate-900'
                             }`}
                           >
                             All Document Points ({pointDiffs.length})
@@ -587,104 +543,102 @@ export const ReviewDocumentModal: React.FC<ReviewDocumentModalProps> = ({
                           <button
                             id="btn-sb-filter-[#6A3DE8]"
                             onClick={() => setSummaryFilter('modified')}
-                            className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer ${
-                              summaryFilter === 'modified'
-                                ? 'bg-white text-[#6A3DE8] font-bold shadow-2xs'
-                                : 'text-slate-600 hover:text-slate-900'
+                            className={`px-2.5 py-1 rounded-md cursor-pointer ${
+                              summaryFilter === 'modified' ? 'bg-white text-slate-900 font-semibold shadow-2xs' : 'text-slate-600 hover:text-slate-900'
                             }`}
                           >
                             Changed Points ({pointDiffs.filter((p) => p.type !== 'unchanged').length})
                           </button>
                         </div>
+                      )}
+                      <div className="flex items-center gap-1 bg-slate-200/60 p-1 rounded-lg">
+                        {([['cards', 'btn-mode-cards', 'Point-by-Point View'], ['lines', 'btn-mode-lines', 'Line Code Table']] as const).map(
+                          ([mode, id, label]) => (
+                            <button
+                              key={mode}
+                              id={id}
+                              onClick={() => setSideBySideMode(mode)}
+                              className={`px-2.5 py-1 rounded-md cursor-pointer ${
+                                sideBySideMode === mode ? 'bg-white text-[#6A3DE8] font-semibold shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                              }`}
+                            >
+                              {label}
+                            </button>
+                          )
+                        )}
                       </div>
+                    </div>
+                  </div>
 
-                      {/* Point Cards */}
+                  {/* POINT CARDS SIDE BY SIDE VIEW */}
+                  {sideBySideMode !== 'lines' ? (
+                    <div className="bg-white border border-slate-200 rounded-xl divide-y divide-slate-100">
                       {pointDiffs
                         .filter((p) => (summaryFilter === 'modified' ? p.type !== 'unchanged' : true))
-                        .map((pt, idx) => (
-                          <div key={`sb-card-${pt.id || idx}`} className="border border-slate-200 rounded-2xl overflow-hidden bg-white shadow-2xs">
-                            {/* Point Card Top Header */}
-                            <div className="bg-slate-900 text-white px-4 py-2.5 flex items-center justify-between text-xs font-bold">
-                              <div className="flex items-center space-x-2">
-                                <span className="bg-[#6A3DE8] px-2.5 py-0.5 rounded text-[11px] font-extrabold uppercase text-white">
-                                  {pt.pointNumber}
+                        .map((pt, idx) => {
+                          // A new or removed point has only one side, so it gets one column.
+                          const oneSided = pt.type === 'added' || pt.type === 'removed';
+                          const text = pt.type === 'removed' ? pt.oldText : pt.newText;
+                          const titleOnly = oneSided && text?.trim() === pt.title?.trim();
+                          return (
+                            <div key={`sb-card-${pt.id || idx}`} className="px-4 py-3 text-xs">
+                              <div className="flex items-center gap-3">
+                                <span className="w-16 shrink-0 text-[11px] text-slate-400">{pt.pointNumber}</span>
+                                <span className={`flex-1 min-w-0 font-semibold text-slate-900 ${pt.type === 'removed' ? 'line-through' : ''}`}>
+                                  {pt.title}
                                 </span>
-                                <span className="text-slate-200 truncate max-w-lg">{pt.title}</span>
-                              </div>
-                              <div>
-                                {pt.type === 'modified' && (
-                                  <span className="bg-amber-500/20 text-amber-300 border border-amber-500/40 px-2 py-0.5 rounded text-[10px] uppercase tracking-wider font-semibold">
-                                    Point Modified
-                                  </span>
-                                )}
-                                {pt.type === 'added' && (
-                                  <span className="bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 px-2 py-0.5 rounded text-[10px] uppercase tracking-wider font-semibold">
-                                    New Point Added
-                                  </span>
-                                )}
-                                {pt.type === 'removed' && (
-                                  <span className="bg-rose-500/20 text-rose-300 border border-rose-500/40 px-2 py-0.5 rounded text-[10px] uppercase tracking-wider font-semibold">
-                                    Point Removed
-                                  </span>
-                                )}
-                                {pt.type === 'unchanged' && (
-                                  <span className="bg-slate-800 text-slate-400 border border-slate-700 px-2 py-0.5 rounded text-[10px] uppercase tracking-wider font-medium">
-                                    Unchanged Point
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-
-                            {/* Side-by-Side Paragraph Comparison Grid */}
-                            <div className="grid grid-cols-1 md:grid-cols-2 text-xs divide-y md:divide-y-0 md:divide-x divide-slate-200">
-                              {/* Left Column: Baseline */}
-                              <div className={`p-4 ${pt.type === 'removed' ? 'bg-rose-50/40' : pt.type === 'modified' ? 'bg-amber-50/20' : 'bg-slate-50/50'}`}>
-                                <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-2 flex items-center justify-between">
-                                  <span>BASELINE (v{activeBaseline?.versionNumber || '1.0'})</span>
-                                  {pt.type === 'removed' && <span className="text-rose-600 font-semibold">[Removed]</span>}
-                                </div>
-                                <div className="text-slate-700 leading-relaxed font-sans whitespace-pre-wrap">
-                                  {pt.oldWords && pt.oldWords.length > 0 ? (
-                                    pt.oldWords.map((w, wi) =>
-                                      w.isRemoved ? (
-                                        <span key={wi} className="bg-rose-100 text-rose-800 line-through font-medium px-0.5 rounded">
-                                          {w.text}
-                                        </span>
-                                      ) : (
-                                        <span key={wi}>{w.text}</span>
-                                      )
-                                    )
-                                  ) : (
-                                    <span className="text-slate-400 italic">{pt.oldText}</span>
-                                  )}
-                                </div>
+                                <PointTag type={pt.type} />
                               </div>
 
-                              {/* Right Column: New Revision */}
-                              <div className={`p-4 ${pt.type === 'added' ? 'bg-emerald-50/40' : pt.type === 'modified' ? 'bg-brand-50/40' : 'bg-white'}`}>
-                                <div className="text-[11px] font-bold text-[#6A3DE8] uppercase tracking-wider mb-2 flex items-center justify-between">
-                                  <span>NEW REVISION (v{version.versionNumber})</span>
-                                  {pt.type === 'added' && <span className="text-emerald-600 font-semibold">[Added]</span>}
-                                </div>
-                                <div className="text-slate-900 leading-relaxed font-sans whitespace-pre-wrap">
-                                  {pt.newWords && pt.newWords.length > 0 ? (
-                                    pt.newWords.map((w, wi) =>
-                                      w.isAdded ? (
-                                        <span key={wi} className="bg-brand-200/90 text-slate-900 font-bold px-0.5 rounded">
-                                          {w.text}
-                                        </span>
+                              {oneSided ? (
+                                !titleOnly && (
+                                  <p className="mt-1.5 ml-19 text-slate-600 leading-relaxed whitespace-pre-wrap">{text}</p>
+                                )
+                              ) : (
+                                <div className="mt-2 ml-19 grid grid-cols-1 md:grid-cols-2 gap-2">
+                                  <div className="rounded-lg bg-slate-50 p-3">
+                                    <div className="text-[11px] text-slate-400 mb-1">
+                                      Baseline (v{activeBaseline?.versionNumber || '1.0'})
+                                    </div>
+                                    <div className="text-slate-700 leading-relaxed whitespace-pre-wrap">
+                                      {pt.oldWords && pt.oldWords.length > 0 ? (
+                                        pt.oldWords.map((w, wi) =>
+                                          w.isRemoved ? (
+                                            <span key={wi} className="bg-rose-100 text-rose-800 line-through rounded">
+                                              {w.text}
+                                            </span>
+                                          ) : (
+                                            <span key={wi}>{w.text}</span>
+                                          )
+                                        )
                                       ) : (
-                                        <span key={wi}>{w.text}</span>
-                                      )
-                                    )
-                                  ) : (
-                                    <span className="text-slate-400 italic">{pt.newText}</span>
-                                  )}
+                                        <span className="text-slate-400 italic">{pt.oldText}</span>
+                                      )}
+                                    </div>
+                                  </div>
+                                  <div className="rounded-lg bg-slate-50 p-3">
+                                    <div className="text-[11px] text-slate-400 mb-1">New revision (v{version.versionNumber})</div>
+                                    <div className="text-slate-900 leading-relaxed whitespace-pre-wrap">
+                                      {pt.newWords && pt.newWords.length > 0 ? (
+                                        pt.newWords.map((w, wi) =>
+                                          w.isAdded ? (
+                                            <span key={wi} className="bg-emerald-100 text-emerald-900 rounded">
+                                              {w.text}
+                                            </span>
+                                          ) : (
+                                            <span key={wi}>{w.text}</span>
+                                          )
+                                        )
+                                      ) : (
+                                        <span className="text-slate-400 italic">{pt.newText}</span>
+                                      )}
+                                    </div>
+                                  </div>
                                 </div>
-                              </div>
+                              )}
                             </div>
-                          </div>
-                        ))}
+                          );
+                        })}
                     </div>
                   ) : (
                     /* Line-by-line table view */
@@ -753,57 +707,46 @@ export const ReviewDocumentModal: React.FC<ReviewDocumentModalProps> = ({
 
               {/* TAB 2: CHANGE SUMMARY & HIGHLIGHTS */}
               {activeTab === 'summary' && (
-                <div className="space-y-6">
+                <div className="space-y-4">
                   {/* CREATOR CHANGE SUMMARY CARD */}
-                  <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
-                    <div className="flex items-center justify-between mb-2">
-                      <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center space-x-2">
-                        <Sparkles className="w-4 h-4 text-[#6A3DE8]" />
-                        <span>Creator Change Summary & Justification</span>
-                      </h3>
-                      <span className="text-[11px] font-mono text-slate-500">
-                        Authored by: <strong className="text-slate-900">{creator.name}</strong>
-                      </span>
+                  <div className="bg-white p-4 rounded-xl border border-slate-200">
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                      <h3 className="text-sm font-semibold text-slate-900">Creator Change Summary & Justification</h3>
+                      <span className="text-[11px] text-slate-400">Authored by: {creator.name}</span>
                     </div>
-                    <p className="text-sm text-slate-800 bg-slate-50 p-4 rounded-xl border border-slate-200 leading-relaxed font-medium">
+                    <p className="text-sm text-slate-700 leading-relaxed">
                       {version.changeSummary || 'No explicit change summary submitted.'}
                     </p>
                   </div>
 
                   {/* EXECUTIVE CONCISE 5-6 LINES CHANGE SUMMARY */}
-                  <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs">
-                    <div className="mb-4 pb-3 border-b border-slate-200 flex items-center justify-between">
-                      <div>
-                        <h4 className="text-sm font-bold text-slate-900 flex items-center space-x-2">
-                          <Sparkles className="w-4 h-4 text-[#6A3DE8]" />
-                          <span>Executive Version Transition Summary (v{activeBaseline?.versionNumber || '1.0'} → v{version.versionNumber})</span>
-                        </h4>
-                        <p className="text-xs text-slate-500 mt-0.5">
-                          High-level point-by-point summary highlighting key policy alterations between baseline and new revision.
-                        </p>
-                      </div>
-                      <span className="bg-brand-50 text-[#6A3DE8] border border-brand-200 text-[11px] font-bold px-2.5 py-1 rounded-lg">
+                  <div className="bg-white border border-slate-200 rounded-xl">
+                    <div className="px-4 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                      <h4 className="text-sm font-semibold text-slate-900">
+                        Executive Version Transition Summary (v{activeBaseline?.versionNumber || '1.0'} → v{version.versionNumber})
+                      </h4>
+                      <span className="text-[11px] text-slate-500">
                         {pointDiffs.filter((p) => p.type !== 'unchanged').length} Point Change(s) Detected
                       </span>
                     </div>
 
-                    <div className="space-y-2.5">
+                    <div className="divide-y divide-slate-100">
                       {pointDiffs.filter((p) => p.type !== 'unchanged').length === 0 ? (
-                        <div className="p-4 bg-slate-50 rounded-xl text-center text-xs text-slate-500">
+                        <div className="p-4 text-center text-xs text-slate-500">
                           No text changes detected between version {activeBaseline?.versionNumber || '1.0'} and v{version.versionNumber}.
                         </div>
                       ) : (
                         pointDiffs
                           .filter((p) => p.type !== 'unchanged')
                           .map((pt, idx) => (
-                            <div key={`exec-sum-${pt.id || idx}`} className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 flex items-start space-x-3 text-xs leading-relaxed">
-                              <span className="bg-[#6A3DE8] text-white font-extrabold text-[11px] px-2 py-0.5 rounded shrink-0">
-                                {pt.pointNumber}
-                              </span>
-                              <div className="flex-1">
-                                <span className="font-bold text-slate-900">{pt.title}: </span>
-                                <span className="text-slate-800 font-medium">{pt.summaryText}</span>
+                            <div key={`exec-sum-${pt.id || idx}`} className="px-4 py-2.5 flex items-start gap-3 text-xs leading-relaxed">
+                              <span className="w-16 shrink-0 text-[11px] text-slate-400">{pt.pointNumber}</span>
+                              <div className="flex-1 min-w-0">
+                                <div className="font-semibold text-slate-900">{pt.title}</div>
+                                {/* For new or removed points the text only repeats the title and tag. */}
+                                {pt.type === 'modified' && <div className="text-slate-600">{pt.summaryText}</div>}
                               </div>
+                              <PointTag type={pt.type} />
                             </div>
                           ))
                       )}
@@ -892,19 +835,19 @@ export const ReviewDocumentModal: React.FC<ReviewDocumentModalProps> = ({
         </div>
 
         {/* DECISION ACTION BAR (Sticky Bottom) */}
-        <div className="bg-slate-900 text-white px-6 py-4 border-t border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-3 shrink-0">
+        <div className="bg-white px-6 py-3 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3 shrink-0">
           {/* USER CONTEXT / ROLE BADGE */}
           {isApprover ? (
-            <div className="text-xs text-slate-400">
-              Approver: <span className="font-semibold text-white">{currentUser.name}</span> ({currentUser.title || 'HR Policy & Governance Lead'})
+            <div className="text-xs text-slate-500">
+              Approver: <span className="font-semibold text-slate-800">{currentUser.name}</span> ({currentUser.title || 'HR Policy & Governance Lead'})
             </div>
           ) : (
-            <div className="flex items-center space-x-2 text-xs text-slate-400">
-              <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-slate-800 text-amber-400 border border-slate-700">
+            <div className="flex items-center space-x-2 text-xs text-slate-500">
+              <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-50 text-amber-700">
                 {currentUser.role === UserRole.CREATOR ? 'HR Author View' : 'Read-Only View'}
               </span>
               <span>
-                Logged in as: <strong className="text-white">{currentUser.name}</strong> ({currentUser.title || currentUser.role})
+                Logged in as: <strong className="text-slate-800">{currentUser.name}</strong> ({currentUser.title || currentUser.role})
               </span>
             </div>
           )}
@@ -913,7 +856,7 @@ export const ReviewDocumentModal: React.FC<ReviewDocumentModalProps> = ({
           {isApprover ? (
             isAlreadyDecided ? (
               <div className="flex items-center space-x-3 w-full sm:w-auto justify-end">
-                <span className="inline-flex items-center space-x-1.5 bg-slate-800 text-slate-300 border border-slate-700 font-semibold px-4 py-2 rounded-xl text-xs">
+                <span className="inline-flex items-center space-x-1.5 bg-slate-100 text-slate-600 font-semibold px-4 py-2 rounded-lg text-xs">
                   <Lock className="w-3.5 h-3.5 text-slate-400" />
                   <span>Decision Finalized ({version.status.replace('_', ' ')})</span>
                 </span>
@@ -930,7 +873,7 @@ export const ReviewDocumentModal: React.FC<ReviewDocumentModalProps> = ({
                 <button
                   id="btn-open-permanent-reject-modal"
                   onClick={() => setShowPermanentRejectModal(true)}
-                  className="inline-flex items-center space-x-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 hover:text-rose-800 border border-rose-300 font-semibold px-4 py-2.5 rounded-xl text-sm transition-colors shadow-xs cursor-pointer"
+                  className="inline-flex items-center space-x-1.5 text-rose-600 hover:bg-rose-50 font-semibold px-4 py-2 rounded-lg text-sm transition-colors cursor-pointer"
                 >
                   <Ban className="w-4 h-4 text-rose-600" />
                   <span>Reject</span>
@@ -939,7 +882,7 @@ export const ReviewDocumentModal: React.FC<ReviewDocumentModalProps> = ({
                 <button
                   id="btn-open-reject-modal"
                   onClick={() => setShowRejectModal(true)}
-                  className="inline-flex items-center space-x-1.5 bg-white hover:bg-slate-100 text-slate-900 border border-slate-300 font-semibold px-4 py-2.5 rounded-xl text-sm transition-colors shadow-xs cursor-pointer"
+                  className="inline-flex items-center space-x-1.5 hover:bg-slate-50 text-slate-800 border border-slate-200 font-semibold px-4 py-2 rounded-lg text-sm transition-colors cursor-pointer"
                 >
                   <RotateCcw className="w-4 h-4 text-slate-500" />
                   <span>Request Revisions</span>
@@ -948,7 +891,7 @@ export const ReviewDocumentModal: React.FC<ReviewDocumentModalProps> = ({
                 <button
                   id="btn-open-approve-confirm"
                   onClick={() => setShowApproveConfirm(true)}
-                  className="inline-flex items-center space-x-2 bg-[#6A3DE8] hover:bg-[#5243BE] text-white font-bold px-6 py-2.5 rounded-xl text-sm transition-all shadow-md shadow-[#6A3DE8]/20 cursor-pointer"
+                  className="inline-flex items-center space-x-2 bg-[#6A3DE8] hover:bg-[#5243BE] text-white font-semibold px-5 py-2 rounded-lg text-sm transition-colors cursor-pointer"
                 >
                   <Check className="w-4 h-4 stroke-[3]" />
                   <span>Approve & Auto-Publish</span>
@@ -958,7 +901,7 @@ export const ReviewDocumentModal: React.FC<ReviewDocumentModalProps> = ({
           ) : (
             /* NON-APPROVER (HR CREATOR) - NO REJECT / APPROVE BUTTONS CAN EVER BE SHOWN */
             <div className="flex items-center space-x-3 w-full sm:w-auto justify-end">
-              <div className="flex items-center space-x-2 text-xs text-slate-400 bg-slate-800/80 px-3.5 py-1.5 rounded-xl border border-slate-700">
+              <div className="flex items-center space-x-2 text-xs text-slate-500 bg-slate-50 px-3.5 py-1.5 rounded-lg">
                 <Lock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                 <span>
                   {version.status === VersionStatus.IN_REVIEW
