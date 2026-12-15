@@ -87,8 +87,12 @@ async function perform(cid: string, a: ApplicationDoc, action: RuleAction, compa
   } catch (e: any) { return { text: `Email to ${to.name} failed: ${e?.message || 'error'}.`, ok: false, emails: 0 }; }
 }
 
+export const quickRulesEnabled = () => String(process.env.QUICK_RULES_ENABLED || '').trim().toLowerCase() === 'true';
+
 /** Runs every rule that is on against one application. Never throws: an application must always be saved. */
 export async function quickRulesHook(cid: string, applicationId: string): Promise<void> {
+  // Quick rules are retired from the Hiring screens; they run only where QUICK_RULES_ENABLED=true is set. Saved rules are kept.
+  if (!quickRulesEnabled()) return;
   try {
     const rules = (await listItems(cid, 'quickRule')).filter((r) => r.status === 'ON').sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
     if (!rules.length) return;

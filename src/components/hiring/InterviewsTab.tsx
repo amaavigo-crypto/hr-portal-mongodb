@@ -1,3 +1,4 @@
+import { Pager, newestFirst, usePaged } from '../common/Pager';
 import React, { useEffect, useRef, useState } from 'react';
 import { pipelineService } from '../../services/pipelineService';
 import { Card, EmptyState, Field, Notice, btnGhost, btnPrimary, input, useRunner } from '../leave/ui';
@@ -133,7 +134,11 @@ export const InterviewsTab: React.FC<{ onChanged?: () => void }> = ({ onChanged 
   const manager = !!list.data?.manager;
   const [filter, setFilter] = useState('all');
   const [query, setQuery] = useState('');
-  const shown = items.filter(i => (i.id === focus || ((filter === 'all' || i.status === filter) && (!query || String(i.candidateName+' '+i.positionTitle+' '+i.round).toLowerCase().includes(query.toLowerCase())))));
+  const matching = newestFirst(items.filter(i => (i.id === focus || ((filter === 'all' || i.status === filter) && (!query || String(i.candidateName+' '+i.positionTitle+' '+i.round).toLowerCase().includes(query.toLowerCase()))))), (i) => i.startIso);
+  // An interview opened from a link always shows first, so it is on page 1.
+  const ordered = focus ? [...matching.filter((i) => i.id === focus), ...matching.filter((i) => i.id !== focus)] : matching;
+  const pg = usePaged(ordered, 10, `${filter}|${query}`);
+  const shown = pg.shown;
   const refresh = async () => { await list.reload(); onChanged?.(); };
 
   return (
@@ -143,7 +148,7 @@ export const InterviewsTab: React.FC<{ onChanged?: () => void }> = ({ onChanged 
       {missing && <Notice tone="warn">That interview is not in your list. You may have been taken off it, or you are signed in with a different account.</Notice>}
       {!list.loading && items.length === 0 && <EmptyState title="No interviews" text={manager ? 'Schedule one from a candidate.' : 'Interviews you are asked to take will show here.'} />}
       <div className="flex flex-wrap gap-2"><input className="h-9 min-w-[200px] flex-1 rounded-lg border border-slate-200 px-3 text-sm" aria-label="Search interviews" placeholder="Search candidate or role" value={query} onChange={e=>setQuery(e.target.value)}/><select className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-sm" aria-label="Interview status" value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">All statuses</option><option value="SCHEDULED">Scheduled</option><option value="COMPLETED">Completed</option><option value="CANCELLED">Cancelled</option></select></div>
-      {shown.length===0 && items.length>0 && <p className="text-sm text-slate-500">No interviews match these filters.</p>}
+      {ordered.length===0 && items.length>0 && <p className="text-sm text-slate-500">No interviews match these filters.</p>}
       {shown.map((i) => (
         <div key={i.id} ref={i.id === focus ? focusRef : undefined}>
         <Card className={i.id === focus ? 'ring-2 ring-[#6A3DE8]/50' : ''} title={`${i.round}: ${i.candidateName}`} subtitle={`${i.positionTitle} - ${when(i.startIso)} - ${i.mode}${i.location ? ` - ${i.location}` : ''}`}
@@ -168,6 +173,7 @@ export const InterviewsTab: React.FC<{ onChanged?: () => void }> = ({ onChanged 
         </Card>
         </div>
       ))}
+      <Pager p={pg} noun="interviews" />
     </div>
   );
 };

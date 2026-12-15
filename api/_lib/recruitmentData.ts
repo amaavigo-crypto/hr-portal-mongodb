@@ -9,6 +9,7 @@
  *   applications          one document per application
  *   recruitmentSettings   one document per company: webhook id and key, allowed websites, employee id prefix
  */
+import { STATUS_OPTIONS } from '../../shared/hiringStage.js';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { adminDb } from './firebaseAdmin.js';
 import { toNameCase } from '../../shared/nameCase.js';
@@ -27,7 +28,8 @@ export function usesLegacySource(companyId: string | null | undefined): boolean 
 
 // ------------------------------------------------------------------ types
 
-export const APPLICATION_STAGES = ['New Applicant', 'Shortlisted', 'Interview Scheduled', 'Interviewed', 'Selected', 'On Hold', 'Rejected'] as const;
+/** The statuses HR can pick, in pipeline order (see shared/hiringStage.ts for how they map to stages). */
+export const APPLICATION_STAGES = STATUS_OPTIONS;
 
 export type ApplicationSource = 'WEBHOOK' | 'MANUAL' | 'CSV' | 'REFERRAL' | 'CAREERS';
 

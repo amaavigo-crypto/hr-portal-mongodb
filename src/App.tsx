@@ -74,7 +74,6 @@ const PerformanceModule = lazyPage(() => import('./components/PerformanceModule'
 const TasksModule = lazyPage(() => import('./components/TasksModule').then((m) => m.TasksModule));
 const WellbeingModule = lazyPage(() => import('./components/WellbeingModule').then((m) => m.WellbeingModule));
 const HrbpModule = lazyPage(() => import('./components/HrbpModule').then((m) => m.HrbpModule));
-const ApplicationsModule = lazyPage(() => import('./components/ApplicationsModule').then((m) => m.ApplicationsModule));
 const LeaveModule = lazyPage(() => import('./components/LeaveModule').then((m) => m.LeaveModule));
 const PayrollModule = lazyPage(() => import('./components/PayrollModule').then((m) => m.PayrollModule));
 const PeopleModule = lazyPage(() => import('./components/PeopleModule').then((m) => m.PeopleModule));

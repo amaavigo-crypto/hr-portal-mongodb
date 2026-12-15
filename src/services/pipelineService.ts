@@ -22,6 +22,7 @@ export const pipelineService = {
   refJobs: () => get('ref-jobs'),
   refSubmit: (b: unknown) => post('ref-submit', b),
   refList: () => get('ref-list'),
+  refInvite: (b: { requisitionId: string; email: string; name?: string; note?: string }) => post('ref-invite', b),
   // candidates
   board: () => get('pipe-board'),
   candidate: (applicationId: string) => get('cand-detail', { applicationId }),

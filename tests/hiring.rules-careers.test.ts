@@ -1,3 +1,4 @@
+process.env.QUICK_RULES_ENABLED = 'true'; // quick rules are off unless switched on
 /** Quick rules and the public careers page. */
 import assert from 'node:assert/strict';
 import { __useFakeAdmin } from '../api/_lib/firebaseAdmin.ts';

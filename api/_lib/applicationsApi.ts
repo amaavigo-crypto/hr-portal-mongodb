@@ -7,11 +7,14 @@
  *
  * Shared by server.ts (Express) and the Vercel handlers in api/applications and api/apply.
  */
+import { emailCandidate, logEvent, timelineFor } from './candidateEvents.js';
+import { uploadedResume } from './resumeFiles.js';
 import { AuthError, authErrorResponse, requirePermission, type AuthContext } from './authContext.js';
 import {
   APPLICATION_STAGES,
   createApplication,
   deleteApplication,
+  getApplication,
   getCompanyName,
   getSettings,
   importApplications,
@@ -49,6 +52,7 @@ const ok = (json: Record<string, any> = {}, status = 200): Result => ({ status, 
 const fail = (status: number, error: string, headers?: Record<string, string>): Result => ({ status, json: { success: false, error }, headers });
 const s = (v: unknown) => (v === undefined || v === null ? '' : String(v)).trim();
 
+const MAX_BULK = 200;
 const MAX_IMPORT_ROWS = 500;
 
 function appBase(origin?: string): string {
@@ -80,7 +84,7 @@ function needCompany(ctx: AuthContext): string {
 export async function routeApplications(r: ApplicationsRequest): Promise<Result> {
   try {
     const body = r.body && typeof r.body === 'object' ? r.body : {};
-    const viewing = r.action === 'list' || r.action === 'stages';
+    const viewing = r.action === 'list' || r.action === 'stages' || r.action === 'timeline';
     const ctx = viewing ? await requirePermission(r.headers, 'talent.view', 'app.manage') : await requirePermission(r.headers, 'app.manage');
     const companyId = needCompany(ctx);
     const legacy = usesLegacySource(companyId);
@@ -113,6 +117,11 @@ export async function routeApplications(r: ApplicationsRequest): Promise<Result>
       return ok({ legacy: false, items });
     }
 
+    if (r.action === 'timeline' && r.method === 'GET') {
+      const id = s((r as any).query?.applicationId ?? body.applicationId);
+      return ok({ items: await timelineFor(companyId, id) });
+    }
+
     if (r.action === 'settings' && r.method === 'GET') {
       if (legacy) return ok({ legacy: true });
       const { settings, secret } = await ensureSettings(companyId, await getCompanyName(companyId));
@@ -120,6 +129,46 @@ export async function routeApplications(r: ApplicationsRequest): Promise<Result>
     }
 
     if (r.method !== 'POST') return fail(405, 'Method not allowed.');
+    // Notes, emails and stage moves also work for candidates copied in from the legacy website.
+    const who = ctx.email || 'HR';
+    if (r.action === 'note') {
+      const text = s(body.text).slice(0, 2000);
+      if (!text) return fail(400, 'Write a note first.');
+      if (!(await getApplication(companyId, s(body.applicationId)))) return fail(404, 'Application not found.');
+      await logEvent(companyId, s(body.applicationId), 'note', text, who);
+      return ok();
+    }
+    if (r.action === 'bulk') {
+      const ids: string[] = Array.isArray(body.ids) ? [...new Set(body.ids.map((x: unknown) => s(x)).filter(Boolean))].slice(0, MAX_BULK) as string[] : [];
+      if (!ids.length) return fail(400, 'Pick at least one candidate.');
+      const status = s(body.status).slice(0, 40);
+      const subject = s(body.emailSubject).slice(0, 200);
+      const text = typeof body.emailBody === 'string' ? body.emailBody.slice(0, 8000) : '';
+      const reason = s(body.reason).slice(0, 300);
+      if (body.remove) {
+        if (legacy) return fail(409, 'Candidates from the website cannot be deleted here.');
+      } else if (!status && !(subject && text)) return fail(400, 'Choose a stage or write an email.');
+      if (status === 'Rejected' && body.requireReason !== false && !reason) return fail(400, 'Pick a reason for the rejection.');
+      let done = 0, emailed = 0, failed = 0;
+      for (const id of ids) {
+        try {
+          if (body.remove) { if (await deleteApplication(companyId, id)) done++; else failed++; continue; }
+          if (status) {
+            const before = await getApplication(companyId, id);
+            if (!before) { failed++; continue; }
+            if (before.status !== status) {
+              await updateApplication(companyId, id, { status });
+              await logEvent(companyId, id, 'stage', `Status changed from ${before.status || 'New Applicant'} to ${status}${reason ? ` (reason: ${reason})` : ''}.`, who);
+              try { await (await import('./flowApi.js')).flowAdvanceHook(companyId, id); } catch { /* the daily job catches up */ }
+            }
+          }
+          if (subject && text && (await emailCandidate(companyId, id, subject, text, who))) emailed++;
+          done++;
+        } catch { failed++; }
+      }
+      return ok({ done, emailed, failed });
+    }
+
     if (legacy && r.action !== 'noop') {
       return fail(409, 'This company still reads candidates from the Amaavigo website, so applications are not managed here.');
     }
@@ -139,8 +188,12 @@ export async function routeApplications(r: ApplicationsRequest): Promise<Result>
       case 'add': {
         const { value, error } = normalizeApplicationInput(body);
         if (!value) return fail(400, error || 'Invalid application.');
-        const res = await createApplication(companyId, value, 'MANUAL');
-        return ok({ ...res });
+        const others = (await listApplications(companyId)).filter((a) => a.designation.toLowerCase() !== value.designation.toLowerCase()
+          && ((value.email && a.email.toLowerCase() === value.email.toLowerCase()) || (value.mobile && a.mobile && a.mobile.replace(/\D/g, '').slice(-10) === value.mobile.replace(/\D/g, '').slice(-10))));
+        const file = uploadedResume(companyId, body.resume);
+        if (file.error) return fail(400, file.error);
+        const res = await createApplication(companyId, value, 'MANUAL', file.prepare ? { prepare: file.prepare } : {});
+        return ok({ ...res, alsoAppliedFor: others.map((a) => a.designation).slice(0, 5) });
       }
       case 'import': {
         const rows = Array.isArray(body.rows) ? body.rows : [];
@@ -149,11 +202,16 @@ export async function routeApplications(r: ApplicationsRequest): Promise<Result>
         return ok(await importApplications(companyId, rows, 'CSV'));
       }
       case 'update': {
+        const prev = body.status !== undefined ? await getApplication(companyId, s(body.id)) : null;
         const done = await updateApplication(companyId, s(body.id), {
           status: body.status,
           interviewDate: body.interviewDate,
           interviewComment: body.interviewComment,
         });
+        if (done && prev && body.status && prev.status !== body.status) {
+          await logEvent(companyId, s(body.id), 'stage', `Status changed from ${prev.status || 'New Applicant'} to ${s(body.status)}.`, who);
+          try { await (await import('./flowApi.js')).flowAdvanceHook(companyId, s(body.id)); } catch { /* the daily job catches up */ }
+        }
         return done ? ok() : fail(404, 'Application not found.');
       }
       case 'delete': {

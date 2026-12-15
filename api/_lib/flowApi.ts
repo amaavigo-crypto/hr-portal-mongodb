@@ -263,7 +263,7 @@ async function stateRoute(ctx: AuthContext): Promise<Res> {
   const pub = (f: FlowDoc | null) => (f ? clean(f) : null);
   const runs = mgr ? (await listItems(cid, 'flowRun')) as RunDoc[] : [];
   const counts: Record<string, number> = {};
-  for (const r of runs) counts[r.status] = (counts[r.status] || 0) + 1;
+  for (const r of runs) if (!(r as any).removed) counts[r.status] = (counts[r.status] || 0) + 1;
   const myOpen = (await listItems(cid, 'flowTask')).filter((t) => t.ownerUid === ctx.uid && t.status === 'OPEN').length;
   const familyViews = fams.map((f) => {
     const mine = all.filter((x) => fam(x) === f.familyId && !x.adjusted);
@@ -346,6 +346,20 @@ async function activate(ctx: AuthContext, b: any): Promise<Res> {
   const problems = validateFlow(d);
   for (const s of d.steps) {
     if (s.ownerUid && !staff.some((p) => p.uid === s.ownerUid)) problems.push({ stepId: s.id, message: `Step ${d.steps.indexOf(s) + 1} (${s.title}): ${s.ownerName || 'the chosen person'} is no longer an active employee. Choose someone else.` });
+  }
+  // An app-given test step sends each applicant the test for their job. Publishing without those tests leaves applicants stuck later.
+  if (d.steps.some((s) => s.type === 'test' && isAiTest(s))) {
+    const fams = await families(cid);
+    const me = fams.find((f) => f.familyId === fid);
+    let jobs: string[] = me && !me.isDefault ? me.designations : [];
+    if (!me || me.isDefault) {
+      const taken = new Set(fams.filter((f) => !f.isDefault && !f.retired).flatMap((f) => f.designations.map(designationKey)));
+      const snap = await db().collection('requisitions').where('companyId', '==', cid).where('status', '==', 'JOB_OPEN').get();
+      jobs = [...new Set(snap.docs.map((x: any) => String(x.get('positionTitle') || '').trim()).filter((t: string) => t && !taken.has(designationKey(t))))] as string[];
+    }
+    const missing = await (await import('./skillTestApi.js')).designationsWithoutTest(cid, jobs.slice(0, 50));
+    const step = d.steps.find((s) => s.type === 'test' && isAiTest(s))!;
+    if (missing.length) problems.push({ stepId: step.id, message: `Step ${d.steps.indexOf(step) + 1} (${step.title}): no test has been made yet for ${missing.slice(0, 4).map((m) => `"${m}"`).join(', ')}${missing.length > 4 ? ` and ${missing.length - 4} more` : ''}. Open the step and make the test for each job.` });
   }
   if (problems.length) {
     // The screen shows only the error text, so the reasons go into it (up to 5), not just into `problems`.
@@ -849,7 +863,7 @@ async function runsRoute(ctx: AuthContext, q: any): Promise<Res> {
   const flowCache = new Map<string, FlowDoc | null>();
   const getFlow = async (id: string) => { if (!flowCache.has(id)) flowCache.set(id, toFlow(await getItem(cid, id, 'flow'))); return flowCache.get(id)!; };
   const tasks = await listItems(cid, 'flowTask');
-  let runs = (await listItems(cid, 'flowRun')) as RunDoc[];
+  let runs = ((await listItems(cid, 'flowRun')) as RunDoc[]).filter((r) => !(r as any).removed);
   const want = str(q.status, 20);
   if (want) runs = runs.filter((r) => r.status === want);
   runs.sort((a, b) => (a.status === 'STUCK' ? -1 : 0) - (b.status === 'STUCK' ? -1 : 0) || String(b.updatedAt).localeCompare(String(a.updatedAt)));
@@ -919,6 +933,24 @@ async function checkNow(ctx: AuthContext, b: any): Promise<Res> {
   let n = 0;
   for (const r of runs) { if (FINAL.includes(r.status)) continue; await advanceRun(cid, r.id); n++; }
   return ok({ checked: n, enrolled });
+}
+
+/** Removes applicants from the "requiring attention" list. Anyone still moving is taken out of the flow first. The record is kept (and they are not pulled back in). */
+async function runRemove(ctx: AuthContext, b: any): Promise<Res> {
+  const cid = ctx.companyId!;
+  const ids: string[] = Array.isArray(b.runIds) ? [...new Set(b.runIds.map((x: unknown) => str(x, 200)).filter(Boolean))].slice(0, 200) as string[] : [];
+  if (!ids.length) return fail(400, 'Pick at least one applicant.');
+  const who = await whoIs(ctx);
+  let removed = 0;
+  for (const id of ids) {
+    const run = await loadRun(cid, id);
+    if (!run) continue;
+    if (!FINAL.includes(run.status)) { run.status = 'STOPPED'; run.stuckReason = ''; log(run, run.stepId, 'HR removed this applicant from the flow list.', who); await closeTasks(cid, run.id, 'CANCELLED'); }
+    if (run.status === 'STOPPED') await persist(run);
+    await mutateRun(run.id, (f) => { (f as any).removed = true; (f as any).removedBy = who; });
+    removed++;
+  }
+  return ok({ removed });
 }
 
 async function runAction(ctx: AuthContext, b: any): Promise<Res> {
@@ -1030,6 +1062,7 @@ const ROUTES: Record<string, Route> = {
   'flow-enroll': { method: 'POST', who: 'manage', run: (c, b) => enrollRoute(c, b) },
   'flow-check-now': { method: 'POST', who: 'manage', run: (c, b) => checkNow(c, b) },
   'flow-run-action': { method: 'POST', who: 'manage', run: (c, b) => runAction(c, b) },
+  'flow-run-remove': { method: 'POST', who: 'manage', run: (c, b) => runRemove(c, b) },
   'flow-my-tasks': { method: 'GET', who: 'anyone', run: (c, _b, q) => myTasks(c, q) },
   'flow-task-decide': { method: 'POST', who: 'anyone', run: (c, b) => taskDecide(c, b) },
   'flow-task-done': { method: 'POST', who: 'anyone', run: (c, b) => taskMarkDone(c, b) },

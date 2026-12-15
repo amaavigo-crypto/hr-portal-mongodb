@@ -5,21 +5,15 @@ import { pipelineService } from '../../services/pipelineService';
 import { subscribeToRequisitions } from '../../services/requisitionService';
 import { Requisition } from '../../types';
 import { useLoad } from '../common/loadUi';
+import { STAGES as SHARED_STAGES, stageFromStatus } from '../../../shared/hiringStage';
 
 export const PERIODS = [{ days: 7, label: 'Last 7 Days' }, { days: 30, label: 'Last 30 Days' }, { days: 90, label: 'Last 90 Days' }, { days: 0, label: 'All time' }];
 
-/** Which board column a candidate sits in. Rejected candidates are not on the board. */
-export const stageOf = (status: string): number | null => {
-  const s = String(status || '').toLowerCase();
-  if (s.includes('reject')) return null;
-  if (s.includes('joining') || s.includes('joined') || s.includes('hired')) return 4;
-  if (s.includes('offer') || s.includes('selected')) return 3;
-  if (s.includes('interview')) return 2;
-  if (s.includes('screen')) return 1;
-  return 0;
-};
+/** Which board column a candidate sits in (null = rejected). Uses the stage the server worked out when present. */
+export const stageOf = (status: string): number | null => stageFromStatus(status);
+export const stageOfRow = (r: { stage?: number | null; status?: string }): number | null => (r.stage !== undefined ? r.stage : stageFromStatus(r.status));
 /** The board columns, left to right. */
-export const STAGES = ['Applied', 'Screening', 'Interview', 'Offer', 'Joined'];
+export const STAGES = [...SHARED_STAGES] as string[];
 
 const ago = (iso?: string) => {
   if (!iso) return '';
@@ -50,8 +44,8 @@ export const usePipelineData = (days: number, refreshKey: number): PipelineData 
   const rows = days ? all.filter((r) => !r.createdAt || now - new Date(r.createdAt).getTime() <= span) : all;
   const pct = (cur: number, prev: number) => (prev > 0 ? Math.round(((cur - prev) / prev) * 100) : null);
   const stageTrend = (n: number) => pct(
-    all.filter((r) => stageOf(r.status) === n && inWindow(r.createdAt, now - span, now + 1)).length,
-    all.filter((r) => stageOf(r.status) === n && inWindow(r.createdAt, now - 2 * span, now - span)).length);
+    all.filter((r) => stageOfRow(r) === n && inWindow(r.createdAt, now - span, now + 1)).length,
+    all.filter((r) => stageOfRow(r) === n && inWindow(r.createdAt, now - 2 * span, now - span)).length);
   const trend = days ? {
     candidates: pct(all.filter((r) => inWindow(r.createdAt, now - span, now + 1)).length, all.filter((r) => inWindow(r.createdAt, now - 2 * span, now - span)).length),
     reqs: pct(reqs.filter((r) => inWindow(r.publishedAt || r.createdAt, now - span, now + 1)).length, reqs.filter((r) => inWindow(r.publishedAt || r.createdAt, now - 2 * span, now - span)).length),
@@ -79,7 +73,7 @@ export const PipelineBoard: React.FC<{ d: PipelineData; onOpenCandidate: (id: st
   const depts = useMemo(() => Array.from(new Set(d.rows.map((r) => deptOfRole.get(String(r.designation || '').toLowerCase())).filter(Boolean))).sort() as string[], [d.rows, deptOfRole]);
   const sources = useMemo(() => Array.from(new Set(d.rows.map((r) => r.source).filter(Boolean))).sort() as string[], [d.rows]);
 
-  const shown = d.rows.filter((r) => stageOf(r.status) !== null
+  const shown = d.rows.filter((r) => stageOfRow(r) !== null
     && (!role || r.designation === role)
     && (!dept || deptOfRole.get(String(r.designation || '').toLowerCase()) === dept)
     && (!source || r.source === source)
@@ -100,7 +94,7 @@ export const PipelineBoard: React.FC<{ d: PipelineData; onOpenCandidate: (id: st
       <div className="flex items-center justify-between"><h3 className="font-semibold text-slate-900">Candidate pipeline</h3><span className="text-xs text-slate-500">{shown.length} candidates</span></div>
       <div className="flex gap-3 overflow-x-auto pb-2" aria-label="Candidates by stage">
         {STAGES.map((stage, i) => {
-          const list = shown.filter((r) => stageOf(r.status) === i);
+          const list = shown.filter((r) => stageOfRow(r) === i).sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
           return (
             <section key={stage} className={`hx-stage hx-stage-${i} flex min-w-[205px] flex-1 flex-col rounded-xl border p-2`}>
               <header className="flex items-center justify-between px-1.5 py-1.5">
@@ -116,6 +110,8 @@ export const PipelineBoard: React.FC<{ d: PipelineData; onOpenCandidate: (id: st
                         <Avatar name={r.name || '?'} />
                         <div className="min-w-0"><div className="truncate text-[13px] font-semibold text-[#16181d]">{r.name}</div><div className="truncate text-xs text-[#5c626d]">{r.designation || '—'}</div></div>
                       </div>
+                      {/on.?hold/i.test(r.status || '') && <span className="mt-2 inline-block rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800">On hold</span>}
+                      {r.runStatus === 'STUCK' && <span className="ml-1 mt-2 inline-block rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-700">Flow stuck</span>}
                       {r.tags?.length > 0 && <div className="mt-2 flex flex-wrap gap-1">{r.tags.map((t: string) => <span key={t} className="rounded-full bg-[#F1EFFC] px-2 py-0.5 text-[11px] font-semibold text-[#3F3393]">{t}</span>)}</div>}
                       <div className="mt-2.5 flex items-center gap-1.5 text-xs text-[#5c626d]">
                         {i >= 3 ? <><CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#05603a]" /><span className="truncate">{r.status}</span></>

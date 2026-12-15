@@ -55,6 +55,16 @@ const isHr = (ctx: AuthContext) => ctx.isCompanyAdmin || MANAGE_PERMS.some((p) =
 
 export interface Question { id: string; q: string; options: string[]; answer: number; topic?: string }
 
+/** Designations (of the ones given) that have no app-given test yet. */
+export async function designationsWithoutTest(cid: string, designations: string[]): Promise<string[]> {
+  const out: string[] = [];
+  for (const d of designations) {
+    const t = await getItem(cid, testId(cid, d), 'skillTest');
+    if (!((t?.questions || []) as unknown[]).length) out.push(d);
+  }
+  return out;
+}
+
 const testId = (cid: string, designation: string) => `stest_${cid}_${createHash('sha1').update(designationKey(designation)).digest('hex').slice(0, 12)}`.replace(/[^a-zA-Z0-9_-]/g, '_');
 
 /** Keeps only well-formed questions. `strict` (HR typing them in) reports the first bad one instead of dropping it. */

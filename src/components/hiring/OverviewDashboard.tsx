@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Briefcase, CheckCircle2, Handshake, UserCheck, Users } from 'lucide-react';
 import { Requisition } from '../../types';
-import { stageOf, usePipelineData } from './PipelineBoard';
+import { stageOfRow, usePipelineData } from './PipelineBoard';
 import { Avatar } from '../home/parts';
 
 const TONES = {
@@ -88,9 +88,9 @@ export const OverviewDashboard: React.FC<{ refreshKey: number; days: number; onO
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5" aria-label="Hiring summary">
         <Tile label="Open Requisitions" value={openReqs} tone="purple" Icon={Briefcase} trend={d.trend.reqs} />
         {boardOk && <Tile label="Total Applications" value={d.loading && !rows.length ? '—' : rows.length} tone="blue" Icon={Users} trend={d.trend.candidates} />}
-        {boardOk && <Tile label="Interviews" value={rows.filter((r) => stageOf(r.status) === 2).length} tone="green" Icon={CheckCircle2} trend={d.trend.interviews} />}
-        {boardOk && <Tile label="Offers" value={rows.filter((r) => stageOf(r.status) === 3).length} tone="orange" Icon={Handshake} trend={d.trend.offers} />}
-        {boardOk && <Tile label="Joined" value={rows.filter((r) => stageOf(r.status) === 4).length} tone="blue" Icon={UserCheck} trend={d.trend.joined} />}
+        {boardOk && <Tile label="Interviews" value={rows.filter((r) => stageOfRow(r) === 2).length} tone="green" Icon={CheckCircle2} trend={d.trend.interviews} />}
+        {boardOk && <Tile label="Offers" value={rows.filter((r) => stageOfRow(r) === 3).length} tone="orange" Icon={Handshake} trend={d.trend.offers} />}
+        {boardOk && <Tile label="Joined" value={rows.filter((r) => stageOfRow(r) === 4).length} tone="blue" Icon={UserCheck} trend={d.trend.joined} />}
       </section>
 
       <OpenRequisitions reqs={d.reqs} rows={d.all} onViewAll={onOpenRequisitions} />

@@ -10,6 +10,7 @@ import {CareersPublicPage} from './components/CareersPublicPage.tsx';
 import {BookingPage} from './components/BookingPage.tsx';
 import {FeedbackLinkPage} from './components/FeedbackLinkPage.tsx';
 import {SetPasswordPage} from './components/SetPasswordPage.tsx';
+import {ReferralApplyPage} from './components/ReferralApplyPage.tsx';
 import './index.css';
 import {watchForStaleBuild} from './utils/staleBuild';
 
@@ -32,6 +33,8 @@ const isCareersPage = new URLSearchParams(window.location.search).has('careers')
 // Interview booking page for candidates: /?book=<token>. Outside interviewers' feedback page: /?feedback=<token>.
 const isBookingPage = new URLSearchParams(window.location.search).has('book');
 const isFeedbackPage = new URLSearchParams(window.location.search).has('feedback');
+// A friend referred by an employee applies here: /?refer=<token>.
+const isReferralPage = new URLSearchParams(window.location.search).has('refer');
 
 // "Give feedback" link in an interviewer's email (/?interview=<id>): remembered here so it survives signing in.
 const interviewLink = new URLSearchParams(window.location.search).get('interview') || '';
@@ -49,6 +52,6 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    {isSetPassword ? <SetPasswordPage /> : isCandidateUpload ? <CandidateUploadPage /> : isOfferPage ? <OfferResponsePage /> : isScreenPage ? <ScreeningLinkPage /> : isTestPage ? <SkillTestPage /> : isCareersPage ? <CareersPublicPage /> : isBookingPage ? <BookingPage /> : isFeedbackPage ? <FeedbackLinkPage /> : <App />}
+    {isSetPassword ? <SetPasswordPage /> : isCandidateUpload ? <CandidateUploadPage /> : isOfferPage ? <OfferResponsePage /> : isScreenPage ? <ScreeningLinkPage /> : isTestPage ? <SkillTestPage /> : isCareersPage ? <CareersPublicPage /> : isBookingPage ? <BookingPage /> : isFeedbackPage ? <FeedbackLinkPage /> : isReferralPage ? <ReferralApplyPage /> : <App />}
   </StrictMode>,
 );

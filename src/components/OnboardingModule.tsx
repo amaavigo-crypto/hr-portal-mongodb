@@ -146,10 +146,11 @@ export const OnboardingModule: React.FC<{ currentUser: User }> = ({ currentUser 
   }
 
   const d = detail;
+  // Newest first: latest joining date on top, then the most recently added.
   const visibleItems = items.filter((it) => {
     const matchesQuery = !query || `${it.name} ${it.employeeId} ${it.designation} ${it.email}`.toLowerCase().includes(query.toLowerCase());
     return matchesQuery && (stageFilter === 'ALL' || it.status === stageFilter);
-  });
+  }).sort((a: any, b: any) => String(b.onboardingDate || '').localeCompare(String(a.onboardingDate || '')) || String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
   const countStatus = (statuses: string[]) => items.filter((it) => statuses.includes(it.status)).length;
   const metrics = [
     { label: 'New joiners', value: items.length, tone: 'bg-brand-50', icon: 'bg-brand-100 text-brand-600', Icon: UserPlus },

@@ -15,7 +15,7 @@ import { authErrorResponse, requireActiveTenant, type AuthContext } from './auth
 import { createApplication, listApplications, normalizeApplicationInput, rateLimited } from './recruitmentData.js';
 import { MANAGE_PERMS, getItem, listItems, newId, putItem, whoIs, type Item, type PipeRequest } from './pipelineApi.js';
 import { signStorageToken } from './storageToken.js';
-import { readResumeFile, saveResumeFile, validResumeToken } from './resumeFiles.js';
+import { readResumeFile, resumeKind, saveResumeFile, validResumeToken } from './resumeFiles.js';
 import { textFromResumeBuffer } from './aiScoring.js';
 import { DEFAULT_SOURCE, MAX_RESUME_BYTES, RETENTION_CHOICES, consentText, toSlug, toSourceLabel } from '../../shared/careers.js';
 
@@ -134,13 +134,6 @@ async function publicGet(r: PipeRequest): Promise<Res> {
     companyName: hit.company.name, logo: hit.company.logo, headline: hit.page.headline, intro: hit.page.intro, jobs,
     consent: consentText(hit.company.name, hit.page.retentionMonths), formToken: formToken(hit.page.slug, nowMs()),
   });
-}
-
-function resumeKind(buf: Buffer, name: string): { mime: string; ext: string } | null {
-  if (/\.pdf$/i.test(name) && buf.subarray(0, 5).toString('latin1') === '%PDF-') return { mime: 'application/pdf', ext: 'pdf' };
-  // A .docx is a zip file that contains a word/ folder; its file names are readable without unpacking.
-  if (/\.docx$/i.test(name) && buf[0] === 0x50 && buf[1] === 0x4b && buf.includes('word/')) return { mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', ext: 'docx' };
-  return null;
 }
 
 async function takeDailyQuota(cid: string): Promise<boolean> {

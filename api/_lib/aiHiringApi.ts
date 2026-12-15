@@ -102,8 +102,12 @@ async function aiResume(ctx: AuthContext, b: any): Promise<Result> {
   const text = read.text || [extraction.summary, `Skills: ${extraction.skills.join(', ')}`, ...extraction.history.map((j) => `${j.role} at ${j.company} ${j.from} to ${j.to}`), ...extraction.projects, ...extraction.certifications].join('\n');
   await putItem({ id: priorResume?.id || newId(), companyId: cid, kind: 'resume', applicationId: a.id, text: text.slice(0, 20000), facts: extractResumeFacts(text, required), extractedAt: savedAt, via: source });
   const upd: Record<string, any> = {};
-  if (a.totalExperienceYears === undefined && extraction.yearsExperience !== null) upd.totalExperienceYears = extraction.yearsExperience;
-  if (a.employersCount === undefined && analysis.jobs > 0) upd.employersCount = analysis.jobs;
+  // Fill only what HR has not typed in already.
+  const empty = (v: unknown) => v === undefined || v === null || v === '' || v === 0;
+  if (empty(a.totalExperienceYears) && extraction.yearsExperience !== null) upd.totalExperienceYears = extraction.yearsExperience;
+  if (empty(a.employersCount) && analysis.jobs > 0) upd.employersCount = analysis.jobs;
+  const edu = extraction.education[0];
+  if (empty((a as any).qualification) && edu && (edu.degree || edu.institute)) upd.qualification = [edu.degree, edu.institute].filter(Boolean).join(', ').slice(0, 200);
   if (Object.keys(upd).length) await db().collection('applications').doc(a.id).update({ ...upd, updatedAt: savedAt });
   return ok({ extraction, analysis, source, cached: !!res.cached, appliedToScore: Object.keys(upd) });
 }

@@ -24,6 +24,7 @@
  *   hdash                                                               founder hiring dashboard (analyticsApi.ts)
  *   followup-*                                                          automatic reminders, off until switched on (followUpApi.ts)
  *   qrule-*                                                             quick rules for new applications (quickRulesApi.ts)
+ *   ref-invite, ref-invite-get, ref-invite-submit                       refer by email: the friend applies through a private link (referralInviteApi.ts)
  *   careers-state, careers-save, careers-public-*, careers-resume-file  public careers page, off until published (careersPageApi.ts)
  *   flow-*                                                              hiring flow builder: custom steps from applicant to onboarding, tasks, stuck applicants (flowApi.ts)
  *   offer-*, hcost-*                                                    salary approval, offer pack, acceptance, hiring costs (offerApi.ts)
@@ -52,6 +53,7 @@ import { routeBooking, sweepBookings } from './bookingApi.js';
 import { routeHiringUpdates } from './hiringUpdatesApi.js';
 import { routeMeetLink } from './meetLinkApi.js';
 import { routeCareersPage } from './careersPageApi.js';
+import { routeReferralInvite } from './referralInviteApi.js';
 import { sweepOffers } from './offerApi.js';
 import { sweepProbation, sweepQuarterly } from './talentCycleApi.js';
 import { sendDueReminders } from './interviewApi.js';
@@ -175,6 +177,8 @@ export async function routeHiring(r: HiringRequest): Promise<HiringResult> {
   if (updates) return updates;
   const meetLink = await routeMeetLink(pipe);
   if (meetLink) return meetLink;
+  const refInvite = await routeReferralInvite(pipe);
+  if (refInvite) return refInvite;
   const careersPage = await routeCareersPage(pipe);
   if (careersPage) return careersPage;
   const stest = await routeSkillTest(pipe);

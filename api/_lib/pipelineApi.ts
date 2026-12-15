@@ -208,7 +208,9 @@ async function refSubmit(ctx: AuthContext, b: any): Promise<Result> {
   const { value, error } = normalizeApplicationInput({ name: b.name, email: b.email, mobile: b.mobile, designation: req.positionTitle, resume_url: b.resumeUrl, message: b.note, requisition_id: req.id });
   if (!value) return fail(400, error || 'Candidate details are not valid.');
   if (value.email.toLowerCase() === ctx.email.toLowerCase()) return fail(400, 'You cannot refer yourself.');
-  const res = await createApplication(cid, { ...value, requisitionId: req.id }, 'REFERRAL');
+  const file = (await import('./resumeFiles.js')).uploadedResume(cid, b.resume);
+  if (file.error) return fail(400, file.error);
+  const res = await createApplication(cid, { ...value, requisitionId: req.id }, 'REFERRAL', file.prepare ? { prepare: file.prepare } : {});
   const who = await whoIs(ctx);
   // Remember who referred: on the application and as its own record so the referrer can follow it.
   await db().collection('applications').doc(res.id).update({ referredByName: who, updatedAt: nowIso() });
@@ -228,6 +230,11 @@ async function refList(ctx: AuthContext): Promise<Result> {
     const a = await getApplication(cid, r.applicationId);
     // A referrer sees the stage, never the interview notes or scores.
     out.push({ id: r.id, candidateName: r.candidateName, positionTitle: r.positionTitle, referrerName: r.referrerName, createdAt: r.createdAt, stage: a?.status || 'Removed' });
+  }
+  // Invites sent by email that the friend has not used yet.
+  for (const x of await (await import('./referralInviteApi.js')).pendingInvites(cid, canSeeAll ? null : ctx.uid)) {
+    const late = Date.parse(String(x.expiresAt || '')) < Date.now();
+    out.push({ id: x.id, candidateName: x.name || x.email, positionTitle: x.positionTitle, referrerName: x.referrerName, createdAt: x.createdAt, stage: x.status === 'EMAIL_FAILED' ? 'Email failed' : late ? 'Invite expired' : 'Invited' });
   }
   out.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
   return ok({ items: out, all: canSeeAll });
@@ -289,6 +296,10 @@ async function resumeExtract(ctx: AuthContext, b: any): Promise<Result> {
   const facts = extractResumeFacts(read.text, skillList(req?.keySkills));
   const it: Item = { id: prior?.id || newId(), companyId: cid, kind: 'resume', applicationId: a.id, text: read.text.slice(0, 20000), facts, extractedAt: nowIso() };
   await putItem(it);
+  // Without AI the rule-based reader still knows the years mentioned; fill them if HR has not.
+  if ((a.totalExperienceYears === undefined || a.totalExperienceYears === 0) && typeof (facts as any).years === 'number' && (facts as any).years > 0) {
+    await db().collection('applications').doc(a.id).update({ totalExperienceYears: (facts as any).years, updatedAt: nowIso() });
+  }
   // Quick rules that look at the resume could not decide until now.
   await (await import('./quickRulesApi.js')).quickRulesHook(cid, a.id);
   return ok({ facts, characters: read.text.length });

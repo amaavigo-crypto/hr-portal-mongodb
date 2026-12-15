@@ -1,5 +1,6 @@
-import React, { useMemo, useState } from 'react';
-import { AlertTriangle, RefreshCw, UserPlus } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Pager, newestFirst, usePaged } from '../common/Pager';
+import { AlertTriangle, RefreshCw, Trash2, UserPlus } from 'lucide-react';
 import { Card, Drawer, Notice, btnGhost, btnPrimary, input, niceDate, useRunner } from '../leave/ui';
 import { Loading, Pill, useLoad } from '../common/loadUi';
 import { flowService, type FlowRunRow, type FlowState } from '../../services/flowService';
@@ -84,7 +85,8 @@ const Enroll: React.FC<{ open: boolean; onClose: () => void; inFlow: Set<string>
 
 /** Where every applicant is in the flow, who they are waiting for, and what to do about the stuck ones. */
 export const FlowRuns: React.FC<{ people: FlowState['people']; onChanged?: () => void }> = ({ people, onChanged }) => {
-  const [filter, setFilter] = useState('');
+  // This screen is "Needs attention": it opens on the stuck applicants when there are any.
+  const [filter, setFilter] = useState<string | null>(null);
   const [flowF, setFlowF] = useState('');
   const { data, error, loading, reload } = useLoad(() => flowService.runs(), []);
   const { busy, note, setNote, run } = useRunner();
@@ -93,8 +95,30 @@ export const FlowRuns: React.FC<{ people: FlowState['people']; onChanged?: () =>
   const rows = data?.items || [];
   const counts = useMemo(() => rows.reduce<Record<string, number>>((m, r) => ({ ...m, [r.status]: (m[r.status] || 0) + 1 }), {}), [rows]);
   const flowNames = [...new Set(rows.map((r) => r.flowName))].sort();
-  const shown = rows.filter((r) => (!filter || r.status === filter) && (!flowF || r.flowName === flowF));
+  const f = filter ?? ((counts.STUCK || 0) > 0 ? 'STUCK' : '');
+  // Stuck applicants first, then the newest.
+  const matching = useMemo(() => {
+    const list = newestFirst(rows.filter((r) => (!f || r.status === f) && (!flowF || r.flowName === flowF)), (r) => r.updatedAt || r.since);
+    return [...list.filter((r) => r.status === 'STUCK'), ...list.filter((r) => r.status !== 'STUCK')];
+  }, [rows, f, flowF]);
+  const pg = usePaged(matching, 10, `${f}|${flowF}`);
+  const shown = pg.shown;
+  const [picked, setPicked] = useState<Set<string>>(new Set());
   const refresh = () => { onChanged?.(); reload(); };
+  // Something fixed elsewhere (a test made, a person added) clears a stuck applicant: check them all once when the screen opens.
+  const checked = useRef(false);
+  useEffect(() => {
+    if (checked.current || !data || !(counts.STUCK || 0)) return;
+    checked.current = true;
+    flowService.checkNow().then(() => refresh()).catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data]);
+  const ids = [...picked].filter((id) => rows.some((r) => r.id === id));
+  const allOnPage = shown.length > 0 && shown.every((r) => picked.has(r.id));
+  const remove = (list: string[]) => {
+    if (!list.length || !window.confirm(`Remove ${list.length} applicant${list.length === 1 ? '' : 's'} from this list? Anyone still in the flow is taken out of it. Their candidate record is kept.`)) return;
+    run(async () => { const r = await flowService.removeRuns(list); setPicked(new Set()); refresh(); setNote({ tone: 'ok', text: `Removed ${r.removed}.` }); });
+  };
   if (loading && !data) return <Loading loading />;
   if (error && !data) return <Loading error={error} />;
   return (
@@ -110,7 +134,7 @@ export const FlowRuns: React.FC<{ people: FlowState['people']; onChanged?: () =>
       {(counts.STUCK || 0) > 0 && <p className="text-[13px] font-semibold text-[#b42318]">{counts.STUCK} applicant{counts.STUCK === 1 ? ' needs' : 's need'} you. They are at the top.</p>}
       <div className="flex flex-wrap gap-2">
         {FILTERS.map((f) => (
-          <button key={f.key} onClick={() => setFilter(f.key)} aria-pressed={filter === f.key} className={`h-8 cursor-pointer rounded-full border px-3 text-[13px] ${filter === f.key ? 'border-[#4C3EB0] bg-[#F1EFFC] font-semibold text-[#3F3393]' : 'border-[#dfe1e5] text-[#3d434d] hover:border-[#4C3EB0]'}`}>
+          <button key={f.key} onClick={() => setFilter(f.key)} aria-pressed={(filter ?? (counts.STUCK ? 'STUCK' : '')) === f.key} className={`h-8 cursor-pointer rounded-full border px-3 text-[13px] ${(filter ?? (counts.STUCK ? 'STUCK' : '')) === f.key ? 'border-[#4C3EB0] bg-[#F1EFFC] font-semibold text-[#3F3393]' : 'border-[#dfe1e5] text-[#3d434d] hover:border-[#4C3EB0]'}`}>
             {f.label} {f.key ? `(${counts[f.key] || 0})` : `(${rows.length})`}
           </button>
         ))}
@@ -120,13 +144,20 @@ export const FlowRuns: React.FC<{ people: FlowState['people']; onChanged?: () =>
           <select className={`${input} !w-auto`} value={flowF} onChange={(e) => setFlowF(e.target.value)}><option value="">All flows</option>{flowNames.map((n) => <option key={n} value={n}>{n}</option>)}</select>
         </label>
       )}
-      {shown.length === 0 ? (
-        <Card><p className="text-sm text-slate-500 text-center py-6">{rows.length === 0 ? 'Nobody is in the flow yet. New applicants join it automatically once you publish a flow.' : 'Nobody here.'}</p></Card>
+      {matching.length > 0 && (
+        <div className={`flex flex-wrap items-center gap-2 rounded-lg px-2 py-1.5 text-xs ${ids.length ? 'bg-rose-50' : ''}`}>
+          <label className="flex items-center gap-2 text-slate-600"><input type="checkbox" checked={allOnPage} onChange={(e) => setPicked((p) => { const n = new Set(p); shown.forEach((r) => (e.target.checked ? n.add(r.id) : n.delete(r.id))); return n; })} /> Select this page</label>
+          {ids.length > 0 && <><span className="font-semibold text-rose-800">{ids.length} selected</span><button className={btnGhost} disabled={busy} onClick={() => remove(ids)}><Trash2 className="w-3.5 h-3.5" />Remove from list</button><button className="text-slate-600 underline" onClick={() => setPicked(new Set())}>Clear</button></>}
+        </div>
+      )}
+      {matching.length === 0 ? (
+        <Card><p className="text-sm text-slate-500 text-center py-6">{rows.length === 0 ? 'Nobody is in the flow yet. New applicants join it automatically once you publish a flow.' : f === 'STUCK' ? 'Nobody needs you right now.' : 'Nobody here.'}</p></Card>
       ) : (
         <ul className="divide-y divide-[#eef0f2] border-y border-[#eef0f2]">
           {shown.map((r) => (
             <li key={r.id} className={`px-2 py-3.5 ${r.status === 'STUCK' ? 'shadow-[inset_3px_0_0_#b42318] pl-4' : ''}`}>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <input type="checkbox" aria-label={`Select ${r.candidateName}`} checked={picked.has(r.id)} onChange={(e) => setPicked((p) => { const n = new Set(p); if (e.target.checked) n.add(r.id); else n.delete(r.id); return n; })} />
                 <button className="cursor-pointer text-left text-sm font-semibold text-slate-900 hover:underline" onClick={() => setView(r)}>{r.candidateName}</button>
                 <span className="text-xs text-slate-500">{r.designation}</span>
                 <Pill tone={TONE[r.status] || 'slate'}>{RUN_STATUS_WORDS[r.status] || r.status}</Pill>
@@ -141,6 +172,7 @@ export const FlowRuns: React.FC<{ people: FlowState['people']; onChanged?: () =>
           ))}
         </ul>
       )}
+      <Pager p={pg} noun="applicants" />
       <Drawer open={!!view} onClose={() => setView(null)} title={view?.candidateName || ''} subtitle={view ? `${view.designation} · everything that happened, newest first` : ''}>
         {view && <History runId={view.id} />}
       </Drawer>

@@ -82,6 +82,9 @@ const OfferDrawer: React.FC<{ id: string; canApprove: boolean; onClose: () => vo
   );
 };
 
+/** Hidden for now. Recorded costs are kept and still feed cost per hire; set to true to show the card again. */
+const SHOW_HIRING_COSTS = false;
+
 const Costs: React.FC = () => {
   const list = useLoad(() => offerService.costs(), []);
   const { run, busy, note } = useRunner();
@@ -154,7 +157,7 @@ export const OffersTab: React.FC<{ canApprove: boolean; applicationId?: string }
           <Pill tone={tone(o.status)}>{LABEL[o.status] || o.status}</Pill>
         </button>
       ))}</div>
-      {!applicationId && <><Costs /><Templates /></>}
+      {!applicationId && <>{SHOW_HIRING_COSTS && <Costs />}<Templates /></>}
       {open && <OfferDrawer id={open} canApprove={canApprove} onClose={() => setOpen(null)} onChanged={list.reload} />}
     </div>
   );

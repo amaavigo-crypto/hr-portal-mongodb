@@ -55,3 +55,42 @@ export async function deleteResumeFiles(companyId: string, applicationId: string
   const snap = await adminDb().collection('resumeFiles').where('companyId', '==', companyId).where('applicationId', '==', applicationId).get();
   for (const d of snap.docs) await d.ref.delete();
 }
+
+/** What kind of resume file this is, checked from its bytes (PDF or .docx only). */
+export function resumeKind(buf: Buffer, name: string): { mime: string; ext: string } | null {
+  if (/\.pdf$/i.test(name) && buf.subarray(0, 5).toString('latin1') === '%PDF-') return { mime: 'application/pdf', ext: 'pdf' };
+  // A .docx is a zip file that contains a word/ folder; its file names are readable without unpacking.
+  if (/\.docx$/i.test(name) && buf[0] === 0x50 && buf[1] === 0x4b && buf.includes('word/')) return { mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', ext: 'docx' };
+  return null;
+}
+
+const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
+
+/**
+ * Checks an uploaded resume ({ name, data: base64 }). Returns an error to show, nothing when no file was sent,
+ * or a `prepare` function for createApplication that stores the file and its text.
+ */
+export function uploadedResume(cid: string, upload: unknown): { error?: string; prepare?: (id: string) => Promise<{ resumeUrl: string }> } {
+  const u = upload && typeof upload === 'object' ? (upload as any) : null;
+  if (!u || !u.data) return {};
+  const fileName = String(u.name || '').slice(0, 150).replace(/[^A-Za-z0-9._ -]/g, '_');
+  const data = typeof u.data === 'string' ? u.data : '';
+  if (!fileName || !data) return { error: 'Attach the resume as a PDF or Word (.docx) file.' };
+  if (data.length > Math.ceil(MAX_UPLOAD_BYTES / 3) * 4 + 4) return { error: 'The resume must be 5 MB or smaller.' };
+  const buf = Buffer.from(data, 'base64');
+  if (buf.length > MAX_UPLOAD_BYTES) return { error: 'The resume must be 5 MB or smaller.' };
+  const kind = resumeKind(buf, fileName);
+  if (!kind) return { error: 'The resume must be a real PDF or Word (.docx) file.' };
+  return {
+    prepare: async (id: string) => {
+      const resumeUrl = await saveResumeFile(cid, id, fileName, kind.mime, buf);
+      try {
+        const { textFromResumeBuffer } = await import('./aiScoring.js');
+        const { newId, putItem } = await import('./pipelineApi.js');
+        const read = await textFromResumeBuffer(buf);
+        if (read.text) await putItem({ id: newId(), companyId: cid, kind: 'resume', applicationId: id, text: read.text.slice(0, 20_000), facts: {}, extractedAt: new Date().toISOString() });
+      } catch { /* the file is saved; reading it can happen later */ }
+      return { resumeUrl };
+    },
+  };
+}

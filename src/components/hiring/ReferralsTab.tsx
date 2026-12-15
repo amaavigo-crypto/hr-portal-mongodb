@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { CalendarDays, Link2, Mail, Phone, Send, User, Users } from 'lucide-react';
+import { CalendarDays, Link2, Mail, Phone, Send, Upload, User, Users } from 'lucide-react';
+import { fileToUpload } from './candidateKit';
 import { pipelineService } from '../../services/pipelineService';
 import { Card, EmptyState, Notice, useRunner } from '../leave/ui';
 import { Loading, useLoad } from '../common/loadUi';
@@ -34,6 +35,8 @@ export const ReferralsTab: React.FC<{ onOpenInterviews?: () => void }> = ({ onOp
   const mine = useLoad(() => pipelineService.refList(), []);
   const ivs = useLoad(() => pipelineService.interviews(), []);
   const [f, setF] = useState(empty);
+  const [mode, setMode] = useState<'self' | 'invite'>('self');
+  const [file, setFile] = useState<File | null>(null);
   const { run, busy, note } = useRunner();
   const open: any[] = jobs.data?.jobs || [];
   const items: any[] = mine.data?.items || [];
@@ -54,10 +57,14 @@ export const ReferralsTab: React.FC<{ onOpenInterviews?: () => void }> = ({ onOp
         {open.length > 0 && (
           <div className="space-y-4">
             {note && <Notice tone={note.tone}>{note.text}</Notice>}
-            <Label text="Candidate name" required><div className={box}><User className="h-4 w-4 text-slate-500" /><input className={bare} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} onBlur={() => setF({ ...f, name: toNameCase(f.name) })} placeholder="Their full name" /></div></Label>
+            <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1" role="tablist" aria-label="How to refer">
+              {([['self', 'I will fill in their details'], ['invite', 'Send them a link']] as const).map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={mode === k} onClick={() => setMode(k)} className={`h-9 cursor-pointer rounded-lg text-sm font-semibold ${mode === k ? 'bg-white text-[#3F3393] shadow-sm' : 'text-slate-600'}`}>{l}</button>)}
+            </div>
+            {mode === 'invite' && <p className="text-xs text-slate-600">They get an email with a private link, fill in their own details and resume, and show up as your referral. The link works for 14 days.</p>}
+            <Label text={mode === 'invite' ? 'Their name' : 'Candidate name'} required={mode === 'self'}><div className={box}><User className="h-4 w-4 text-slate-500" /><input className={bare} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} onBlur={() => setF({ ...f, name: toNameCase(f.name) })} placeholder="Their full name" /></div></Label>
             <div className="grid gap-4 md:grid-cols-2">
               <Label text="Email" required><div className={box}><Mail className="h-4 w-4 text-slate-500" /><input className={bare} type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} placeholder="name@example.com" /></div></Label>
-              <Label text="Phone"><div className={box}><Phone className="h-4 w-4 text-slate-500" /><input className={bare} value={f.mobile} onChange={(e) => setF({ ...f, mobile: e.target.value })} placeholder="+91 98765 43210" /></div></Label>
+              {mode === 'self' && <Label text="Phone"><div className={box}><Phone className="h-4 w-4 text-slate-500" /><input className={bare} value={f.mobile} onChange={(e) => setF({ ...f, mobile: e.target.value })} placeholder="+91 98765 43210" /></div></Label>}
             </div>
             <Label text="Open role" required>
               <div className={box}>
@@ -67,9 +74,14 @@ export const ReferralsTab: React.FC<{ onOpenInterviews?: () => void }> = ({ onOp
                 </select>
               </div>
             </Label>
-            <Label text="Resume link"><div className={box}><Link2 className="h-4 w-4 text-slate-500" /><input className={bare} value={f.resumeUrl} onChange={(e) => setF({ ...f, resumeUrl: e.target.value })} placeholder="Paste resume link (Google Drive, LinkedIn, etc.)" /></div></Label>
-            <Label text="Why are they a good fit?"><div className={`${box} items-start`}><textarea className={`${bare} resize-none`} rows={3} value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></div></Label>
-            <button type="button" disabled={busy || !f.requisitionId} onClick={() => run(async () => { await pipelineService.refSubmit(f); setF(empty); await mine.reload(); }, 'Thank you. The referral has been sent to HR.')} className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#6A3DE8] text-base font-bold text-white hover:bg-[#5747C6] disabled:opacity-50 cursor-pointer"><Send className="h-4 w-4" />Submit referral</button>
+            {mode === 'self' && <Label text="Resume">
+              <div className="grid gap-2 md:grid-cols-2">
+                <label className={`${box} cursor-pointer`}><Upload className="h-4 w-4 text-slate-500" /><span className={`${bare} truncate`}>{file ? file.name : 'Upload PDF or .docx (5 MB)'}</span><input type="file" accept=".pdf,.docx" className="hidden" onChange={(e) => setFile(e.target.files?.[0] || null)} /></label>
+                <div className={box}><Link2 className="h-4 w-4 text-slate-500" /><input className={bare} value={f.resumeUrl} disabled={!!file} onChange={(e) => setF({ ...f, resumeUrl: e.target.value })} placeholder="…or paste a link" /></div>
+              </div>
+            </Label>}
+            <Label text={mode === 'invite' ? 'A note for them (optional)' : 'Why are they a good fit?'}><div className={`${box} items-start`}><textarea className={`${bare} resize-none`} rows={3} value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></div></Label>
+            <button type="button" disabled={busy || !f.requisitionId || !f.email.trim() || (mode === 'self' && !f.name.trim())} onClick={() => run(async () => { if (mode === 'invite') { const r: any = await pipelineService.refInvite({ requisitionId: f.requisitionId, email: f.email, name: f.name, note: f.note }); setF(empty); await mine.reload(); if (!r.emailSent) throw new Error(`The email could not be sent. Share this link with them yourself: ${r.link}`); return; } const resume = file ? await fileToUpload(file) : undefined; await pipelineService.refSubmit({ ...f, ...(resume ? { resume } : {}) }); setF(empty); setFile(null); await mine.reload(); }, mode === 'invite' ? 'Invite sent. They will show up as your referral once they apply.' : 'Thank you. The referral has been sent to HR.')} className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#6A3DE8] text-base font-bold text-white hover:bg-[#5747C6] disabled:opacity-50 cursor-pointer"><Send className="h-4 w-4" />{mode === 'invite' ? 'Send invite' : 'Submit referral'}</button>
           </div>
         )}
       </section>

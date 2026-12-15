@@ -29,6 +29,7 @@ import {
   DEFAULT_CRITERIA, RECOMMENDATION_LABEL, blindView, buildIcs, reminderTimes, summarise, validateScorecard, type Scorecard,
 } from '../../shared/interviewEngine.js';
 import { toNameCase } from '../../shared/nameCase.js';
+import { stagesFor } from './hiringStageData.js';
 
 type Result = { status: number; json: any };
 const db = () => adminDb();
@@ -725,8 +726,9 @@ async function candDetail(ctx: AuthContext, q: any): Promise<Result> {
   const [scoring, screening, assessments, interviews, resume, referral] = await Promise.all([
     scoreFor(cid, a), listItems(cid, 'screening'), listItems(cid, 'assessment'), listItems(cid, 'interview'), listItems(cid, 'resume'), listItems(cid, 'referral'),
   ]);
+  const st = (await stagesFor(cid, [a])).get(a.id);
   return ok({
-    application: a, ...scoring,
+    application: a, ...scoring, stage: st ? st.stage : 0, runStatus: st?.runStatus || '', offerStatus: st?.offerStatus || '',
     screening: screening.find((s) => s.applicationId === a.id) || null,
     assessments: assessments.filter((x) => x.applicationId === a.id).map(assessView),
     interviews: interviews.filter((x) => x.applicationId === a.id).map(({ scorecards, ...rest }) => ({ ...rest, submittedCount: (scorecards || []).length })),
@@ -737,12 +739,17 @@ async function candDetail(ctx: AuthContext, q: any): Promise<Result> {
 
 async function pipeBoard(cid: string, q: any): Promise<Result> {
   const [apps, screening, assessments, interviews] = await Promise.all([listApplications(cid), listItems(cid, 'screening'), listItems(cid, 'assessment'), listItems(cid, 'interview')]);
-  const rows = apps.filter((a) => !q.designation || a.designationKey === String(q.designation).toLowerCase()).map((a: ApplicationDoc) => {
+  const list = apps.filter((a) => !q.designation || a.designationKey === String(q.designation).toLowerCase());
+  const stages = await stagesFor(cid, list);
+  const rows = list.map((a: ApplicationDoc) => {
+    const st = stages.get(a.id);
     const ints = interviews.filter((i) => i.applicationId === a.id);
     const next = ints.filter((i) => i.status === 'SCHEDULED').sort((x, y) => String(x.startIso).localeCompare(String(y.startIso)))[0];
     const as = assessments.filter((x) => x.applicationId === a.id);
     return {
-      id: a.id, name: a.name, email: a.email, designation: a.designation, status: a.status, source: a.source, referredByName: a.referredByName || '', createdAt: a.createdAt, sourceLabel: a.sourceLabel || '', tags: a.tags || [],
+      id: a.id, name: a.name, email: a.email, mobile: a.mobile || '', resumeUrl: a.resumeUrl || '', interviewDate: a.interviewDate || '', experience: a.experience || '', city: a.city || '',
+      stage: st ? st.stage : 0, runStatus: st?.runStatus || '', offerStatus: st?.offerStatus || '',
+      designation: a.designation, status: a.status, source: a.source, referredByName: a.referredByName || '', createdAt: a.createdAt, sourceLabel: a.sourceLabel || '', tags: a.tags || [],
       screening: screening.find((s) => s.applicationId === a.id)?.outcome || '', assessmentsPending: as.filter((x) => x.status === 'ASSIGNED').length, assessmentsFailed: as.filter((x) => x.result === 'FAIL').length,
       nextInterview: next ? next.startIso : '', interviewsDone: ints.filter((i) => i.status === 'COMPLETED').length,
     };

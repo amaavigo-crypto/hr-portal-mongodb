@@ -13,27 +13,13 @@ import { OutsiderEditor, SlotEditor, slotText, type Outsider } from './BookingPa
 import { BookingLinks } from './BookingLinks';
 import { SidePanel } from './shell/SidePanel';
 import { STAGES, stageOf } from './PipelineBoard';
+import { EmailDialog, RejectDialog, nextStep } from './CandidateList';
+import { DetailsCard, FitCard, InterviewSummary, Timeline, fillFromResume } from './CandidateParts';
+import { applicationsService } from '../../services/applicationsService';
+import { stageLabel } from '../../../shared/hiringStage';
 
 const when = (iso: string) => new Date(iso).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' });
 const stageTone = (s: string) => (s === 'Selected' ? 'green' : s === 'Rejected' ? 'red' : s === 'On Hold' ? 'amber' : s.startsWith('Interview') ? 'blue' : 'slate') as 'green' | 'red' | 'amber' | 'blue' | 'slate';
-
-const ScoreBlock: React.FC<{ score: any }> = ({ score }) => (
-  <div>
-    <div className="flex items-baseline gap-2">
-      <span className="text-2xl font-black text-slate-900">{score.earned}</span><span className="text-xs text-slate-500">out of 100 so far</span>
-      {score.normalised !== null && !score.complete && <span className="text-xs text-slate-500">({score.normalised}% of what has been judged)</span>}
-    </div>
-    <div className="mt-2 space-y-1">
-      {score.lines.map((l: any) => (
-        <div key={l.part} className="flex items-center gap-2 text-xs">
-          <span className="w-28 shrink-0 text-slate-600">{l.label} <span className="text-slate-400">({l.weight})</span></span>
-          <div className="h-2 flex-1 overflow-hidden rounded bg-slate-100">{!l.pending && <div className="h-full bg-[#6A3DE8]" style={{ width: `${l.rating}%` }} />}</div>
-          <span className="w-16 text-right font-semibold text-slate-700">{l.pending ? 'pending' : `${l.points}`}</span>
-        </div>
-      ))}
-    </div>
-  </div>
-);
 
 type PanelTab = 'overview' | 'screening' | 'interviews' | 'offer';
 const PANEL_TABS: [PanelTab, string][] = [['overview', 'Overview'], ['screening', 'Screening and tests'], ['interviews', 'Interviews'], ['offer', 'Offer']];
@@ -42,8 +28,6 @@ export const CandidateDrawer: React.FC<{ id: string; users: User[]; canApproveOf
   const d = useLoad(() => pipelineService.candidate(id), [id]);
   const { run, busy, note } = useRunner();
   const a = d.data?.application;
-  const [fields, setFields] = useState<Record<string, string>>({});
-  const val = (k: string) => fields[k] ?? (a && a[k] !== undefined && a[k] !== 0 ? String(a[k]) : '');
   const [scr, setScr] = useState({ outcome: 'PASS', notes: '', communication: '', currentCtcLpa: '', expectedCtcLpa: '', noticePeriod: '' });
   const [asg, setAsg] = useState({ title: '', type: 'TECHNICAL', maxScore: '100', passScore: '60', link: '', dueOn: '' });
   const [iv, setIv] = useState({ startLocal: '', durationMinutes: '45', mode: 'Video', location: '', round: 'Interview', panel: [] as string[], guests: '' });
@@ -90,6 +74,7 @@ export const CandidateDrawer: React.FC<{ id: string; users: User[]; canApproveOf
   const [conflict, setConflict] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [view, setView] = useState<PanelTab>('overview');
+  const [act, setAct] = useState<null | 'reject' | 'email'>(null);
   const reload = async () => { await d.reload(); onChanged(); };
   const staff = users.filter((u) => u.active !== false).sort((x, y) => x.name.localeCompare(y.name));
   const schedule = (force = false) => run(async () => {
@@ -104,8 +89,8 @@ export const CandidateDrawer: React.FC<{ id: string; users: User[]; canApproveOf
   }, 'Interview scheduled. The schedule email and calendar invite went to the candidate, the panel and any guests.');
 
   const interviewsList: any[] = d.data?.interviews || [];
-  const next = a ? nextStep({ status: a.status, screening: d.data.screening, assessmentsPending: (d.data.assessments || []).filter((x: any) => x.status !== 'SCORED').length, nextInterview: interviewsList.filter((i) => i.status !== 'CANCELLED' && i.status !== 'COMPLETED' && Date.parse(i.startIso) > Date.now()).map((i) => i.startIso).sort()[0] }) : null;
-  const stage = a ? stageOf(a.status) : null;
+  const stage = a ? (d.data?.stage !== undefined ? d.data.stage : stageOf(a.status)) : null;
+  const next = a ? nextStep({ status: a.status, stage, runStatus: d.data.runStatus, offerStatus: d.data.offerStatus, screening: d.data.screening?.outcome, assessmentsPending: (d.data.assessments || []).filter((x: any) => x.status !== 'SCORED').length, nextInterview: interviewsList.filter((i) => i.status === 'SCHEDULED' && Date.parse(i.startIso) > Date.now()).map((i) => i.startIso).sort()[0] || '' }) : null;
 
   return (
     <SidePanel label={a?.name || 'Candidate'} onClose={onClose}
@@ -121,7 +106,7 @@ export const CandidateDrawer: React.FC<{ id: string; users: User[]; canApproveOf
           </div>
           {a && (
             <>
-              <div className="flex flex-wrap items-center gap-2"><Pill tone={stageTone(a.status)}>{a.status}</Pill>{d.data.referral && <Pill tone="blue">Referred by {d.data.referral.by}</Pill>}{a.resumeUrl && <a className="text-xs text-[#6A3DE8] underline" href={a.resumeUrl} target="_blank" rel="noreferrer">Resume</a>}</div>
+              <div className="flex flex-wrap items-center gap-2"><Pill tone={stage === null ? 'red' : stage >= 3 ? 'green' : stage === 2 ? 'blue' : 'slate'}>{stageLabel(stage, a.status)}</Pill>{a.status && <span className="text-xs text-slate-500">Status: {a.status}</span>}{d.data.referral && <Pill tone="blue">Referred by {d.data.referral.by}</Pill>}{a.resumeUrl && <a className="text-xs text-[#6A3DE8] underline" href={a.resumeUrl} target="_blank" rel="noreferrer">Resume</a>}</div>
               {stage !== null && (
                 <ol className="mt-3 grid grid-cols-5 gap-1.5" aria-label={`Stage: ${STAGES[stage]}`}>
                   {STAGES.map((label, i) => (
@@ -141,8 +126,10 @@ export const CandidateDrawer: React.FC<{ id: string; users: User[]; canApproveOf
           )}
         </>
       )}
-      footer={a && a.status !== 'Rejected' ? (
+      footer={a && stage !== null ? (
         <div className="flex flex-wrap justify-end gap-2">
+          <button type="button" onClick={() => setAct('reject')} className="h-9 cursor-pointer rounded-lg border border-rose-200 bg-white px-4 text-[13px] font-semibold text-rose-700 hover:border-rose-400">Reject</button>
+          <button type="button" onClick={() => setAct('email')} className="h-9 cursor-pointer rounded-lg border border-[#dfe1e5] bg-white px-4 text-[13px] font-semibold text-[#16181d] hover:border-[#4C3EB0]">Email</button>
           <button type="button" onClick={() => setView('screening')} className="h-9 cursor-pointer rounded-lg border border-[#dfe1e5] bg-white px-4 text-[13px] font-semibold text-[#16181d] hover:border-[#4C3EB0]">Screening and tests</button>
           <button type="button" onClick={() => setView('interviews')} className="h-9 cursor-pointer rounded-lg bg-[#4C3EB0] px-4 text-[13px] font-semibold text-white hover:bg-[#3F3393]">Schedule interview</button>
         </div>
@@ -154,22 +141,16 @@ export const CandidateDrawer: React.FC<{ id: string; users: User[]; canApproveOf
           {view === 'offer' && <OffersTab key={id} applicationId={id} canApprove={canApproveOffers} />}
           {view === 'overview' && (
             <>
-              {next && <div className="rounded-lg bg-[#F1EFFC] px-4 py-3"><p className="text-xs font-semibold text-[#3F3393]">Next step</p><p className="text-sm text-[#16181d]">{next.text} <span className="text-[#5c626d]">· {next.sub}</span></p></div>}
-            <Card title="Score" right={a.resumeUrl ? <button className={btnGhost} disabled={busy} onClick={() => run(async () => { await pipelineService.extractResume(id); await reload(); }, 'Resume read.')}>Read resume</button> : undefined}>
-              <ScoreBlock score={d.data.score} />
-              {d.data.resumeFacts && <p className="mt-2 text-xs text-slate-500">From the resume: {d.data.resumeFacts.years ? `${d.data.resumeFacts.years} years mentioned. ` : ''}Skills found: {d.data.resumeFacts.skillsFound.join(', ') || 'none'}. Missing: {d.data.resumeFacts.skillsMissing.join(', ') || 'none'}.</p>}
-            </Card>
-
-            <CandidateAi applicationId={id} onChanged={reload} />
-
-            <Card title="Candidate details">
-              <div className="grid gap-3 md:grid-cols-2">
-                {([['currentCtcLpa', 'Current CTC (LPA)'], ['expectedCtcLpa', 'Expected CTC (LPA)'], ['totalExperienceYears', 'Total experience (years)'], ['employersCount', 'Employers so far'], ['noticePeriod', 'Notice period'], ['qualification', 'Qualification'], ['portfolioUrl', 'Portfolio link']] as const).map(([k, l]) => (
-                  <Field key={k} label={l}><input className={input} value={val(k)} onChange={(e) => setFields({ ...fields, [k]: e.target.value })} /></Field>
-                ))}
+              {next && <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#F1EFFC] px-4 py-3"><div><p className="text-xs font-semibold text-[#3F3393]">Next step</p><p className="text-sm text-[#16181d]">{next}</p></div>
+                {stage !== null && stage < 2 && !d.data.screening && <button type="button" className={btnGhost} onClick={() => setView('screening')}>Record screening</button>}</div>}
+              <div className="grid gap-4 md:grid-cols-2">
+                <FitCard applicationId={id} />
+                <InterviewSummary interviews={interviewsList} onOpen={() => setView('interviews')} />
               </div>
-              <button className={`${btnPrimary} mt-3`} disabled={busy || !Object.keys(fields).length} onClick={() => run(async () => { await pipelineService.candSave({ applicationId: id, ...fields }); setFields({}); await reload(); }, 'Saved.')}>Save details</button>
-            </Card>
+              <DetailsCard a={a} busy={busy} onFill={() => run(async () => { await fillFromResume(id); await reload(); }, 'Details filled from the resume. Check them and correct anything wrong.')}
+                onSave={(fields) => run(async () => { await pipelineService.candSave({ applicationId: id, ...fields }); await reload(); }, 'Saved.')} />
+              <Timeline applicationId={id} refreshKey={d.data} />
+              <details className="hx-card p-0 [&_summary::-webkit-details-marker]:hidden"><summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-slate-800">More AI tools <span className="font-normal text-slate-500">· hiring recommendation, screening link, email drafts</span></summary><div className="border-t border-slate-100 p-3"><CandidateAi applicationId={id} onChanged={reload} /></div></details>
             </>
           )}
           {view === 'screening' && (
@@ -274,94 +255,8 @@ export const CandidateDrawer: React.FC<{ id: string; users: User[]; canApproveOf
           )}
         </div>
       )}
+      {act === 'reject' && <RejectDialog count={1} busy={busy} onClose={() => setAct(null)} onSend={(reason, subject, body) => run(async () => { await applicationsService.bulk({ ids: [id], status: 'Rejected', reason, ...(subject ? { emailSubject: subject, emailBody: body } : {}) }); setAct(null); await reload(); }, 'Candidate rejected.')} />}
+      {act === 'email' && <EmailDialog count={1} busy={busy} onClose={() => setAct(null)} onSend={(subject, body) => run(async () => { const r = await applicationsService.bulk({ ids: [id], emailSubject: subject, emailBody: body }); setAct(null); await reload(); if (!r.emailed) throw new Error('The email could not be sent. Check the company mailbox in Settings.'); }, 'Email sent.')} />}
     </SidePanel>
   );
-};
-
-const PAGE = 10;
-const SELECT = 'h-9 rounded-lg border border-[#dfe1e5] bg-white px-3 text-[13px] text-[#16181d] focus:outline-none focus:border-[#4C3EB0]';
-const SOURCE_LABEL: Record<string, string> = { WEBSITE: 'Website', REFERRAL: 'Referral', MANUAL: 'Manual', CSV: 'CSV import', CAREERS: 'Careers page' };
-const sourceLabel = (s: string) => SOURCE_LABEL[s] || (s ? s.charAt(0) + s.slice(1).toLowerCase() : '—');
-
-/** What needs doing next for one candidate, from what the board already knows. */
-const nextStep = (r: any): { text: string; sub: string } => {
-  if (r.status === 'Rejected') return { text: 'Closed', sub: 'Rejected' };
-  if (r.nextInterview) return { text: 'Interview', sub: when(r.nextInterview) };
-  if (r.assessmentsPending > 0) return { text: 'Assessment pending', sub: `${r.assessmentsPending} to be scored` };
-  if (!r.screening) return { text: 'Screening call', sub: 'Not recorded yet' };
-  return { text: 'Review profile', sub: 'Open to continue' };
-};
-
-export const CandidatesTab: React.FC<{ users: User[] }> = ({ users }) => {
-  const board = useLoad(() => pipelineService.board(), []);
-  const [open, setOpen] = useState<string | null>(null);
-  const [q, setQ] = useState('');
-  const [role, setRole] = useState('');
-  const [stage, setStage] = useState('');
-  const [source, setSource] = useState('');
-  const [quick, setQuick] = useState<'' | 'noscreen' | 'assess' | 'interview'>('');
-  const [page, setPage] = useState(1);
-  const all: any[] = board.data?.rows || [];
-  const live = (r: any) => r.status !== 'Rejected';
-  const roles = useMemo(() => Array.from(new Set(all.map((r) => r.designation).filter(Boolean))).sort() as string[], [all]);
-  const stages = useMemo(() => Array.from(new Set(all.map((r) => r.status).filter(Boolean))).sort() as string[], [all]);
-  const sources = useMemo(() => Array.from(new Set(all.map((r) => r.source).filter(Boolean))).sort() as string[], [all]);
-  const rows = all.filter((r: any) =>
-    (!q || `${r.name} ${r.designation} ${r.email}`.toLowerCase().includes(q.toLowerCase()))
-    && (!role || r.designation === role) && (!stage || r.status === stage) && (!source || r.source === source)
-    && (quick === '' || (quick === 'noscreen' && live(r) && !r.screening) || (quick === 'assess' && r.assessmentsPending > 0) || (quick === 'interview' && !!r.nextInterview)));
-  const pages = Math.max(1, Math.ceil(rows.length / PAGE));
-  const cur = Math.min(page, pages);
-  const shown = rows.slice((cur - 1) * PAGE, cur * PAGE);
-  const change = (fn: () => void) => { fn(); setPage(1); };
-  const noScreen = all.filter((r) => live(r) && !r.screening).length;
-  const assessPending = all.reduce((n, r) => n + (r.assessmentsPending || 0), 0);
-  const upcoming = all.filter((r) => r.nextInterview).length;
-  const actions = [
-    { key: 'noscreen' as const, count: noScreen, text: `Record screening for ${noScreen} candidate${noScreen === 1 ? '' : 's'}`, Icon: ClipboardList },
-    { key: 'assess' as const, count: assessPending, text: `Score ${assessPending} pending assessment${assessPending === 1 ? '' : 's'}`, Icon: FileText },
-    { key: 'interview' as const, count: upcoming, text: `Prepare for ${upcoming} upcoming interview${upcoming === 1 ? '' : 's'}`, Icon: CalendarClock },
-  ].filter((a) => a.count > 0);
-  const pageButtons = Array.from({ length: pages }, (_, i) => i + 1).filter((n) => n === 1 || n === pages || Math.abs(n - cur) <= 1);
-
-  return <div className="space-y-5">
-    <div className="space-y-4">
-      <div className="min-w-0 space-y-4">
-        {actions.length > 0 && <div className="flex flex-wrap gap-2" aria-label="Next actions">{actions.map((x) => <button key={x.key} type="button" aria-pressed={quick === x.key} onClick={() => change(() => setQuick(quick === x.key ? '' : x.key))} className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-[13px] ${quick === x.key ? 'border-[#4C3EB0] bg-[#F1EFFC] font-semibold text-[#3F3393]' : 'border-[#dfe1e5] text-[#3d434d] hover:border-[#4C3EB0]'}`}><x.Icon className="h-3.5 w-3.5" />{x.text}</button>)}</div>}
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="relative min-w-[220px] flex-1"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden /><input className="h-10 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-sm focus:outline-none focus:border-[#6A3DE8] focus:ring-2 focus:ring-[#6A3DE8]/20" placeholder="Search candidates by name, email or role..." value={q} onChange={(e) => change(() => setQ(e.target.value))} aria-label="Search candidates" /></div>
-          <select className={SELECT} value={role} onChange={(e) => change(() => setRole(e.target.value))} aria-label="Role"><option value="">Role: All</option>{roles.map((x) => <option key={x} value={x}>{x}</option>)}</select>
-          <select className={SELECT} value={stage} onChange={(e) => change(() => setStage(e.target.value))} aria-label="Stage"><option value="">Stage: All</option>{stages.map((x) => <option key={x} value={x}>{x}</option>)}</select>
-          <select className={SELECT} value={source} onChange={(e) => change(() => setSource(e.target.value))} aria-label="Source"><option value="">Source: All</option>{sources.map((x) => <option key={x} value={x}>{sourceLabel(x)}</option>)}</select>
-          {(role || stage || source || quick || q) && <button type="button" className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 hover:border-[#6A3DE8] hover:text-[#6A3DE8]" onClick={() => change(() => { setQ(''); setRole(''); setStage(''); setSource(''); setQuick(''); })}><ListFilter className="h-4 w-4" />Clear filters</button>}
-        </div>
-
-        <section className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-          <Loading error={board.error} loading={board.loading} />
-          {!board.loading && rows.length === 0 && <div className="p-5"><EmptyState title="No candidates found" text={all.length ? 'Nothing matches these filters.' : 'Candidates arrive from your website, referrals, manual entry or CSV import (Applications view).'} /></div>}
-          {rows.length > 0 && <div className="overflow-x-auto"><table className="w-full min-w-[820px] text-left text-sm"><thead className="border-b border-[#e8e9ec] text-xs text-slate-600"><tr><th className="px-4 py-3 font-semibold">Candidate</th><th className="px-4 py-3 font-semibold">Role</th><th className="px-4 py-3 font-semibold">Stage</th><th className="px-4 py-3 font-semibold">Screening</th><th className="px-4 py-3 font-semibold">Source</th><th className="px-4 py-3 font-semibold">Next step</th><th className="px-4 py-3 text-right font-semibold">Action</th></tr></thead>
-            <tbody className="divide-y divide-slate-100">{shown.map((r: any) => { const n = nextStep(r); return (
-              <tr key={r.id} className="hover:bg-[#f8f8f9]">
-                <td className="px-4 py-3"><div className="flex items-center gap-3"><Avatar name={r.name || '?'} /><div className="min-w-0"><div className="truncate font-semibold text-slate-900">{r.name}</div><div className="truncate text-xs text-slate-500">{r.email}</div>{r.tags?.length > 0 && <div className="mt-1 flex flex-wrap gap-1">{r.tags.map((t: string) => <span key={t} className="rounded-full bg-[#F1EFFC] px-2 py-0.5 text-[11px] font-semibold text-[#3F3393]">{t}</span>)}</div>}</div></div></td>
-                <td className="px-4 py-3 text-slate-700">{r.designation || '—'}</td>
-                <td className="px-4 py-3"><Pill tone={stageTone(r.status)}>{r.status}</Pill></td>
-                <td className="px-4 py-3">{r.screening ? <Pill tone={r.screening === 'PASS' ? 'green' : r.screening === 'FAIL' ? 'red' : 'amber'}>{r.screening}</Pill> : <span className="text-slate-400">—</span>}</td>
-                <td className="px-4 py-3 text-slate-700">{sourceLabel(r.source)}{r.referredByName ? <div className="text-xs text-slate-500">by {r.referredByName}</div> : null}{r.sourceLabel && r.sourceLabel !== 'careers-page' ? <div className="text-xs text-slate-500">link: {r.sourceLabel}</div> : null}</td>
-                <td className="px-4 py-3"><div className="font-medium text-slate-800">{n.text}</div><div className="text-xs text-slate-500">{n.sub}</div></td>
-                <td className="px-4 py-3 text-right"><button onClick={() => setOpen(r.id)} className="cursor-pointer rounded-md border border-[#dfe1e5] px-3.5 py-1.5 text-xs font-semibold text-[#16181d] hover:border-[#4C3EB0]">View</button></td>
-              </tr>); })}</tbody></table></div>}
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-4 py-3 text-xs text-slate-500">
-            <span>Showing {rows.length === 0 ? 0 : (cur - 1) * PAGE + 1} &ndash; {Math.min(cur * PAGE, rows.length)} of {rows.length} candidate{rows.length === 1 ? '' : 's'}</span>
-            {pages > 1 && <nav className="flex items-center gap-1" aria-label="Pages">
-              <button type="button" disabled={cur === 1} onClick={() => setPage(cur - 1)} className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white disabled:opacity-40" aria-label="Previous page"><ChevronLeft className="h-4 w-4" /></button>
-              {pageButtons.map((n, i) => <React.Fragment key={n}>{i > 0 && n - pageButtons[i - 1] > 1 && <span className="px-1">...</span>}<button type="button" onClick={() => setPage(n)} className={`h-8 min-w-8 rounded-lg px-2 text-sm font-semibold ${n === cur ? 'bg-[#6A3DE8] text-white' : 'border border-slate-200 bg-white text-slate-700 hover:border-[#6A3DE8]'}`} aria-current={n === cur ? 'page' : undefined}>{n}</button></React.Fragment>)}
-              <button type="button" disabled={cur === pages} onClick={() => setPage(cur + 1)} className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white disabled:opacity-40" aria-label="Next page"><ChevronRight className="h-4 w-4" /></button>
-            </nav>}
-          </div>
-        </section>
-      </div>
-
-    </div>
-    {open && <CandidateDrawer id={open} users={users} onClose={() => setOpen(null)} onChanged={board.reload} />}
-  </div>;
 };

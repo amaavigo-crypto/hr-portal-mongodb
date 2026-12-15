@@ -10,7 +10,7 @@ import { useLoad } from '../../common/loadUi';
 import { ToastProvider } from '../../leave/ui';
 import { FlowTasks } from '../../hiringflow/FlowTasks';
 import { flowNav } from '../../hiringflow/flowNav';
-import { stageOf, STAGES } from '../PipelineBoard';
+import { stageOfRow, STAGES } from '../PipelineBoard';
 import { upcomingInterviews, awaitingMyFeedback, queueHiringJobIntent } from './homeData';
 import type { HiringAccess, HiringModuleId } from './hiringNav';
 
@@ -28,6 +28,7 @@ const TextLink:React.FC<{children:React.ReactNode;onClick:()=>void}>=({children,
 const Attention:React.FC<{title:string;subtitle:string;count:number|string;icon:React.ComponentType<{size?:number}>;tone?:'amber'|'rose'|'purple';onClick:()=>void}>=({title,subtitle,count,icon:Icon,tone='purple',onClick})=><button type="button" onClick={onClick} className="hx-attention flex w-full items-center gap-3 border-b border-slate-100 py-3 text-left last:border-0"><span className={`hx-icon !h-9 !w-9 ${tone==='amber'?'!bg-amber-50 !text-amber-700':tone==='rose'?'!bg-rose-50 !text-rose-700':''}`}><Icon size={18}/></span><span className="min-w-0 flex-1"><span className="block text-[13px] font-semibold text-slate-900">{title}</span><span className="block text-xs text-slate-500">{subtitle}</span></span><span className={`rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ${tone==='amber'?'bg-amber-50 text-amber-800':tone==='rose'?'bg-rose-50 text-rose-700':'bg-[#efebfc] text-[#6533cc]'}`}>{count}</span><ChevronRight size={15} aria-hidden className="shrink-0 text-slate-400"/></button>;
 
 const HomeBody:React.FC<{currentUser:User;access:HiringAccess;onNavigate:(m:HiringModuleId)=>void}>=({currentUser,access,onNavigate})=>{
+  const founderish=!!currentUser.isCompanyAdmin||(currentUser.perms||[]).includes('req.founder_decide');
   const [reqs,setReqs]=useState<Requisition[]|null>(null);
   const [period,setPeriod]=useState(0);
   const seeJobs=access.talent||access.canRequest;
@@ -52,10 +53,10 @@ const HomeBody:React.FC<{currentUser:User;access:HiringAccess;onNavigate:(m:Hiri
   const jobs=visible.filter(r=>r.status==='JOB_OPEN').sort((a,b)=>String(b.updatedAt||b.createdAt).localeCompare(String(a.updatedAt||a.createdAt)));
   const myReqs=visible.filter(r=>needsMyAction(currentUser,r));
   const rows:any[]|null=board.data?.rows||null;
-  const active=rows?rows.filter(r=>{const s=stageOf(r.status);return s!==null&&s<4;}).length:null;
+  const active=rows?rows.filter(r=>{const s=stageOfRow(r);return s!==null&&s<4;}).length:null;
   const now=Date.now();
   const periodRows=rows?.filter(r=>!period||(Number.isFinite(Date.parse(r.createdAt))&&Date.parse(r.createdAt)>=now-period*86400000&&Date.parse(r.createdAt)<=now))||[];
-  const inStage=(i:number)=>periodRows.filter(r=>stageOf(r.status)===i).length;
+  const inStage=(i:number)=>periodRows.filter(r=>stageOfRow(r)===i).length;
   const items:any[]=interviews.data?.items||[];
   const upcoming=upcomingInterviews(items,now);
   const mine=awaitingMyFeedback(items,now);
@@ -63,6 +64,18 @@ const HomeBody:React.FC<{currentUser:User;access:HiringAccess;onNavigate:(m:Hiri
   const pendingOffers=offers.data?.items?offers.data.items.filter((o:any)=>o.status==='PENDING_FOUNDER').length:null;
   const avg=metrics.data?.dashboard?.timeToHire?.averageDays;
   const stuck=flow.data?.counts?.STUCK||0;
+  // One list of what needs this person now, most urgent first.
+  type Work={key:string;title:string;sub:string;tone?:'amber'|'rose';icon:React.ComponentType<{size?:number}>;onClick:()=>void};
+  const openInterview=(id:string)=>{try{sessionStorage.setItem('amaavigo_open_interview',id);}catch{/* the list still opens */}openTab('interviews');};
+  const todayEnd=new Date();todayEnd.setHours(23,59,59,999);
+  const work:Work[]=[
+    ...(access.manageFlows&&stuck>0?[{key:'stuck',title:`${stuck} applicant${stuck===1?'':'s'} stuck in the hiring flow`,sub:'Fix or remove them',tone:'rose' as const,icon:AlertCircle,onClick:()=>{flowNav.setSection('runs');onNavigate('hiring-automation');}}]:[]),
+    ...mine.map(i=>({key:`fb-${i.id}`,title:`Give feedback: ${i.candidateName}`,sub:`${i.round} · ${at(i.startIso)}`,tone:'amber' as const,icon:ClipboardList,onClick:()=>openInterview(i.id)})),
+    ...(founderish?(offers.data?.items||[]).filter((o:any)=>o.status==='PENDING_FOUNDER').map((o:any)=>({key:`of-${o.id}`,title:`Approve offer: ${o.candidateName}`,sub:o.designation||'Offer',tone:'amber' as const,icon:FileCheck,onClick:()=>openTab('offers')})):[]),
+    ...myReqs.map(r=>({key:`rq-${r.id}`,title:`Hiring request: ${r.positionTitle}`,sub:STATUS_LABEL[r.status]||r.status,icon:Briefcase,onClick:()=>openJob(r)})),
+    ...upcoming.filter(i=>Date.parse(i.startIso)<=todayEnd.getTime()&&(i.iAmOnPanel||interviews.data?.manager)).map(i=>({key:`iv-${i.id}`,title:`Interview today: ${i.candidateName}`,sub:`${i.round} · ${at(i.startIso)}`,icon:CalendarDays,onClick:()=>openInterview(i.id)})),
+    ...(interviews.data?.manager?pending.filter(i=>!mine.some(m=>m.id===i.id)).slice(0,5).map(i=>({key:`pf-${i.id}`,title:`Feedback missing: ${i.candidateName}`,sub:`${i.round} · panel has not finished`,icon:CalendarDays,onClick:()=>openInterview(i.id)})):[]),
+  ];
   const refresh=()=>{void interviews.reload();if(access.talent){void board.reload();void offers.reload();void metrics.reload();}if(access.manageFlows)void flow.reload();};
   const exportJobs=()=>{
     const cell=(v:unknown)=>{let str=String(v??'');if(/^[\s]*[=+@-]/.test(str))str="'"+str;return '"'+str.replace(/"/g,'""')+'"';};
@@ -107,11 +120,13 @@ const HomeBody:React.FC<{currentUser:User;access:HiringAccess;onNavigate:(m:Hiri
         {!jobs.length&&<p className="py-5 text-center text-sm text-slate-500">{reqs?'No published jobs to show.':'Loading jobs…'}</p>}
       </section>}
       <section className="hx-card min-w-0 p-4">
-        <Heading title="Needs attention" subtitle="Actions that keep recruitment moving" icon={AlertCircle}/>
-        {seeJobs&&<Attention title="Hiring requests needing you" subtitle="Review or approve your assigned requests" count={reqs?myReqs.length:dash} icon={ClipboardList} tone="rose" onClick={()=>myReqs.length===1?openJob(myReqs[0]):reviewJobs()}/>}
-        <Attention title="Scorecards awaiting feedback" subtitle={interviews.data?.manager?'Interviews with outstanding feedback':'Your pending interview feedback'} count={interviews.data?pending.length:dash} icon={CalendarDays} onClick={()=>openTab('interviews')}/>
-        {access.talent&&<Attention title="Offers awaiting approval" subtitle="Review compensation and offer documents" count={pendingOffers??dash} icon={FileCheck} tone="amber" onClick={()=>openTab('offers')}/>}
-        {access.manageFlows&&stuck>0&&<Attention title="Applicants needing attention" subtitle="Resolve blocked automation steps" count={stuck} icon={AlertCircle} tone="rose" onClick={()=>{flowNav.setSection('runs');onNavigate('hiring-automation');}}/>}
+        <Heading title="My work" subtitle="What is waiting for you, most urgent first" icon={AlertCircle}/>
+        {work.length===0?<p className="py-5 text-sm text-slate-500">{interviews.loading||board.loading?'Loading…':'You are all caught up.'}</p>:
+          <ul>{work.slice(0,8).map(w=><li key={w.key}><button type="button" onClick={w.onClick} className="hx-attention flex w-full items-center gap-3 border-b border-slate-100 py-2.5 text-left last:border-0">
+            <span className={`hx-icon !h-8 !w-8 ${w.tone==='amber'?'!bg-amber-50 !text-amber-700':w.tone==='rose'?'!bg-rose-50 !text-rose-700':''}`}><w.icon size={16}/></span>
+            <span className="min-w-0 flex-1"><span className="block truncate text-[13px] font-semibold text-slate-900">{w.title}</span><span className="block truncate text-xs text-slate-500">{w.sub}</span></span>
+            <ChevronRight size={16} className="shrink-0 text-slate-400"/></button></li>)}</ul>}
+        {work.length>8&&<p className="pt-2 text-xs text-slate-500">and {work.length-8} more</p>}
       </section>
     </div>
     <div className="hx-insights mt-4 flex flex-wrap items-center gap-3 rounded-xl p-4"><span className="hx-icon"><ClipboardList size={20}/></span><div className="min-w-0 flex-1"><h3 className="text-sm font-semibold text-slate-950">Hiring insights</h3><p className="text-xs text-slate-600">{access.talent&&rows?`${active??0} active candidates${reqs?' · '+jobs.length+' published jobs':''}. Review outstanding actions to keep things moving.`:'Keep approvals and interview feedback up to date.'}</p></div>{access.talent&&<TextLink onClick={()=>onNavigate('talent-acquisition-overview')}>Hiring reports</TextLink>}<TextLink onClick={()=>onNavigate('my-hiring')}>My referrals & interviews</TextLink></div>

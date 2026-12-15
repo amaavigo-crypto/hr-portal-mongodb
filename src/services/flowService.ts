@@ -45,6 +45,7 @@ export const flowService = {
   activity: (limit = 100) => get<{ items: FlowActivity[] }>('flow-activity', { limit: String(limit) }),
   enroll: (applicationIds: string[]) => post<{ added: number; already: number; skipped: number }>('flow-enroll', { applicationIds }),
   checkNow: (runId?: string) => post<{ checked: number; enrolled: number }>('flow-check-now', { runId }),
+  removeRuns: (runIds: string[]) => post<{ removed: number }>('flow-run-remove', { runIds }),
   runAction: (runId: string, action: 'retry' | 'skip' | 'reject' | 'stop' | 'reassign', extra: { note?: string; ownerUid?: string } = {}) => post('flow-run-action', { runId, action, ...extra }),
   tasks: (all = false) => get<{ open: FlowTask[]; recent: FlowTask[] }>('flow-my-tasks', all ? { all: '1' } : {}),
   decide: (taskId: string, decision: 'yes' | 'no', note?: string) => post('flow-task-decide', { taskId, decision, note }),
