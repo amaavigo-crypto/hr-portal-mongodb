@@ -49,7 +49,8 @@ export const leaveService = {
   flagScan: () => post('flag-scan', {}),
   flagSettings: () => get('flag-settings'),
   saveFlagSettings: (settings: Record<string, unknown>) => post('flag-save-settings', { settings }),
-  auditLog: (entity = '') => get('audit-log', entity ? { entity } : {}),
+  auditLog: (entity = '', page = 1, sort: 'asc' | 'desc' = 'desc') =>
+    get<{ items: any[]; page: number; pageSize: number; total: number; totalPages: number; sort: 'asc' | 'desc' }>('audit-log', { entity, page: String(page), sort }),
   notifications: () => get('notifications'),
   readNotifications: (ids: string[] | 'all') => post('notifications-read', ids === 'all' ? { all: true } : { ids }),
   askPolicy: (question: string) => post('assist-ask', { question }),

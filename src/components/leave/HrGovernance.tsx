@@ -144,22 +144,53 @@ const brief = (v: any) => (v === null || v === undefined ? '' : typeof v === 'st
 /** Company-wide, append-only trail: who changed what, and the old and new values. */
 export const HrAudit: React.FC = () => {
   const [entity, setEntity] = useState('');
-  const [items, setItems] = useState<any[] | null>(null);
-  useEffect(() => { setItems(null); leaveService.auditLog(entity).then((r) => setItems(r.items)).catch(() => setItems([])); }, [entity]);
+  const [sort, setSort] = useState<'asc' | 'desc'>('desc');
+  const [page, setPage] = useState(1);
+  const [data, setData] = useState<Awaited<ReturnType<typeof leaveService.auditLog>> | null>(null);
+  const [error, setError] = useState(false);
+  const [retry, setRetry] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    setData(null);
+    setError(false);
+    leaveService.auditLog(entity, page, sort)
+      .then((r) => { if (active) setData(r); })
+      .catch(() => { if (active) setError(true); });
+    return () => { active = false; };
+  }, [entity, page, sort, retry]);
+
   return (
     <Card title="Audit trail" subtitle="Policy changes, balance adjustments, HR overrides, document access and payroll corrections. It cannot be edited."
-      right={<select className="border border-slate-300 rounded-lg px-2 py-1 text-xs" value={entity} onChange={(e) => setEntity(e.target.value)} aria-label="Filter">
-        {Object.entries(ENTITY).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>}>
-      {!items ? <Skeleton rows={4} /> : items.length === 0 ? <EmptyState icon={ScrollText} title="Nothing recorded yet" /> : (
-        <div className="divide-y divide-slate-100 max-h-[32rem] overflow-y-auto -mx-1 px-1">
-          {items.map((a) => (
-            <div key={a.id} className="py-2 text-xs">
-              <div className="flex flex-wrap justify-between gap-2"><span className="font-bold text-slate-800">{a.action.replace(/_/g, ' ').toLowerCase()}</span><span className="text-slate-400">{new Date(a.at).toLocaleString()}</span></div>
-              <div className="text-slate-500">{a.actor} · {ENTITY[a.entity] || a.entity}</div>
-              {(a.oldValue || a.newValue) && <div className="mt-0.5 text-[11px] text-slate-500 break-words">{a.oldValue ? <>from <code>{brief(a.oldValue)}</code> </> : null}{a.newValue ? <>to <code>{brief(a.newValue)}</code></> : null}</div>}
+      right={<div className="flex flex-wrap justify-end gap-2">
+        <select className="border border-slate-300 rounded-lg px-2 py-1 text-xs" value={entity} onChange={(e) => { setEntity(e.target.value); setPage(1); }} aria-label="Filter audit records">
+          {Object.entries(ENTITY).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+        </select>
+        <select className="border border-slate-300 rounded-lg px-2 py-1 text-xs" value={sort} onChange={(e) => { setSort(e.target.value === 'asc' ? 'asc' : 'desc'); setPage(1); }} aria-label="Sort audit records by date">
+          <option value="desc">Newest first (descending)</option>
+          <option value="asc">Oldest first (ascending)</option>
+        </select>
+      </div>}>
+      {error ? <div className="space-y-2"><Notice tone="error">Could not load the audit trail.</Notice><button type="button" className={btnGhost} onClick={() => setRetry((n) => n + 1)}>Retry</button></div> : !data ? <Skeleton rows={4} /> : data.items.length === 0 ? <EmptyState icon={ScrollText} title="Nothing recorded yet" /> : (
+        <>
+          <div key={`${entity}-${sort}-${data.page}`} className="divide-y divide-slate-100 max-h-[32rem] overflow-y-auto -mx-1 px-1">
+            {data.items.map((a) => (
+              <div key={a.id} className="py-2 text-xs">
+                <div className="flex flex-wrap justify-between gap-2"><span className="font-bold text-slate-800">{a.action.replace(/_/g, ' ').toLowerCase()}</span><span className="text-slate-400">{new Date(a.at).toLocaleString()}</span></div>
+                <div className="text-slate-500">{a.actor} · {ENTITY[a.entity] || a.entity}</div>
+                {(a.oldValue || a.newValue) && <div className="mt-0.5 text-[11px] text-slate-500 break-words">{a.oldValue ? <>from <code>{brief(a.oldValue)}</code> </> : null}{a.newValue ? <>to <code>{brief(a.newValue)}</code></> : null}</div>}
+              </div>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3 mt-2 text-xs text-slate-500" aria-label="Audit trail pagination">
+            <span aria-live="polite">Showing {(data.page - 1) * data.pageSize + 1}–{Math.min(data.page * data.pageSize, data.total)} of {data.total} records</span>
+            <div className="flex items-center gap-2">
+              <button type="button" className={btnGhost} disabled={data.page <= 1} onClick={() => setPage(data.page - 1)}>Previous</button>
+              <span className="tabular-nums">Page {data.page} of {data.totalPages}</span>
+              <button type="button" className={btnGhost} disabled={data.page >= data.totalPages} onClick={() => setPage(data.page + 1)}>Next</button>
             </div>
-          ))}
-        </div>
+          </div>
+        </>
       )}
     </Card>
   );

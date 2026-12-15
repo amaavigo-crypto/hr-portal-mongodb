@@ -1673,11 +1673,20 @@ async function auditLog(who: Who, q: any): Promise<Result> {
   needManage(who);
   const entity = str(q?.entity, 40);
   const snap = await db().collection('leaveAudit').where('companyId', '==', who.cid).get();
+  const paginated = q?.page !== undefined || q?.sort !== undefined;
+  const sort = q?.sort === 'asc' ? 'asc' : 'desc';
+  const direction = sort === 'asc' ? 1 : -1;
   const items = snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) }))
     .filter((a) => !entity || a.entity === entity)
-    .sort((a, b) => b.at.localeCompare(a.at))
-    .slice(0, 200);
-  return ok({ items });
+    .sort((a, b) => direction * (String(a.at || '').localeCompare(String(b.at || '')) || String(a.id).localeCompare(String(b.id))));
+  // Retain the original response for callers that have not opted into paging.
+  if (!paginated) return ok({ items: items.slice(0, 200) });
+  const pageSize = 25;
+  const total = items.length;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const requestedPage = Number(q?.page ?? 1);
+  const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? Math.min(requestedPage, totalPages) : 1;
+  return ok({ items: items.slice((page - 1) * pageSize, page * pageSize), page, pageSize, total, totalPages, sort });
 }
 
 async function notificationsList(who: Who): Promise<Result> {

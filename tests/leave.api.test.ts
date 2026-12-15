@@ -237,6 +237,34 @@ assert.equal((await ok(other, 'GET', 'me')).configured, false, 'another company 
 assert.equal((await call(other, 'GET', 'people')).json.items.length, 1);
 assert.equal((await call(other, 'POST', 'decide', { id: reqId, decision: 'APPROVE' })).status, 404, 'cannot touch another company\'s request');
 
+// --- audit pagination, sorting, filtering and tenant isolation
+for (let i = 0; i < 207; i++) {
+  const id = 'audit-page-' + String(i).padStart(3, '0');
+  fdb.seed('leaveAudit', id, { companyId: CID, entity: 'paging-test', action: 'TEST', at: new Date(Date.UTC(2020, 0, 1, 0, i)).toISOString() });
+}
+fdb.seed('leaveAudit', 'foreign-audit', { companyId: 'c2', entity: 'paging-test', action: 'TEST', at: '2021-01-01T00:00:00.000Z' });
+const auditPage = (page: any, sort = 'desc', entity = 'paging-test') => ok(HR, 'GET', 'audit-log', {}, { page, sort, entity });
+const newest = await auditPage('1');
+assert.equal(newest.total, 207);
+assert.equal(newest.totalPages, 9);
+assert.equal(newest.pageSize, 25);
+assert.equal(newest.items.length, 25);
+assert.equal(newest.items[0].id, 'audit-page-206');
+const next = await auditPage('2');
+assert.equal(next.items[0].id, 'audit-page-181');
+assert.ok(!next.items.some((row: any) => newest.items.some((first: any) => first.id === row.id)));
+const oldest = await auditPage('1', 'asc');
+assert.equal(oldest.items[0].id, 'audit-page-000');
+assert.equal(oldest.items[24].id, 'audit-page-024');
+const last = await auditPage('9', 'desc');
+assert.equal(last.items.length, 7);
+assert.equal(last.items[6].id, 'audit-page-000');
+assert.equal((await auditPage('999')).page, 9);
+assert.equal((await auditPage('-1')).page, 1);
+assert.equal((await auditPage('1', 'asc', 'missing-entity')).total, 0);
+assert.equal((await call(EMP, 'GET', 'audit-log', {}, { page: '1' })).status, 403);
+assert.equal((await ok(HR, 'GET', 'audit-log', {}, { entity: 'paging-test' })).items.length, 200);
+
 // --- cron (secret protected)
 process.env.CRON_SECRET = 's3cret';
 assert.equal((await call({}, 'GET', 'cron', {}, { key: 'wrong' })).status, 401);
