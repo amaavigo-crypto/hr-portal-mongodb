@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { offerService } from '../services/hiringExtraService';
+import { DocView } from './hiring/DocEditor';
 
 const DOCS: [string, string][] = [['offerLetter', 'Offer letter'], ['compensation', 'Compensation'], ['checklist', 'Joining checklist'], ['nda', 'Non-disclosure agreement'], ['agreement', 'Employment agreement']];
 
@@ -40,7 +41,7 @@ export const OfferResponsePage: React.FC = () => {
             {DOCS.filter(([k]) => info.pack?.[k]).map(([k, label]) => (
               <details key={k} className="rounded-2xl border border-slate-200 bg-white p-4" open={k === 'offerLetter'}>
                 <summary className="cursor-pointer text-sm font-bold text-slate-800">{label}</summary>
-                <pre className="mt-3 whitespace-pre-wrap font-sans text-sm text-slate-700">{info.pack[k]}</pre>
+                <DocView className="mt-3" text={info.pack[k]} />
               </details>
             ))}
             {done && <div className="rounded-lg border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-800">{done}</div>}

@@ -4,6 +4,8 @@ import { includedDocs, unfilledFields, type PackDoc } from '../../../shared/offe
 import { pipelineService } from '../../services/pipelineService';
 import { Card, ConfirmButton, Drawer, EmptyState, Field, Notice, btnDanger, btnGhost, btnPrimary, input, todayIst, useRunner } from '../leave/ui';
 import { Loading, Pill, useLoad } from '../common/loadUi';
+import { Pager, newestFirst, usePaged } from '../common/Pager';
+import { DocEditor } from './DocEditor';
 
 const LABEL: Record<string, string> = { DRAFT: 'Draft', PENDING_FOUNDER: 'Waiting for founder', APPROVED: 'Approved', REJECTED: 'Rejected', SENT: 'Sent', NEGOTIATION: 'Negotiating', ACCEPTED: 'Accepted', DECLINED: 'Declined', GHOSTED: 'No response', EXPIRED: 'Expired', JOINED: 'Joined', WITHDRAWN: 'Withdrawn' };
 const tone = (s: string) => (['ACCEPTED', 'JOINED'].includes(s) ? 'green' : ['REJECTED', 'DECLINED', 'GHOSTED', 'EXPIRED', 'WITHDRAWN'].includes(s) ? 'red' : ['PENDING_FOUNDER', 'NEGOTIATION'].includes(s) ? 'amber' : 'blue') as 'green' | 'red' | 'amber' | 'blue';
@@ -66,7 +68,7 @@ const OfferDrawer: React.FC<{ id: string; canApprove: boolean; onClose: () => vo
                     disabled={busy || o.status !== 'APPROVED' || (sending.length === 1 && sending[0] === k)}
                     onChange={(e) => run(async () => { await offerService.packSave(id, {}, e.target.checked ? [...sending, k] : sending.filter((x) => x !== k)); await d.reload(); })} />
                   <details className="min-w-0 flex-1 rounded-lg border border-slate-200 p-2"><summary className={`cursor-pointer text-xs font-bold ${sending.includes(k as PackDoc) ? 'text-slate-800' : 'text-slate-400'}`}>{label}{sending.includes(k as PackDoc) ? '' : ' - not sent'}</summary>
-                    <textarea className={`${input} mt-2 h-48 font-mono text-xs`} readOnly={o.status !== 'APPROVED'} value={(docs || o.pack)[k] ?? ''} onChange={(e) => setDocs({ ...(docs || o.pack), [k]: e.target.value })} />
+                    <DocEditor readOnly={o.status !== 'APPROVED'} value={(docs || o.pack)[k] ?? ''} onChange={(v) => setDocs({ ...(docs || o.pack), [k]: v })} />
                   </details>
                 </div>
               ))}
@@ -112,11 +114,11 @@ const Templates: React.FC = () => {
   const { run, busy, note } = useRunner();
   const [edit, setEdit] = useState<Record<string, string>>({});
   return (
-    <Card title="Offer document wording" subtitle="Use {{placeholders}} such as {{candidate_name}}. The NDA and agreement start as generic drafts: get them reviewed by a lawyer before real use.">
+    <Card title="Offer document wording" subtitle="Use {{placeholders}} such as {{candidate_name}}. Write plain text or paste HTML (tables, bold, images, links). The NDA and agreement start as generic drafts: get them reviewed by a lawyer before real use.">
       {note && <Notice tone={note.tone}>{note.text}</Notice>}
       {(t.data?.items || []).map((x: any) => (
         <details key={x.docKey} className="mb-2 rounded-lg border border-slate-200 p-2"><summary className="cursor-pointer text-xs font-bold">{x.docKey}{x.custom ? ' (your version)' : ' (default)'}</summary>
-          <textarea className={`${input} mt-2 h-48 font-mono text-xs`} value={edit[x.docKey] ?? x.body} onChange={(e) => setEdit({ ...edit, [x.docKey]: e.target.value })} />
+          <DocEditor value={edit[x.docKey] ?? x.body} onChange={(v) => setEdit({ ...edit, [x.docKey]: v })} />
           <div className="mt-2 flex gap-2"><button className={btnPrimary} disabled={busy || edit[x.docKey] === undefined} onClick={() => run(async () => { await offerService.templateSave(x.docKey, edit[x.docKey]); await t.reload(); }, 'Saved.')}>Save</button>
             {x.custom && <button className={btnGhost} disabled={busy} onClick={() => run(async () => { await offerService.templateSave(x.docKey, ''); setEdit({}); await t.reload(); }, 'Back to the default.')}>Reset to default</button>}</div>
         </details>
@@ -134,6 +136,8 @@ export const OffersTab: React.FC<{ canApprove: boolean; applicationId?: string }
   const [f, setF] = useState({ applicationId: applicationId || '', recommendedCtcLpa: '', joiningDate: '', probationMonths: '3', justification: '' });
   const [err, setErr] = useState('');
   const items: any[] = (list.data?.items || []).filter((o: any) => !applicationId || o.applicationId === applicationId);
+  const ordered = newestFirst(items, (o) => o.createdAt || o.updatedAt);
+  const pg = usePaged(ordered, 10, applicationId || '');
   const cands: any[] = (board.data?.rows || []).filter((r: any) => (!applicationId || r.id === applicationId) && !items.some((o) => o.applicationId === r.id && !['REJECTED', 'DECLINED', 'GHOSTED', 'EXPIRED', 'WITHDRAWN'].includes(o.status)));
   return (
     <div className="space-y-4">
@@ -151,12 +155,13 @@ export const OffersTab: React.FC<{ canApprove: boolean; applicationId?: string }
       </Card>}
       <Loading error={list.error} loading={list.loading} />
       {!list.loading && items.length === 0 && <EmptyState title="No offers yet" text="Create one above for a candidate who has cleared the interviews." />}
-      <div className="grid gap-2">{items.map((o) => (
+      <div className="grid gap-2">{pg.shown.map((o) => (
         <button key={o.id} onClick={() => setOpen(o.id)} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white p-3 text-left hover:border-[#6A3DE8]">
           <div><div className="text-sm font-bold text-slate-800">{o.candidateName}</div><div className="text-xs text-slate-500">{o.designation} - joining {o.joiningDate} - {o.approvedCtcLpa || o.recommendedCtcLpa} LPA</div></div>
           <Pill tone={tone(o.status)}>{LABEL[o.status] || o.status}</Pill>
         </button>
       ))}</div>
+      <Pager p={pg} noun="offers" />
       {!applicationId && <>{SHOW_HIRING_COSTS && <Costs />}<Templates /></>}
       {open && <OfferDrawer id={open} canApprove={canApprove} onClose={() => setOpen(null)} onChanged={list.reload} />}
     </div>

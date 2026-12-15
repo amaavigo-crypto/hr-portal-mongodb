@@ -25,6 +25,7 @@ import { welcomeKitFor } from './joiningApi.js';
 import { startProbation } from './talentCycleApi.js';
 import { loadPeople } from './leaveCore.js';
 import { requisitionMaxCtcLpa } from '../../shared/hiringBudget.js';
+import { isHtmlDoc, sanitizeDocHtml } from '../../shared/docHtml.js';
 import {
   COST_CATEGORIES, DEFAULT_PACK_TEMPLATES, addDay, buildPack, checkRecommendedCtc, dueReminders, includedDocs, isDay, isFinalOffer, offerTransition, pickPack, unfilledFields,
   type OfferAction, type OfferStatus, type PackDoc,
@@ -379,7 +380,7 @@ async function packSave(ctx: AuthContext, b: any): Promise<Result> {
   const pack = { ...(o.pack || {}) } as Record<string, string>;
   for (const k of ['offerLetter', 'compensation', 'checklist', 'nda', 'agreement']) {
     const v = b.docs?.[k];
-    if (typeof v === 'string' && v.trim()) pack[k] = v.slice(0, 20000);
+    if (typeof v === 'string' && v.trim()) { const t = v.slice(0, 60000); pack[k] = isHtmlDoc(t) ? sanitizeDocHtml(t) : t; }
   }
   let packInclude: string[] | undefined = o.packInclude;
   if (b.include !== undefined) {
@@ -403,7 +404,8 @@ async function tplSave(ctx: AuthContext, b: any): Promise<Result> {
   const cid = ctx.companyId!;
   const docKey = str(b.docKey, 30);
   if (!(docKey in DEFAULT_PACK_TEMPLATES)) return fail(400, 'Unknown document.');
-  const body = typeof b.body === 'string' ? b.body.slice(0, 20000) : '';
+  const raw = typeof b.body === 'string' ? b.body.slice(0, 60000) : '';
+  const body = isHtmlDoc(raw) ? sanitizeDocHtml(raw) : raw;
   const existing = (await listItems(cid, 'offerTpl')).find((t) => t.docKey === docKey);
   if (!body.trim()) {
     if (existing) await db().collection('hiringItems').doc(existing.id).delete();

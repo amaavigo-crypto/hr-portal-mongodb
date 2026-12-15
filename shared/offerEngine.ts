@@ -7,6 +7,7 @@
  *  - hiring cost categories
  */
 import { prettyDate, renderTemplate } from './lifecycleEngine.js';
+import { escapeHtml, isHtmlDoc, sanitizeDocHtml } from './docHtml.js';
 
 // ------------------------------------------------------------------ status machine
 
@@ -157,9 +158,12 @@ export function buildPack(i: PackInput, templates: Partial<Record<Exclude<PackDo
   const values = packValues(i);
   const missing = new Set<string>();
   const render = (key: Exclude<PackDoc, 'compensation'>) => {
-    const r = renderTemplate(templates[key]?.trim() ? templates[key]! : DEFAULT_PACK_TEMPLATES[key], values);
+    const body = templates[key]?.trim() ? templates[key]! : DEFAULT_PACK_TEMPLATES[key];
+    // An HTML wording gets the candidate's details as text, never as markup.
+    const html = isHtmlDoc(body);
+    const r = renderTemplate(body, html ? Object.fromEntries(Object.entries(values).map(([k, v]) => [k, escapeHtml(String(v ?? ''))])) : values);
     r.missing.forEach((m) => missing.add(m));
-    return r.text;
+    return html ? sanitizeDocHtml(r.text) : r.text;
   };
   return {
     pack: { offerLetter: render('offerLetter'), compensation: compensationSheetText(i.ctcLpa, i.candidateName, i.designation), checklist: render('checklist'), nda: render('nda'), agreement: render('agreement') },
