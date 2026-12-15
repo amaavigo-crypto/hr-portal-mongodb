@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Sparkles, RefreshCw, Copy, KeyRound, Plus, Upload, Trash2 } from 'lucide-react';
 import { User } from '../types';
 import { hasPerm } from '../../shared/permissions';
@@ -25,6 +25,8 @@ export const ApplicationsModule: React.FC<{ currentUser: User }> = ({ currentUse
   const [origins, setOrigins] = useState('');
   const [prefix, setPrefix] = useState('');
   const [loading, setLoading] = useState(true);
+  const loadedOnce = useRef(false);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -35,7 +37,8 @@ export const ApplicationsModule: React.FC<{ currentUser: User }> = ({ currentUse
   const [form, setForm] = useState({ name: '', email: '', mobile: '', designation: '', city: '', experience: '', resumeUrl: '' });
 
   const load = useCallback(async () => {
-    setLoading(true);
+    // Only the first load replaces the screen; later refreshes (after a change) update the list in place.
+    if (!loadedOnce.current) setLoading(true);
     setError(null);
     try {
       const [list, st] = await Promise.all([applicationsService.list(), applicationsService.stages()]);
@@ -52,6 +55,7 @@ export const ApplicationsModule: React.FC<{ currentUser: User }> = ({ currentUse
     } catch (e: any) {
       setError(e.message || 'Could not load applications.');
     } finally {
+      loadedOnce.current = true;
       setLoading(false);
     }
   }, [canManage]);
@@ -269,20 +273,43 @@ export const ApplicationsModule: React.FC<{ currentUser: User }> = ({ currentUse
         </section>
       )}
 
+      {canManage && picked.size > 0 && (
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2 text-xs">
+          <span className="font-bold text-rose-800">{picked.size} selected</span>
+          <button disabled={busy} className={`${btnCls} border-rose-300 bg-white text-rose-700`} onClick={() => {
+            const ids = [...picked];
+            if (!window.confirm(`Delete ${ids.length} application${ids.length === 1 ? '' : 's'}? This cannot be undone.`)) return;
+            run(async () => {
+              const done: string[] = [];
+              let failed = 0;
+              for (const id of ids) {
+                try { await applicationsService.remove(id); done.push(id); } catch { failed++; }
+              }
+              setItems((l) => l.filter((x) => !done.includes(x.id)));
+              setPicked(new Set(ids.filter((id) => !done.includes(id))));
+              setNote(`Deleted ${done.length}${failed ? `, ${failed} could not be deleted` : ''}.`);
+            });
+          }}><Trash2 className="w-3.5 h-3.5" /> Delete selected</button>
+          <button className="underline text-slate-600" onClick={() => setPicked(new Set())}>Clear selection</button>
+        </div>
+      )}
+
       <section className="bg-white border border-slate-200 rounded-xl overflow-x-auto">
         <table className="w-full text-xs">
           <thead className="bg-slate-50 text-slate-500 text-left">
             <tr>
+              {canManage && <th className="p-2 w-6"><input type="checkbox" aria-label="Select all" checked={items.length > 0 && picked.size === items.length} onChange={(e) => setPicked(e.target.checked ? new Set(items.map((x) => x.id)) : new Set())} /></th>}
               <th className="p-2">Candidate</th><th className="p-2">Role</th><th className="p-2">Source</th>
               <th className="p-2">Applied</th>{canScore && <th className="p-2">Score /100</th>}<th className="p-2">Status</th><th className="p-2">Interview</th><th className="p-2" />
             </tr>
           </thead>
           <tbody>
             {items.length === 0 && (
-              <tr><td colSpan={8} className="p-4 text-center text-slate-500">No applications yet.</td></tr>
+              <tr><td colSpan={9} className="p-4 text-center text-slate-500">No applications yet.</td></tr>
             )}
             {items.map((a) => (
-              <tr key={a.id} className="border-t border-slate-100 align-top">
+              <tr key={a.id} className={`border-t border-slate-100 align-top ${picked.has(a.id) ? 'bg-violet-50/60' : ''}`}>
+                {canManage && <td className="p-2"><input type="checkbox" aria-label={`Select ${a.name}`} checked={picked.has(a.id)} onChange={(e) => setPicked((p) => { const n = new Set(p); if (e.target.checked) n.add(a.id); else n.delete(a.id); return n; })} /></td>}
                 <td className="p-2">
                   <div className="font-semibold text-slate-800">{a.name}</div>
                   <div className="text-slate-500">{a.email}{a.mobile ? ` · ${a.mobile}` : ''}</div>
@@ -328,7 +355,7 @@ export const ApplicationsModule: React.FC<{ currentUser: User }> = ({ currentUse
                       title="Delete"
                       disabled={busy}
                       className="text-rose-600"
-                      onClick={() => window.confirm(`Delete ${a.name}'s application?`) && run(async () => { await applicationsService.remove(a.id); await load(); })}
+                      onClick={() => window.confirm(`Delete ${a.name}'s application?`) && run(async () => { await applicationsService.remove(a.id); setItems((l) => l.filter((x) => x.id !== a.id)); setPicked((p) => { const n = new Set(p); n.delete(a.id); return n; }); })}
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
