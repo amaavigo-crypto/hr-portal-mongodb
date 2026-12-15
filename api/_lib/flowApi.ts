@@ -347,7 +347,12 @@ async function activate(ctx: AuthContext, b: any): Promise<Res> {
   for (const s of d.steps) {
     if (s.ownerUid && !staff.some((p) => p.uid === s.ownerUid)) problems.push({ stepId: s.id, message: `Step ${d.steps.indexOf(s) + 1} (${s.title}): ${s.ownerName || 'the chosen person'} is no longer an active employee. Choose someone else.` });
   }
-  if (problems.length) return fail(400, 'Fix these first, then publish again.', { problems });
+  if (problems.length) {
+    // The screen shows only the error text, so the reasons go into it (up to 5), not just into `problems`.
+    const shown = problems.slice(0, 5).map((p) => `• ${p.message}`).join('\n');
+    const more = problems.length > 5 ? `\n• …and ${problems.length - 5} more.` : '';
+    return fail(400, `Cannot publish yet. Fix ${problems.length === 1 ? 'this' : 'these'}:\n${shown}${more}`, { problems });
+  }
   const version = Math.max(0, ...all.filter((f) => !f.adjusted).map((f) => f.version)) + 1;
   const who = await whoIs(ctx);
   const live = activeFlow(all.filter((f) => !f.adjusted));

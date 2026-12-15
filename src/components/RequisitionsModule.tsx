@@ -108,12 +108,6 @@ export const RequisitionsModule: React.FC<Props> = ({ currentUser, users, embedd
 
   return (
     <div className={`flex-1 min-w-0 ${embedded ? 'space-y-4 p-3 sm:p-4' : 'space-y-5 bg-[#F7F8FA] p-4 sm:p-6 xl:p-8'}`}>
-      {!embedded && (currentUser.isCompanyAdmin || hasPerm(currentUser.perms, 'hiring.budget.manage')) && (
-        <div className="flex justify-end">
-          <button onClick={() => setShowBudgets(true)} className="inline-flex h-11 cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-800 hover:border-[#4f46e5]"><Wallet className="h-4 w-4" />Budgets</button>
-        </div>
-      )}
-
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-slate-200">
         <nav className="flex flex-wrap gap-x-6 gap-y-1" role="tablist" aria-label="Requisition groups">
@@ -122,7 +116,12 @@ export const RequisitionsModule: React.FC<Props> = ({ currentUser, users, embedd
               {t.label}<span className={`rounded-full px-2 py-0.5 text-xs tabular-nums ${on ? 'bg-violet-100 text-[#4f46e5]' : 'bg-slate-100 text-slate-700'}`}>{t.count}</span>
             </button>); })}
         </nav>
-        {can(currentUser, 'create') && <button type="button" onClick={() => setShowNew(true)} className="mb-2 inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl bg-[#4f46e5] px-5 text-sm font-bold text-white shadow-sm hover:bg-[#4338ca]"><Plus className="h-4 w-4" />Create job</button>}
+        <div className="ml-auto mb-2 flex items-center gap-3">
+          {!embedded && (currentUser.isCompanyAdmin || hasPerm(currentUser.perms, 'hiring.budget.manage')) && (
+            <button type="button" onClick={() => setShowBudgets(true)} className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-800 hover:border-[#4f46e5]"><Wallet className="h-4 w-4" />Budgets</button>
+          )}
+          {can(currentUser, 'create') && <button type="button" onClick={() => setShowNew(true)} className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl bg-[#4f46e5] px-5 text-sm font-bold text-white shadow-sm hover:bg-[#4338ca]"><Plus className="h-4 w-4" />Create job</button>}
+        </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">

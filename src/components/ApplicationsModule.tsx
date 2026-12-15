@@ -1,10 +1,16 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { RefreshCw, Copy, KeyRound, Plus, Upload, Trash2 } from 'lucide-react';
+import { Sparkles, RefreshCw, Copy, KeyRound, Plus, Upload, Trash2 } from 'lucide-react';
 import { User } from '../types';
 import { hasPerm } from '../../shared/permissions';
 import { csvToObjects } from '../../shared/csv';
 import { applicationsService, ApplicationItem, ApplicationSettings } from '../services/applicationsService';
 import { toNameCase } from '../../shared/nameCase';
+import { recruitmentService } from '../services/recruitmentService';
+import type { CandidateEvaluationResult } from '../../shared/evaluationTypes';
+
+/** All applications are scored together: each against the job description of the role applied for. */
+const ALL_ROLES = 'All Applications';
+const scoreTone = (n: number) => (n >= 70 ? 'bg-emerald-100 text-emerald-800' : n >= 40 ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-800');
 
 const inputCls = 'w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#6A3DE8]/40';
 const btnCls = 'inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold border transition-colors disabled:opacity-50';
@@ -22,6 +28,10 @@ export const ApplicationsModule: React.FC<{ currentUser: User }> = ({ currentUse
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  const [scores, setScores] = useState<Map<string, CandidateEvaluationResult>>(new Map());
+  const [scoring, setScoring] = useState(false);
+  const [scoreMsg, setScoreMsg] = useState<string | null>(null);
+  const canScore = hasPerm(currentUser.perms, 'candidate.evaluate') || !!currentUser.isCompanyAdmin;
   const [form, setForm] = useState({ name: '', email: '', mobile: '', designation: '', city: '', experience: '', resumeUrl: '' });
 
   const load = useCallback(async () => {
@@ -49,6 +59,34 @@ export const ApplicationsModule: React.FC<{ currentUser: User }> = ({ currentUse
   useEffect(() => {
     load();
   }, [load]);
+
+  /** Free resume-vs-JD match for everyone; with `deep`, the AI reads each resume too (repeats until all are done). */
+  const loadScores = useCallback(async (deep = false) => {
+    if (!canScore) return;
+    setScoring(true);
+    setScoreMsg(null);
+    try {
+      let tokens = 0;
+      for (let i = 0; i < (deep ? 15 : 1); i++) {
+        const data = await recruitmentService.getAIEvaluation(ALL_ROLES, deep && i === 0, currentUser.role, deep);
+        setScores(new Map(data.candidates.map((c) => [String(c.id), c])));
+        const sum = data.aiScoring;
+        tokens += (sum?.tokens?.input || 0) + (sum?.tokens?.output || 0);
+        if (!deep) { if (sum?.keywordPending) setScoreMsg('Some resumes are still being read. Press Refresh to continue.'); break; }
+        if (!sum?.enabled) { setScoreMsg(sum?.note || 'AI scoring is not enabled.'); break; }
+        if (sum.note && sum.pending > 0) { setScoreMsg(sum.note); break; }
+        if (sum.pending === 0) { setScoreMsg(`AI scoring finished (about ${tokens.toLocaleString()} tokens).`); break; }
+      }
+    } catch (e: any) {
+      setScoreMsg(e?.message || 'Could not score the candidates.');
+    } finally {
+      setScoring(false);
+    }
+  }, [canScore, currentUser.role]);
+
+  useEffect(() => {
+    if (!loading && !legacy && items.length) void loadScores(false);
+  }, [loading, legacy, items.length, loadScores]);
 
   const run = async (fn: () => Promise<void>, done?: string) => {
     setBusy(true);
@@ -98,10 +136,18 @@ export const ApplicationsModule: React.FC<{ currentUser: User }> = ({ currentUse
     <div className="flex-1 overflow-y-auto p-4 md:p-6 space-y-6">
       <div className="flex items-center justify-between">
         <h2 className="text-base font-semibold text-slate-900">Applications</h2>
-        <button className={`${btnCls} border-slate-300 bg-white text-slate-700`} onClick={load}>
-          <RefreshCw className="w-3.5 h-3.5" /> Refresh
-        </button>
+        <div className="flex items-center gap-2">
+          {canScore && (
+            <button disabled={scoring} className={`${btnCls} border-[#6A3DE8] bg-[#6A3DE8] text-white`} onClick={() => void loadScores(true)}>
+              <Sparkles className="w-3.5 h-3.5" /> {scoring ? 'Scoring…' : 'Evaluate with AI'}
+            </button>
+          )}
+          <button className={`${btnCls} border-slate-300 bg-white text-slate-700`} onClick={async () => { await load(); void loadScores(false); }}>
+            <RefreshCw className="w-3.5 h-3.5" /> Refresh
+          </button>
+        </div>
       </div>
+      {scoreMsg && <div className="text-xs rounded-lg bg-violet-50 border border-violet-200 text-violet-800 px-3 py-2">{scoreMsg}</div>}
       {note && <div className="text-xs rounded-lg bg-amber-50 border border-amber-200 text-amber-800 px-3 py-2">{note}</div>}
 
       {canManage && settings && (
@@ -228,12 +274,12 @@ export const ApplicationsModule: React.FC<{ currentUser: User }> = ({ currentUse
           <thead className="bg-slate-50 text-slate-500 text-left">
             <tr>
               <th className="p-2">Candidate</th><th className="p-2">Role</th><th className="p-2">Source</th>
-              <th className="p-2">Applied</th><th className="p-2">Status</th><th className="p-2">Interview</th><th className="p-2" />
+              <th className="p-2">Applied</th>{canScore && <th className="p-2">Score /100</th>}<th className="p-2">Status</th><th className="p-2">Interview</th><th className="p-2" />
             </tr>
           </thead>
           <tbody>
             {items.length === 0 && (
-              <tr><td colSpan={7} className="p-4 text-center text-slate-500">No applications yet.</td></tr>
+              <tr><td colSpan={8} className="p-4 text-center text-slate-500">No applications yet.</td></tr>
             )}
             {items.map((a) => (
               <tr key={a.id} className="border-t border-slate-100 align-top">
@@ -245,6 +291,18 @@ export const ApplicationsModule: React.FC<{ currentUser: User }> = ({ currentUse
                 <td className="p-2">{a.designation}</td>
                 <td className="p-2">{a.source === 'CAREERS' ? 'Careers page' : a.source}{a.sourceLabel && a.sourceLabel !== 'careers-page' ? <div className="text-slate-500">link: {a.sourceLabel}</div> : null}{a.tags?.length ? <div className="mt-1 text-[#3F3393]">{a.tags.join(', ')}</div> : null}</td>
                 <td className="p-2">{a.createdAt.slice(0, 10)}</td>
+                {canScore && (() => {
+                  const sc = scores.get(a.id);
+                  if (!sc) return <td className="p-2 text-slate-400">{scoring ? '…' : '-'}</td>;
+                  if (sc.scored === false) return <td className="p-2 text-slate-500" title="No job description for this role, or the resume could not be read.">Not scored</td>;
+                  const n = Math.round(sc.alignmentScore);
+                  return (
+                    <td className="p-2" title={[sc.keyTakeaway, sc.strengths?.length ? `Strengths: ${sc.strengths.slice(0, 3).join('; ')}` : '', sc.gaps?.length ? `Gaps: ${sc.gaps.slice(0, 3).join('; ')}` : ''].filter(Boolean).join('\n')}>
+                      <span className={`inline-block rounded-full px-2 py-0.5 font-bold tabular-nums ${scoreTone(n)}`}>{n}</span>
+                      <div className="mt-0.5 text-[10px] text-slate-500">{sc.scoringMode === 'AI' ? 'AI' : sc.scoringMode === 'KEYWORDS' ? 'Resume match' : 'Basic'}</div>
+                    </td>
+                  );
+                })()}
                 <td className="p-2">
                   <select
                     disabled={!canManage || busy}

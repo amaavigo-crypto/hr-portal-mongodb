@@ -44,6 +44,8 @@ export const WorkspaceTabs: React.FC<{
 }> = ({ storageKey, current, onOpen, iconFor, onNewTab, isAllowed }) => {
   const [tabs, setTabs] = useState<WsTab[]>(() => load(storageKey).filter((t) => isAllowed(t.module)));
   const [menuOpen, setMenuOpen] = useState(false);
+  // Right-click menu of one tab.
+  const [ctx, setCtx] = useState<{ key: string; x: number; y: number } | null>(null);
   // Visit history for the back and forward arrows.
   const hist = useRef<{ keys: string[]; at: number; jumping: boolean }>({ keys: [], at: -1, jumping: false });
   const strip = useRef<HTMLDivElement>(null);
@@ -87,6 +89,26 @@ export const WorkspaceTabs: React.FC<{
       return next;
     });
   };
+  /** Unpinned tabs after this one. Pinned tabs always stay. */
+  const rightOf = (list: WsTab[], key: string) => {
+    const i = list.findIndex((t) => t.key === key);
+    return i < 0 ? [] : list.slice(i + 1).filter((t) => !t.pinned);
+  };
+  const closeRight = (key: string) => {
+    const gone = new Set(rightOf(tabs, key).map((t) => t.key));
+    setCtx(null);
+    if (!gone.size) return;
+    setTabs((list) => list.filter((t) => !gone.has(t.key)));
+    // The open page was closed: go to the tab that was right-clicked.
+    const to = tabs.find((t) => t.key === key);
+    if (to && current && gone.has(current.key)) onOpen(to);
+  };
+  useEffect(() => {
+    if (!ctx) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setCtx(null); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [ctx]);
   const pinnedCount = tabs.filter((t) => t.pinned).length;
   const togglePin = (key: string) => setTabs((list) => {
     const t = list.find((x) => x.key === key);
@@ -123,6 +145,7 @@ export const WorkspaceTabs: React.FC<{
     const I = iconFor(t.module);
     return (
       <div key={t.key} id={`ws-tab-${t.key}`} role="tab" aria-selected={on} title={t.pinned ? `${t.title} (pinned)` : t.title}
+        onContextMenu={(e) => { e.preventDefault(); setMenuOpen(false); setCtx({ key: t.key, x: Math.min(e.clientX, window.innerWidth - 232), y: e.clientY }); }}
         className={`ws-tab group shrink-0 flex items-center gap-1 h-11 w-[13rem] pl-3.5 pr-2 rounded-xl border ${on ? 'ws-tab-active border-transparent' : 'bg-[#F6F5FA] border-[#ECEAF3] text-slate-800 hover:bg-[#EFEDF7]'}`}>
         <button type="button" onClick={() => open(t)} className="flex-1 min-w-0 flex items-center gap-2.5 h-full text-left cursor-pointer">
           <I className={`w-[18px] h-[18px] shrink-0 ${on ? 'text-white' : 'text-slate-600'}`} />
@@ -178,6 +201,15 @@ export const WorkspaceTabs: React.FC<{
           </>
         )}
       </div>
+      {ctx && (
+        <>
+          <div className="fixed inset-0 z-40" onClick={() => setCtx(null)} onContextMenu={(e) => { e.preventDefault(); setCtx(null); }} aria-hidden />
+          <div role="menu" style={{ left: ctx.x, top: ctx.y }} className="fixed z-50 w-56 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg">
+            <button type="button" role="menuitem" autoFocus onClick={() => closeRight(ctx.key)} disabled={!rightOf(tabs, ctx.key).length}
+              className="w-full rounded-lg px-2.5 py-2 text-left text-sm text-slate-800 hover:bg-slate-50 cursor-pointer disabled:opacity-40 disabled:cursor-default disabled:hover:bg-transparent">Close tabs to the right</button>
+          </div>
+        </>
+      )}
       <button type="button" onClick={onNewTab} aria-label="Open another page" title="Open another page"
         className="w-10 h-10 shrink-0 rounded-xl border border-[#E6DEFC] bg-[#F5F1FE] text-[#6A3DE8] flex items-center justify-center hover:bg-[#ECE5FD] cursor-pointer"><Plus className="w-5 h-5" /></button>
     </div>

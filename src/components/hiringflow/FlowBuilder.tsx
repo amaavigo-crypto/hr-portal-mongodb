@@ -477,7 +477,7 @@ const FlowEditorBody: React.FC<BodyProps> = ({ family, state, reload, onChanged 
           )}
         </Card>
         <Card>
-          {note && <div className="mb-2"><Notice tone={note.tone === 'ok' ? 'ok' : 'error'}>{note.text}</Notice></div>}
+          {note && <div className="mb-2"><Notice tone={note.tone === 'ok' ? 'ok' : 'error'}><span className="whitespace-pre-line">{note.text}</span></Notice></div>}
           <div className="space-y-2">
             <button className={`${btnGhost} w-full`} onClick={() => setTrying(true)}><Play className="w-4 h-4" />Try it with a pretend candidate</button>
             {!confirming ? (
