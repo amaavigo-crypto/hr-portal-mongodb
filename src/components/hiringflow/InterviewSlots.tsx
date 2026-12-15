@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { pipelineService } from '../../services/pipelineService';
 import { User } from '../../types';
 import { Card, EmptyState, Field, Notice, btnDanger, btnGhost, btnPrimary, input, useRunner } from '../leave/ui';
+import { PeoplePicker } from '../common/PeoplePicker';
 import { Loading, Pill, useLoad } from '../common/loadUi';
 import { OutsiderEditor, SlotEditor, slotText, type Outsider } from '../hiring/BookingParts';
 
@@ -41,7 +42,7 @@ export const InterviewSlots: React.FC<{ users: User[] }> = ({ users }) => {
             <Field label="Mode"><select className={input} value={form.mode} onChange={(e) => set({ mode: e.target.value })}><option>Video</option><option>Phone</option><option>In person</option></select></Field>
             <Field label="Minutes"><input className={input} type="number" min={10} max={480} value={form.durationMinutes} onChange={(e) => set({ durationMinutes: e.target.value })} /></Field>
             <div className="md:col-span-2"><Field label={form.mode === 'Video' ? (google.data?.connected ? 'Meeting link (leave empty to create a Google Meet for each booking)' : savedLink ? 'Meeting link (leave empty to use the saved link)' : 'Meeting link') : 'Phone note or address'} hint={form.mode !== 'Video' ? undefined : savedLink ? `Empty means the company's saved link at the time of booking (now ${savedLink}). Times that would put two interviews in that room are hidden from candidates.` : google.data && !google.data.connected ? 'Google Calendar is not connected. Paste a link, unless Teams is set up on the server. A link pasted here is the same for every booking.' : undefined}><input className={input} value={form.location} maxLength={300} onChange={(e) => set({ location: e.target.value })} /></Field></div>
-            <div className="md:col-span-2"><Field label="Interviewers (hold Ctrl or Cmd to pick several)"><select multiple className={`${input} h-28`} value={form.panel} onChange={(e) => set({ panel: Array.from(e.target.selectedOptions).map((o) => o.value) })}>{staff.map((u) => <option key={u.id} value={u.id}>{u.name}{u.departmentName ? ` - ${u.departmentName}` : ''}</option>)}</select></Field></div>
+            <div className="md:col-span-2"><Field label="Interviewers (tick to select)"><PeoplePicker label="Interviewers" people={staff} value={form.panel} onChange={(panel) => set({ panel })} /></Field></div>
             <div className="md:col-span-2"><OutsiderEditor value={form.outsiders} onChange={(outsiders) => set({ outsiders })} /></div>
             <div className="md:col-span-2"><Field label="Other people to invite (optional, email addresses separated by commas)"><input className={input} value={form.guests} onChange={(e) => set({ guests: e.target.value })} /></Field></div>
             <div className="md:col-span-2"><SlotEditor slots={form.slots} onChange={(slots) => set({ slots })} /></div>

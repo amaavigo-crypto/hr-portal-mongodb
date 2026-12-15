@@ -5,10 +5,11 @@ import { pipelineService } from '../../services/pipelineService';
 import { User } from '../../types';
 import { CandidateAi } from './AiTab';
 import { Card, EmptyState, Field, Notice, btnGhost, btnPrimary, input, useRunner } from '../leave/ui';
+import { PeoplePicker } from '../common/PeoplePicker';
 import { Loading, Pill, useLoad } from '../common/loadUi';
 import { OffersTab } from './OffersTab';
 import { FeedbackPanel } from './InterviewsTab';
-import { OutsiderEditor, SlotEditor, type Outsider } from './BookingParts';
+import { OutsiderEditor, SlotEditor, slotText, type Outsider } from './BookingParts';
 import { BookingLinks } from './BookingLinks';
 import { SidePanel } from './shell/SidePanel';
 import { STAGES, stageOf } from './PipelineBoard';
@@ -53,6 +54,28 @@ export const CandidateDrawer: React.FC<{ id: string; users: User[]; canApproveOf
   const [outsiders, setOutsiders] = useState<Outsider[]>([]);
   const [slots, setSlots] = useState<string[]>([]);
   const [useSaved, setUseSaved] = useState(false);
+  const plans = useLoad(() => pipelineService.slotPlans(), []);
+  // Saved (predefined) times for this candidate's job, or for any job, so HR can pick one instead of typing a date.
+  const savedTimes = useMemo(() => {
+    const job = String(a?.designation || '').trim().toLowerCase();
+    const out: { key: string; at: string; plan: any }[] = [];
+    for (const p of (plans.data?.items || []) as any[]) {
+      const d = String(p.designation || '').trim().toLowerCase();
+      if (d && d !== job) continue;
+      for (const at of p.slots as string[]) out.push({ key: `${p.id}|${at}`, at, plan: p });
+    }
+    return out.sort((x, y) => x.at.localeCompare(y.at));
+  }, [plans.data, a?.designation]);
+  const pickSaved = (key: string) => {
+    const hit = savedTimes.find((x) => x.key === key);
+    if (!hit) return;
+    const d = new Date(hit.at);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const p = hit.plan;
+    setIv((cur) => ({ ...cur, startLocal: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`,
+      round: p.round || cur.round, mode: p.mode || cur.mode, durationMinutes: String(p.durationMinutes || cur.durationMinutes), location: p.location || cur.location, panel: p.panelIds?.length ? p.panelIds : cur.panel, guests: (p.guests || []).join(', ') || cur.guests }));
+    if (p.outsiders?.length) setOutsiders(p.outsiders);
+  };
   const [days, setDays] = useState('3');
   const links = useLoad(() => pipelineService.bookings(id), [id]);
   const savedRounds: string[] = links.data?.savedRounds || [];
@@ -212,6 +235,13 @@ export const CandidateDrawer: React.FC<{ id: string; users: User[]; canApproveOf
               </div>
             </fieldset>
             <div className="mt-3 grid gap-3 md:grid-cols-2">
+              {picker === 'hr' && savedTimes.length > 0 && (
+                <div className="md:col-span-2"><Field label="Pick a saved slot (fills in the time, round and interviewers)" hint="Saved under Hiring settings > Interview slots.">
+                  <select className={input} value="" onChange={(e) => pickSaved(e.target.value)}>
+                    <option value="">Choose a saved slot...</option>
+                    {savedTimes.map((x) => <option key={x.key} value={x.key}>{slotText(x.at)}{x.plan.round ? ` - ${x.plan.round}` : ''}{x.plan.mode ? ` (${x.plan.mode})` : ''}</option>)}
+                  </select></Field></div>
+              )}
               {picker === 'hr' && <Field label="Date and time (your time)"><input className={input} type="datetime-local" value={iv.startLocal} onChange={(e) => setIv({ ...iv, startLocal: e.target.value })} /></Field>}
               <Field label="Round"><input className={input} value={iv.round} onChange={(e) => setIv({ ...iv, round: e.target.value })} /></Field>
               {picker === 'candidate' && <Field label="Days the candidate has to pick"><input className={input} type="number" min={1} max={14} value={days} onChange={(e) => setDays(e.target.value)} /></Field>}
@@ -230,10 +260,8 @@ export const CandidateDrawer: React.FC<{ id: string; users: User[]; canApproveOf
                 {iv.mode === 'Video' && google.data?.connected && <p className="mt-1 text-[11px] text-slate-500">Meetings are created on {google.data.email || 'the connected Google account'}.</p>}</div>
               <div className="md:col-span-2"><Field label="Other people to invite (optional, email addresses separated by commas)"><input className={input} value={iv.guests} onChange={(e) => setIv({ ...iv, guests: e.target.value })} placeholder="founder@company.com, manager@company.com" /></Field>
                 <p className="mt-1 text-[11px] text-slate-500">Guests get the schedule email and invite. Only the interviewers below fill in feedback after the interview.</p></div>
-              <div className="md:col-span-2"><Field label="Interviewers (hold Ctrl or Cmd to pick several)">
-                <select multiple className={`${input} h-28`} value={iv.panel} onChange={(e) => setIv({ ...iv, panel: Array.from(e.target.selectedOptions).map((o) => o.value) })}>
-                  {staff.map((u) => <option key={u.id} value={u.id}>{u.name}{u.departmentName ? ` - ${u.departmentName}` : ''}</option>)}
-                </select></Field></div>
+              <div className="md:col-span-2"><Field label="Interviewers (tick to select)">
+                <PeoplePicker label="Interviewers" people={staff} value={iv.panel} onChange={(panel) => setIv({ ...iv, panel })} /></Field></div>
               <div className="md:col-span-2"><OutsiderEditor value={outsiders} onChange={setOutsiders} /></div>
               {picker === 'candidate' && <div className="md:col-span-2"><SlotEditor slots={slots} onChange={setSlots} /></div>}
               </>}
