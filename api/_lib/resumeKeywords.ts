@@ -127,7 +127,10 @@ export async function applyKeywordScoring<C extends ScorableCandidate>(args: {
   const results = [...args.results];
   const summary: KeywordPassSummary = { scored: 0, pending: 0, failed: 0 };
   const reasons = new Map<string, number>();
-  if (jd.requiredSkills.length === 0 && jd.coreResponsibilities.length === 0) return { results, summary };
+  if (jd.requiredSkills.length === 0 && jd.coreResponsibilities.length === 0) {
+    for (const cand of results) if (cand.scored !== true && !cand.aiNote) cand.aiNote = 'This role has no job description with skills or responsibilities to match against. Add one under View / edit JD.';
+    return { results, summary };
+  }
 
   const maxCandidates = num('AI_SCORING_MAX_CANDIDATES', 30);
   const deadline = Date.now() + (args.budgetMs ?? num('KEYWORD_PASS_BUDGET_MS', 7000));

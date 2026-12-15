@@ -81,6 +81,8 @@ const PeopleModule = lazyPage(() => import('./components/PeopleModule').then((m)
 
 const ACTIVE_TAB_STORAGE_KEY = 'amaavigo_active_tab';
 const HR_AGENT_MODULE_STORAGE_KEY = 'amaavigo_hr_agent_module';
+/** Remembered per person, so two people sharing a browser never land on each other's page. */
+const moduleKeyFor = (uid?: string | null) => `${HR_AGENT_MODULE_STORAGE_KEY}:${uid || ''}`;
 
 export default function App() {
   // Who is signed in comes from Firebase Authentication (see authService.ts). Nothing about the user is
@@ -140,7 +142,7 @@ export default function App() {
       if (hasDocGov) {
         setHrAgentModule('document-version-control');
         try {
-          localStorage.setItem(HR_AGENT_MODULE_STORAGE_KEY, 'document-version-control');
+          localStorage.setItem(moduleKeyFor(currentUser?.id), 'document-version-control');
         } catch (e) {}
       }
       return;
@@ -151,7 +153,7 @@ export default function App() {
       if (hasTalent) {
         setHrAgentModule('talent-acquisition-overview');
         try {
-          localStorage.setItem(HR_AGENT_MODULE_STORAGE_KEY, 'talent-acquisition-overview');
+          localStorage.setItem(moduleKeyFor(currentUser?.id), 'talent-acquisition-overview');
         } catch (e) {}
       }
       return;
@@ -161,7 +163,7 @@ export default function App() {
 
     setHrAgentModule(module);
     try {
-      localStorage.setItem(HR_AGENT_MODULE_STORAGE_KEY, module);
+      localStorage.setItem(moduleKeyFor(currentUser?.id), module);
     } catch (e) {}
   };
 
@@ -527,7 +529,19 @@ export default function App() {
     setCurrentUser(user);
     const targetTab = user.role === UserRole.REVIEWER ? 'reviewer' : user.role === UserRole.EMPLOYEE ? 'employee' : 'creator';
     setActiveTab(targetTab);
-    setHrAgentModule('home');
+    // After a reload, come back to the page the person was on, if they may still open it; otherwise Home.
+    let back: HRAgentModule = 'home';
+    try {
+      const saved = localStorage.getItem(moduleKeyFor(user.id)) as HRAgentModule | null;
+      if (saved && saved !== 'home' && planAllows(user.planFeatures, saved)) {
+        const talent = saved === 'talent-acquisition' || saved === 'talent-hiring' || saved.startsWith('talent-acquisition-');
+        const requestOnly = saved === 'talent-acquisition-requisitions' && hasAnyPerm(user.perms, ['req.create']);
+        const okTalent = !talent || hasModulePermission(user, 'talent-acquisition') || requestOnly;
+        const okDocs = saved !== 'document-version-control' || hasModulePermission(user, 'document-version-control');
+        if (okTalent && okDocs) back = saved;
+      }
+    } catch { /* storage blocked: Home */ }
+    setHrAgentModule(back);
   };
 
   useEffect(() => {

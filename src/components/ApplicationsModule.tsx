@@ -294,7 +294,7 @@ export const ApplicationsModule: React.FC<{ currentUser: User }> = ({ currentUse
                 {canScore && (() => {
                   const sc = scores.get(a.id);
                   if (!sc) return <td className="p-2 text-slate-400">{scoring ? '…' : '-'}</td>;
-                  if (sc.scored === false) return <td className="p-2 text-slate-500" title="No job description for this role, or the resume could not be read.">Not scored</td>;
+                  if (sc.scored === false) return <td className="p-2 text-slate-500" title={sc.aiNote || 'No job description for this role, or the resume could not be read.'}>Not scored{sc.aiNote ? <div className="mt-0.5 max-w-[14rem] text-[10px] leading-snug text-amber-700">{sc.aiNote}</div> : null}</td>;
                   const n = Math.round(sc.alignmentScore);
                   return (
                     <td className="p-2" title={[sc.keyTakeaway, sc.strengths?.length ? `Strengths: ${sc.strengths.slice(0, 3).join('; ')}` : '', sc.gaps?.length ? `Gaps: ${sc.gaps.slice(0, 3).join('; ')}` : ''].filter(Boolean).join('\n')}>
