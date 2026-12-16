@@ -54,6 +54,23 @@ async function main(){
  assert.equal((await call(hr,'GET','manager-chat')).json.messages.length,0);
  assert.equal((await call(token('a'),'GET','manager-capacity-options')).status,403);
  assert.equal((await call(hr,'POST','manager-capacity-simulate',{horizon:end})).json.baseline.known,false);
+ const diagnosis=await call(hr,'POST','manager-assistant',{query:'The project shows at risk what do I need to do to fix it?',planId:'plan'});
+ assert.equal(diagnosis.status,200);
+ assert.equal(diagnosis.json.rows[0].causes.some((c:any)=>c.code==='ABSENCE'&&c.reason.includes('Delivery')),true);
+ assert.equal(diagnosis.json.rows[0].causes.some((c:any)=>c.action.includes('c (')),true);
+ assert.equal(diagnosis.json.scope,'plan');
+ // Hidden health cause: pending scope only, while every counter previously displayed is zero.
+ await fdb.collection('leaveRequests').doc('leave-a').update({status:'REJECTED'});
+ seed('hrbpItems','scope-diagnosis',{kind:'pmgrChange',planId:'plan',title:'Extra integration',status:'PENDING',days:2});
+ const scopeOnly=await call(hr,'POST','manager-assistant',{query:'Why is Test project at risk?'});
+ assert.equal(scopeOnly.json.rows[0].health,'AT_RISK');
+ assert.equal(scopeOnly.json.rows[0].causes.length,1);
+ assert.equal(scopeOnly.json.rows[0].causes[0].code,'SCOPE');
+ assert.match(scopeOnly.json.rows[0].causes[0].reason,/Extra integration/);
+ assert.match(scopeOnly.json.rows[0].causes[0].action,/independent/);
+ assert.equal(scopeOnly.json.rows[0].limitations.length>0,true);
+ await fdb.collection('hrbpItems').doc('scope-diagnosis').delete();
+ await fdb.collection('leaveRequests').doc('leave-a').update({status:'APPROVED'});
  const first=await call(hr,'POST','manager-review');assert.equal(first.status,200,JSON.stringify(first.json));
  let view=(await call(hr,'GET','manager-view')).json;
  const proposal=view.proposals.find((x:any)=>x.actionType==='COVERAGE');

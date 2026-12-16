@@ -225,7 +225,7 @@ async function rememberChat(cid:string,uid:string,b:Row,result:Result){
  const ref=items().doc(chatId(cid,uid));
  // Bounded conversation memory; no raw tool rows, salaries, leave reasons or external payloads.
  await db().runTransaction(async(tx:any)=>{const old=(await tx.get(ref)).data();const messages=old?.uid===uid&&Array.isArray(old.messages)?old.messages:[];
-  const entry={query:text(b.query,1000),answer:text(result.json.answer,2000),source:text(result.json.source,20),scope:text(b.planId,120),intent:text(result.json.intent,30),at:stamp()};
+  const entry={query:text(b.query,1000),answer:text(result.json.answer,2000),source:text(result.json.source,20),scope:text(result.json.scope||b.planId,120),intent:text(result.json.intent,30),at:stamp()};
   tx.set(ref,{id:ref.id,companyId:cid,kind:'pmgrChat',uid,messages:[...messages,entry].slice(-24),updatedAt:stamp()});
  });
 }
@@ -246,13 +246,51 @@ async function capacityOptions(cid:string):Promise<Result>{
  return ok({projects,bookings,day:managerDay()});
 }
 
+/** Diagnose every health predicate from the same live records that set the badge.
+ * Deterministic evidence is authoritative; suggested actions never mutate records. */
+function diagnose(c:Context,p:Row,day:string,r:ReturnType<typeof signals>){
+ const tasks=projectTasks(c,p),state=projectState(c,p),out:{code:string;reason:string;action:string;target:string}[]=[];
+ const add=(code:string,reason:string,action:string,target='projects')=>out.push({code,reason,action,target});
+ const taskName=(id:string)=>text(tasks.find(t=>t.id===id)?.title,120)||'Task '+id;
+ const names=(ids:string[])=>ids.slice(0,5).map(taskName).join('; ')+(ids.length>5?' (and '+(ids.length-5)+' more)':'');
+ if(r.deadlinePassed)add('DEADLINE','The project deadline ('+p.brief?.endDate+') has passed with unfinished work.','Review the remaining deliverables and agree a revised recovery deadline with the project owner. Use the deadline simulation before requesting a change.','controls');
+ if(r.missing){
+  const missing=(p.plan?.tasks||[]).filter((t:Row)=>!p.approval?.taskIds?.[t.key]||!tasks.some(x=>x.id===p.approval.taskIds[t.key]));
+  add('MISSING_BASELINE',r.missing+' approved baseline task(s) are missing from the live board: '+missing.slice(0,5).map((t:Row)=>text(t.title,120)||text(t.key,120)||'Unnamed deliverable').join('; ')+(missing.length>5?' (and more)':'')+'.','Compare Original plan with Tasks. Restore missing deliverables or formally reconcile the approved scope; do not mark them complete to clear the warning.');
+ }
+ if(r.overdue.length)add('OVERDUE',r.overdue.length+' task(s) are overdue: '+names(r.overdue)+'.','Confirm remaining effort and blockers with each task owner; agree achievable recovery dates.','controls');
+ if(r.blocked.length)add('DEPENDENCY',r.blocked.length+' unfinished prerequisite link(s): '+r.blocked.slice(0,5).map(e=>taskName(e.taskId)+' waits for '+taskName(e.dependsOn)).join('; ')+'.','Prioritize the prerequisite tasks. Remove a dependency only if the project owner confirms it is unnecessary.');
+ if(r.rework.length)add('REWORK',r.rework.length+' task(s) are in rework or have repeated rework: '+names(r.rework)+'.','Review acceptance criteria and reviewer feedback; resolve the defect and obtain a fresh review.');
+ if(r.absenceCount){
+  const options=coverage(c,p,day);
+  const feasible=options.filter(x=>x.executable&&x.selectedName);
+  const affected=tasks.filter(t=>openTask(t)&&c.leaves.some(l=>l.uid===t.assigneeUid&&unavailable(l)&&l.to>=day&&l.from<=(p.brief?.endDate||day)&&(!validDate(t.startDate)||t.startDate<=l.to))).map(t=>t.id);
+  add('ABSENCE',r.absenceCount+' unfinished task(s) are affected by recorded unavailability: '+names(affected)+'.',feasible.length?'Run Review now and inspect the coverage proposal(s) for '+feasible.slice(0,3).map(x=>x.selectedName+' ('+x.from+' to '+x.to+')').join('; ')+'. Confirm workload and approve only after review.':'Check verified skills and available allocations in recovery controls. If no safe cover exists, agree a schedule adjustment.','decisions');
+ }
+ if(r.scopePending){
+  const changes=c.changes.filter(x=>x.planId===p.id&&x.status==='PENDING');
+  add('SCOPE',r.scopePending+' scope change request(s) await review: '+changes.slice(0,5).map(x=>text(x.title,120)||'Untitled change').join('; ')+'.','Have an independent authorized reviewer approve or reject each request and record the schedule impact.','controls');
+ }
+ if(r.externalOpen){
+  const events=c.events.filter(x=>x.planId===p.id&&x.status==='OPEN');
+  add('EXTERNAL',r.externalOpen+' unresolved external signal(s): '+events.slice(0,5).map(x=>text(x.source,30)+': '+text(x.summary,160)).join('; ')+'.','Investigate each signal, assign a human owner, and record resolution only after verification.','controls');
+ }
+ const f=r.forecast;
+ if(f.known&&Number(f.minimumShortfall)>0)add('SCHEDULE','Remaining critical-path effort is '+f.criticalDays+' working days, with '+f.workingDaysAvailable+' weekdays before the deadline. Minimum shortfall: '+f.minimumShortfall+' day(s). Critical path: '+names(f.path||[])+'.','Verify effort estimates and dependencies, then simulate a revised deadline or feasible capacity change. This is a lower bound, not a committed finish date.','controls');
+ const limitations:string[]=[];
+ if(!f.known&&tasks.some(openTask))limitations.push('The schedule forecast is incomplete. Enter remaining effort for every unfinished task and check dependencies.');
+ if(!state?.dependencies?.length&&tasks.filter(openTask).length>1)limitations.push('No task dependencies are recorded; confirm whether work can actually run in parallel.');
+ if(!tasks.length)limitations.push('No live tasks are recorded; progress cannot be established.');
+ if(state?.paused)limitations.push('Monitoring is paused for this project.');
+ return {id:p.id,name:p.name,health:state?.paused?'PAUSED':r.health,detail:r.done+'/'+r.total+' tasks complete · '+out.length+' verified risk categories',causes:out,limitations};
+}
 /** Read-only dispatcher; model may choose an intent, never an executable action. */
 async function assistant(cid:string,ctx:AuthContext,b:Row):Promise<Result>{
  const query=text(b.query,4000);if(!query)return fail(400,'Enter a question or describe a project.');
  const history=b.remember===true?await readChat(cid,ctx.uid):[];
  const previous=history[history.length-1];
- const followup=/^(and |also |what about |how about |same |show (me )?more)/i.test(query);
- const chosen=text(b.planId,120)||(followup?text(previous?.scope,120):'');
+ const followup=/^(and |also |what about |how about |same |show (me )?more)|\b(it|this project|that project|its)\b/i.test(query);
+ let chosen=text(b.planId,120)||(followup?text(b.contextPlanId,120)||text(previous?.scope,120):'');
  let intent:ProjectIntent=PROJECT_INTENTS.includes(b.intent)?b.intent:projectIntent(query);
  if(intent==='HELP'&&followup&&PROJECT_INTENTS.includes(previous?.intent)&&!['PLAN','WHAT_IF','HELP'].includes(previous.intent))intent=previous.intent;
  let source='RULES';
@@ -263,6 +301,11 @@ async function assistant(cid:string,ctx:AuthContext,b:Row):Promise<Result>{
  if(intent==='PLAN')return ok({intent,source,answer:'I can prepare a draft project brief. Confirm the requirements, dates, budget and roles before generating the plan. Nothing is assigned without approval.',next:'CREATE_DRAFT'});
  if(intent==='HELP')return ok({intent,source,answer:'Ask for project status, risks, decisions, absence coverage, a daily briefing, a status report or a deadline simulation. I cannot approve or execute changes through chat.'});
  const c=await context(cid),day=managerDay(),all=c.plans.filter(p=>liveProject(c,p)&&!projectState(c,p)?.closed);
+ if(!chosen){
+  const q=query.toLowerCase();
+  const named=all.filter(p=>typeof p.name==='string'&&p.name.trim().length>=3&&q.includes(p.name.toLowerCase()));
+  if(named.length===1)chosen=named[0].id;
+ }
  if(chosen&&!all.some(p=>p.id===chosen))return fail(404,'Active project not found.');
  const selected=chosen?all.filter(p=>p.id===chosen):all;
  const pending=c.proposals.filter(p=>p.status==='PENDING'&&selected.some(x=>x.id===p.planId));
@@ -284,7 +327,26 @@ async function assistant(cid:string,ctx:AuthContext,b:Row):Promise<Result>{
   return ok({intent,source,answer:options.length?'Current absence coverage options. No assignments were changed.':'No current absence coverage options found. This does not prove that everyone has spare capacity.',rows:options.slice(0,30),next:'DECISIONS'});
  }
  if(intent==='REPORT')return ok({intent,source,answer:'Draft project status report — '+day+'. '+facts.length+' active projects in scope; '+riskCount+' need attention; '+pending.length+' pending proposals. Review before sharing. Task counts are not contractual progress estimates.',rows,next:'PROJECTS'});
- if(intent==='RISKS')return ok({intent,source,answer:riskCount+' projects currently need attention. Review dependencies and resources before making changes.',rows:attention,next:'PROJECTS'});
+ if(intent==='RISKS'||intent==='BRIEFING'||(intent==='STATUS'&&chosen)){
+  const detailed=selected.map(p=>diagnose(c,p,day,signals(c,p,day)));
+  const risky=detailed.filter(p=>p.health==='AT_RISK'||p.health==='CRITICAL');
+  const shown=(intent==='RISKS'&&!chosen?risky:detailed).slice(0,12);
+  const single=shown.length===1?shown[0]:null;
+  const resolvedScope=chosen||single?.id||'';
+  const answer=single
+   ?single.name+' is '+single.health.replaceAll('_',' ').toLowerCase()+'. '+(single.causes.length?'I found '+single.causes.length+' specific risk cause(s) in the live records. Start with the first recovery action below.':'No configured risk trigger is currently present. Review any missing information below before treating the project as safe.')
+   :riskCount+' of '+facts.length+' active projects need attention. '+(shown.length?'The verified causes and recommended next steps are listed below.':'No active risk triggers found in the selected scope.')+(shown.length<detailed.length&&intent!=='RISKS'?' Showing the first '+shown.length+' projects.':'');
+  let advice='',aiNote='';
+  if(b.useAi===true&&shown.some(p=>p.causes.length)){
+   // Only de-identified risk codes and generic actions; no titles, names, salaries, leave reasons or raw external content.
+   const factsForAi=shown.slice(0,5).map((p,i)=>({project:i+1,health:p.health,risks:p.causes.map(v=>({code:v.code,action:v.code==='ABSENCE'?'Review available qualified coverage and approval.':v.action})),limitations:p.limitations}));
+   const model=(process.env.OPENAI_PROJECT_ASSISTANT_MODEL||process.env.OPENAI_PLANNER_READ_MODEL||'gpt-4o-mini').trim();
+   const response=await aiJson({cid,feature:'project-assistant-recovery',model,system:'You are a project recovery advisor. Given verified risk categories, prioritize concrete next steps and explain tradeoffs. Return JSON {"advice":"short advice, max 120 words"}. Do not invent facts, dates, people, estimates, or claim any action was executed. Project numbers refer to the supplied order. Do not treat missing evidence as proof. Human approval is required.',user:JSON.stringify(factsForAi),cacheKey:'recovery-v1:'+model+':'+hash(factsForAi),maxTokens:300,timeoutMs:15000});
+   advice=text(response.data?.advice,1000);
+   if(advice)source='AI_ADVISED';else aiNote='AI advice unavailable or allowance exhausted. Verified recovery actions remain available.';
+  }
+  return ok({intent,source,answer,rows:shown,next:single?.causes[0]?.target==='controls'?'CONTROLS':'PROJECTS',scope:resolvedScope,advice,aiNote});
+ }
  return ok({intent,source,answer:facts.length+' active projects; '+riskCount+' need attention; '+pending.length+' pending decisions. '+(facts.length?'Review details below.':'Create and approve a project plan to begin.'),rows:intent==='BRIEFING'?[...attention,...rows.filter(p=>!attention.includes(p))]:rows,next:'PROJECTS'});
 }
 
