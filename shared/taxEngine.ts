@@ -294,7 +294,7 @@ export function sanitizeTaxSettings(input: any): TaxSettings {
   const l = input?.limits || {};
   return {
     mode: input?.mode === 'AUTO' ? 'AUTO' : 'MANUAL',
-    defaultRegime: input?.defaultRegime === 'OLD' ? 'OLD' : 'NEW',
+    defaultRegime: 'NEW',
     cessPct: num(input?.cessPct, base.cessPct, 100),
     surcharge: (Array.isArray(input?.surcharge) ? input.surcharge : base.surcharge).slice(0, 8)
       .map((b: any) => ({ above: num(b?.above, 0), rateNew: num(b?.rateNew, 0, 100), rateOld: num(b?.rateOld, 0, 100) }))

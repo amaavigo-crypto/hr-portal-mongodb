@@ -102,7 +102,7 @@ export const DeclarationForm: React.FC<{ uid?: string; canManage: boolean; onSav
         {preview?.available && <p className="text-[11px] text-slate-400 mb-3">Estimates use your current salary for the rest of the year and the deductions typed below. Tax already deducted so far: {inr(preview.taxDeductedSoFar)}.</p>}
         <div className="flex gap-4 mb-3 text-sm">
           {(['NEW', 'OLD'] as const).map((r) => (
-            <label key={r} className="flex items-center gap-1.5"><input type="radio" disabled={locked} checked={decl.regime === r} onChange={() => set({ regime: r })} /> {r === 'NEW' ? 'New regime (default)' : 'Old regime (with deductions)'}</label>
+            <label key={r} className="flex items-center gap-1.5"><input type="radio" disabled={locked || !d.canChangeRegime} checked={decl.regime === r} onChange={() => set({ regime: r })} /> {r === 'NEW' ? 'New regime (default)' : 'Old regime (with deductions)'}</label>
           ))}
         </div>
         <div className="grid md:grid-cols-2 gap-x-6 gap-y-3">
@@ -142,6 +142,7 @@ export const MyTax: React.FC = () => {
   const [preview, setPreview] = useState<any | null>(null);
   const [st, setSt] = useState<any | null>(null);
   const [tab, setTab] = useState('decl');
+  const [requestReason, setRequestReason] = useState('');
   const { busy, note, run } = useRunner();
 
   const load = useCallback(async () => {
@@ -153,6 +154,9 @@ export const MyTax: React.FC = () => {
 
   const decl = d.declaration;
   const locked = !d.canEdit;
+  const requests: any[] = d.regimeRequests || [];
+  const pending = requests.find(r => r.status === 'PENDING');
+  const latest = requests[requests.length - 1];
   const set = (p: any) => setD({ ...d, declaration: { ...decl, ...p } });
   const cur = preview?.available ? preview[decl.regime] : null;
   const stepDone = [d.status !== 'NONE', d.status === 'VERIFIED', d.status === 'VERIFIED'];
@@ -247,8 +251,16 @@ export const MyTax: React.FC = () => {
             </div>
             <div className="mt-3 grid grid-cols-2 gap-3">
               <button type="button" className={btnOutline} onClick={() => setTab('proj')}>Compare Regimes</button>
-              <button type="button" className={btnViolet} disabled={locked || busy} onClick={() => { set({ regime: decl.regime === 'OLD' ? 'NEW' : 'OLD' }); setTab('decl'); }}>Change Regime</button>
+              <button type="button" className={btnViolet} disabled={locked || busy || !d.canChangeRegime} onClick={() => { set({ regime: decl.regime === 'OLD' ? 'NEW' : 'OLD' }); setTab('decl'); }}>Change Regime</button>
             </div>
+            <p className="mt-3 text-xs text-slate-600">New regime is the default. You may change it once per financial year before your first payroll calculation. Further changes require HR approval.</p>
+            {pending ? <Notice>Request pending: {pending.from} to {pending.to}. Your current regime remains unchanged until HR approves.</Notice> : !d.canChangeRegime && d.canRequestRegime && (
+              <div className="mt-3 space-y-2">
+                <Field label={`Reason for changing to ${decl.regime === 'OLD' ? 'New' : 'Old'} regime`}><textarea className={input} rows={3} maxLength={1000} value={requestReason} onChange={e => setRequestReason(e.target.value)} /></Field>
+                <button className={btnViolet} disabled={busy || !requestReason.trim()} onClick={() => void run(async () => { await payrollService.requestRegimeChange({ regime: decl.regime === 'OLD' ? 'NEW' : 'OLD', reason: requestReason }); setRequestReason(''); await load(); }, 'Request sent to HR.')}>Request regime change</button>
+              </div>
+            )}
+            {latest && latest.status !== 'PENDING' && <p className="mt-3 text-xs text-slate-600">Last request: {latest.status.toLowerCase()}. HR decision: {latest.decisionNote}</p>}
           </Panel>
           <Panel title="Quick Actions">
             <div className="space-y-3">
@@ -272,6 +284,7 @@ export const MyTax: React.FC = () => {
 export const TaxAdmin: React.FC<{ canManage: boolean }> = ({ canManage }) => {
   const [data, setData] = useState<any | null>(null);
   const [open, setOpen] = useState<string | null>(null);
+  const [decisions, setDecisions] = useState<Record<string, string>>({});
   const { busy, note, run } = useRunner();
   const formRef = React.useRef<HTMLDivElement>(null);
   useEffect(() => { if (open) setTimeout(() => formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 50); }, [open]);
@@ -282,6 +295,20 @@ export const TaxAdmin: React.FC<{ canManage: boolean }> = ({ canManage }) => {
   return (
     <div className="space-y-4">
       {note && <Notice tone={note.tone === 'ok' ? 'ok' : 'error'}>{note.text}</Notice>}
+      <Card title="Tax regime change requests">
+        {!data.rows.some((r: any) => r.regimeRequests?.some((q: any) => q.status === 'PENDING')) && <p className="text-xs text-slate-500">No pending requests.</p>}
+        {data.rows.map((r: any) => {
+          const q = r.regimeRequests?.find((v: any) => v.status === 'PENDING');
+          if (!q) return null;
+          return <div key={r.uid} className="border-b border-slate-100 py-3 space-y-2">
+            <div className="font-semibold text-sm">{r.name} · {q.from} → {q.to}</div>
+            <p className="text-xs text-slate-600 whitespace-pre-wrap">{q.reason}</p>
+            {canManage && <><Field label="HR decision reason"><textarea className={input} rows={2} maxLength={1000} value={decisions[r.uid] || ''} onChange={e => setDecisions(v => ({ ...v, [r.uid]: e.target.value }))} /></Field>
+              <div className="flex gap-2">{(['APPROVED', 'REJECTED'] as const).map(decision => <button key={decision} className={decision === 'APPROVED' ? btnPrimary : btnGhost} disabled={busy || !decisions[r.uid]?.trim()} onClick={() => void run(async () => { await payrollService.reviewRegimeChange({ uid: r.uid, requestedAt: q.requestedAt, decision, reason: decisions[r.uid] }); setOpen(null); setDecisions(v => ({ ...v, [r.uid]: '' })); await load(); }, 'Request reviewed.')}>{decision === 'APPROVED' ? 'Approve' : 'Reject'}</button>)}</div></>}
+          </div>;
+        })}
+        <p className="mt-2 text-xs text-slate-500">Approved changes apply on the next calculation; recalculate any draft. Paid payroll is not rewritten. Approved or locked runs must be reopened or reconciled first.</p>
+      </Card>
       <Card title={`Tax declarations · ${data.fyLabel}`} right={
         <button className={btnGhost} disabled={busy} onClick={() => run(async () => { const r = await payrollService.tdsRegister(); downloadCsv(`tds-register-${r.fyLabel}.csv`, [r.header, ...r.rows]); })}>Download year's tax register (CSV)</button>}>
         <p className="text-[11px] text-slate-400 mb-3">{data.mode === 'AUTO' ? 'Income tax is calculated automatically every month from these declarations.' : 'Income tax is still a fixed deduction on each salary. Switch to automatic in Setup to calculate it from declarations.'} People who have not declared are taxed under the default regime with no deductions. The register compares the tax due for the year with the tax actually deducted.</p>

@@ -115,6 +115,8 @@ export const payrollService = {
   // income tax
   taxDeclaration: (fy?: string, uid?: string) => get('tax-declaration', { fy, uid }),
   saveTaxDeclaration: (b: unknown) => post('save-tax-declaration', b),
+  requestRegimeChange: (b: unknown) => post('request-regime-change', b),
+  reviewRegimeChange: (b: unknown) => post('review-regime-change', b),
   verifyDeclaration: (b: unknown) => post('verify-declaration', b),
   taxDeclarations: (fy?: string) => get('tax-declarations', { fy }),
   taxPreview: (uid?: string) => get('tax-preview', { uid }),

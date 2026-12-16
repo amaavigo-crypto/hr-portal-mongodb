@@ -68,6 +68,22 @@ const runMonth = async (month: string) => {
   return c;
 };
 
+// Regime changes: one employee self-service change before processing; subsequent changes need HR.
+const initialTax = await ok(EMP, 'GET', 'tax-declaration');
+assert.equal(initialTax.declaration.regime, 'NEW');
+assert.equal(initialTax.canChangeRegime, true);
+await ok(EMP, 'POST', 'save-tax-declaration', { declaration: { regime: 'OLD', sec80C: 100000, prevIncome: 525000 } });
+assert.equal((await call(EMP, 'POST', 'save-tax-declaration', { declaration: { regime: 'NEW' } })).status, 409);
+const rejectedReq = (await ok(EMP, 'POST', 'request-regime-change', { regime: 'NEW', reason: 'Compare regimes' })).request;
+assert.equal((await call(EMP, 'POST', 'request-regime-change', { regime: 'NEW', reason: 'Duplicate' })).status, 409);
+assert.equal((await call(PV, 'POST', 'review-regime-change', { uid: 'u_emp', requestedAt: rejectedReq.requestedAt, decision: 'APPROVED', reason: 'No permission' })).status, 403);
+await ok(PM, 'POST', 'review-regime-change', { uid: 'u_emp', requestedAt: rejectedReq.requestedAt, decision: 'REJECTED', reason: 'Keep current regime' });
+assert.equal((await ok(EMP, 'GET', 'tax-declaration')).declaration.regime, 'OLD');
+const approvedReq = (await ok(EMP, 'POST', 'request-regime-change', { regime: 'NEW', reason: 'Prefer new regime' })).request;
+await ok(PM, 'POST', 'review-regime-change', { uid: 'u_emp', requestedAt: approvedReq.requestedAt, decision: 'APPROVED', reason: 'Approved after review' });
+assert.equal((await ok(EMP, 'GET', 'tax-declaration')).declaration.regime, 'NEW');
+assert.equal((await call(EMP, 'POST', 'save-tax-declaration', { declaration: { regime: 'OLD' } })).status, 409);
+
 // ================================================================ reimbursements
 await runMonth(M1);
 
@@ -200,10 +216,14 @@ assert.equal(lineOf(withRev.lines, 'u_other').line.tds, 1000);
 
 assert.equal((await call(EMP, 'GET', 'tax-declaration', {}, { uid: 'u_other' })).status, 403, 'cannot read a colleague declaration');
 const none = await ok(EMP, 'GET', 'tax-declaration');
-assert.equal(none.status, 'NONE');
+assert.equal(none.status, 'SUBMITTED');
 assert.equal(none.declaration.regime, 'NEW');
+assert.equal(none.canChangeRegime, false);
+assert.equal((await call(OTHER, 'POST', 'save-tax-declaration', { declaration: { regime: 'OLD' } })).status, 409, 'calculated salary blocks first self-service switch');
 // The projection depends on today's month (months left until March), so this figure is chosen to work in all twelve:
 // high enough that the old regime still owes tax in March, low enough that the new regime stays nil in April.
+const laterReq = (await ok(EMP, 'POST', 'request-regime-change', { regime: 'OLD', reason: 'Review deductions' })).request;
+await ok(PM, 'POST', 'review-regime-change', { uid: 'u_emp', requestedAt: laterReq.requestedAt, decision: 'APPROVED', reason: 'Approved for next calculation' });
 await ok(EMP, 'POST', 'save-tax-declaration', { declaration: { regime: 'OLD', sec80C: 100000, prevIncome: 525000 } });
 assert.equal((await ok(EMP, 'GET', 'tax-declaration')).declaration.sec80C, 100000);
 assert.equal((await call(EMP, 'POST', 'save-tax-declaration', { uid: 'u_other', declaration: { regime: 'OLD' } })).status, 403, 'cannot declare for a colleague');

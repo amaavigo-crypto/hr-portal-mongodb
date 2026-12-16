@@ -221,7 +221,7 @@ export const PayrollSetup: React.FC<{ canManage: boolean; onChanged: () => void 
           <Field label="How TDS is worked out" hint="Manual: type a fixed monthly amount on each salary. Automatic: calculated every month from the year's projected salary and each person's declaration.">
             <select className={input} disabled={ro} value={s.tax.mode} onChange={(e) => setTax({ mode: e.target.value })}><option value="MANUAL">Manual (fixed on the salary)</option><option value="AUTO">Automatic</option></select>
           </Field>
-          <Field label="Regime when someone has not declared"><select className={input} disabled={ro} value={s.tax.defaultRegime} onChange={(e) => setTax({ defaultRegime: e.target.value })}><option value="NEW">New regime</option><option value="OLD">Old regime</option></select></Field>
+          <Field label="Regime when someone has not declared"><input className={input} value="New regime" readOnly /></Field>
           <Num label="Health and education cess %" value={s.tax.cessPct} disabled={ro} onChange={(n) => setTax({ cessPct: n })} />
         </div>
         <Notice>These slabs, rebates and limits are starter values for FY 2026-27 and change with every Budget. Your CA must confirm them before automatic TDS is switched on. Not handled: senior citizen slabs, surcharge marginal relief, perquisites, capital gains.</Notice>

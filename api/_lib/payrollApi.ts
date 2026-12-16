@@ -50,7 +50,7 @@ import { payrollChecks } from './flagsApi.js';
 import { dueRevisionCount, isLineManager, loadApprovedClaims, routeExtras, settledHistoricalIds, settledMap } from './payrollExtras.js';
 import {
   declarationFor, fullMonthFacts, getDeclaration, listDeclarations, loadDeclarations, monthlyTds, paidLinesInFy, PRIOR_PAY_FIX, priorPayMissingSince, saveDeclaration, sumPaid, taxPreview,
-  taxStatement, tdsRegister, verifyDeclaration,
+  taxStatement, tdsRegister, verifyDeclaration, requestRegimeChange, reviewRegimeChange,
 } from './payrollTax.js';
 
 export { PayrollError, loadPayrollSettings };
@@ -742,7 +742,7 @@ async function calculateRun(who: Who, month: string, overridePatch?: RunDoc['ove
       (strict ? validationErrors : warnings).push(message);
     }
   }
-  if (auto && lines.some((l) => !decls.get(l.uid))) warnings.push('Some people have not submitted a tax declaration: they are taxed under the default regime with no deductions.');
+  if (auto && lines.some((l) => !decls.get(l.uid) || decls.get(l.uid)?.status === 'NONE')) warnings.push('Some people have not submitted a tax declaration: they are taxed under the default regime with no deductions.');
   if (skipped.length) warnings.push(`${skipped.length} active employee(s) have no salary structure and are not in this run.`);
   if (lines.length === 0) warnings.push('No one is in this run yet. Add salary structures first.');
   if (istToday() <= to) warnings.push(`${month} has not ended yet: days still to come are counted as paid.`);
@@ -1135,6 +1135,8 @@ export async function routePayroll(r: PayrollRequestIn): Promise<Result> {
       case 'export': if (GET) return await exportRun(who, r.query); break;
       case 'tax-declaration': if (GET) return await getDeclaration(who, r.query); break;
       case 'save-tax-declaration': if (POST) return await saveDeclaration(who, body); break;
+      case 'request-regime-change': if (POST) return await requestRegimeChange(who, body); break;
+      case 'review-regime-change': if (POST) return await reviewRegimeChange(who, body); break;
       case 'verify-declaration': if (POST) return await verifyDeclaration(who, body); break;
       case 'tax-declarations': if (GET) return await listDeclarations(who, r.query); break;
       case 'tax-preview': if (GET) return await taxPreview(who, r.query); break;

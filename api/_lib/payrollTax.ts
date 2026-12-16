@@ -15,16 +15,23 @@ import {
 } from '../../shared/taxEngine.js';
 import {
   PayrollError, actorName, fail, loadLines, loadPayrollSettings, loadStructures, needManage, needView, ok, runOf,
-  type Result, type Who,
+  lineId, type Result, type Who,
 } from './payrollKit.js';
 
 export const declId = (cid: string, uid: string, fy: number) => `${cid}__${uid}__${fy}`;
+
+interface RegimeRequest {
+  from: Regime; to: Regime; reason: string; status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  requestedAt: string; requestedBy: string; reviewedAt?: string; reviewedBy?: string; decisionNote?: string;
+}
 
 export interface DeclarationDoc extends TaxDeclaration {
   companyId: string;
   uid: string;
   fy: number;
-  status: 'SUBMITTED' | 'VERIFIED';
+  status: 'NONE' | 'SUBMITTED' | 'VERIFIED';
+  selfRegimeChangeUsed?: boolean;
+  regimeRequests?: RegimeRequest[];
   updatedAt: string;
   updatedBy: string;
   note: string;
@@ -97,8 +104,8 @@ export function fullMonthFacts(settings: PayrollSettings, structure: SalaryStruc
   return { gross: f.gross, basic: f.basic, hra: f.hra, epf: f.epf, pt: f.pt };
 }
 
-export function declarationFor(settings: PayrollSettings, d: DeclarationDoc | null | undefined): TaxDeclaration {
-  return d ? sanitizeDeclaration(d, settings.tax.defaultRegime) : emptyDeclaration(settings.tax.defaultRegime);
+export function declarationFor(_settings: PayrollSettings, d: DeclarationDoc | null | undefined): TaxDeclaration {
+  return d ? sanitizeDeclaration(d, 'NEW') : emptyDeclaration('NEW');
 }
 
 /** The TDS to deduct this month. `current` is this month's line (computed without TDS). */
@@ -134,15 +141,37 @@ async function targetUid(who: Who, q: any): Promise<string> {
   return uid;
 }
 
+// A calculated line is the start of payroll processing for this employee, even in a draft.
+async function regimePayrollState(cid: string, uid: string, fy: number) {
+  const months = await Promise.all(fyMonths(fy).map(async month => {
+    const run = await runOf(cid, month);
+    if (!run) return null;
+    const line = await db().collection('payrollRunLines').doc(lineId(cid, month, uid)).get();
+    return line.exists ? { month, status: run.status } : null;
+  }));
+  const processed = months.filter(x => x !== null);
+  return { started: processed.length > 0, blocked: processed.some(x => x.status === 'APPROVED' || x.status === 'LOCKED') };
+}
+const currentFy = () => fyStartYear(istToday().slice(0, 7));
+const usedChange = (doc: DeclarationDoc | null) => doc?.selfRegimeChangeUsed ?? (doc?.regime === 'OLD');
+const pendingRequest = (doc: DeclarationDoc | null) => (doc?.regimeRequests || []).find(r => r.status === 'PENDING');
+const declarationRef = (cid: string, uid: string, fy: number) => db().collection('payrollDeclarations').doc(declId(cid, uid, fy));
+
 export async function getDeclaration(who: Who, q: any): Promise<Result> {
   const uid = await targetUid(who, q);
   const fy = needFy(q);
   const { settings } = await loadPayrollSettings(who.cid);
   const doc = await loadDeclaration(who.cid, uid, fy);
   const person = await personByUid(who.cid, uid);
+  const payroll = await regimePayrollState(who.cid, uid, fy);
+  const hrEditing = uid !== who.ctx.uid && who.canManage;
+  const used = usedChange(doc);
   return ok({
     fy, fyLabel: fyLabel(fy), name: person?.name || '', declaration: declarationFor(settings, doc), status: doc?.status || 'NONE',
-    updatedAt: doc?.updatedAt || '', note: doc?.note || '', mode: settings.tax.mode, limits: settings.tax.limits, canEdit: who.canManage || doc?.status !== 'VERIFIED',
+    updatedAt: doc?.updatedAt || '', note: doc?.note || '', mode: settings.tax.mode, limits: settings.tax.limits, canEdit: hrEditing || (uid === who.ctx.uid && doc?.status !== 'VERIFIED'),
+    canChangeRegime: fy === currentFy() && !pendingRequest(doc) && (hrEditing ? !payroll.blocked : uid === who.ctx.uid && !used && !payroll.started && doc?.status !== 'VERIFIED'),
+    canRequestRegime: fy === currentFy() && uid === who.ctx.uid && !pendingRequest(doc),
+    payrollStarted: payroll.started, selfRegimeChangeUsed: used, regimeRequests: doc?.regimeRequests || [],
   });
 }
 
@@ -152,16 +181,73 @@ export async function saveDeclaration(who: Who, body: any): Promise<Result> {
   const person = await personByUid(who.cid, uid);
   if (!person) return fail(404, 'Employee not found.');
   const fy = needFy(body);
-  const { settings } = await loadPayrollSettings(who.cid);
   const prev = await loadDeclaration(who.cid, uid, fy);
-  if (prev?.status === 'VERIFIED' && !who.canManage) return fail(409, 'This declaration has been verified by HR. Ask HR to change it.');
-  const decl = sanitizeDeclaration(body?.declaration, settings.tax.defaultRegime);
+  const hrEditing = uid !== who.ctx.uid && who.canManage;
+  if (prev?.status === 'VERIFIED' && !hrEditing) return fail(409, 'This declaration has been verified by HR. Ask HR to change it.');
+  const oldRegime = prev?.regime || 'NEW';
+  const decl = sanitizeDeclaration(body?.declaration, oldRegime);
+  const changed = decl.regime !== oldRegime;
+  let used = usedChange(prev);
+  if (changed) {
+    if (fy !== currentFy()) return fail(409, 'Only the current financial year can be changed.');
+    if (pendingRequest(prev)) return fail(409, 'A regime change request is pending. HR must review it first.');
+    const payroll = await regimePayrollState(who.cid, uid, fy);
+    if (!hrEditing && (used || payroll.started)) return fail(409, 'Self-service regime changes are closed. Submit a regime change request to HR.');
+    if (hrEditing && payroll.blocked) return fail(409, 'An approved or locked payroll includes this employee. Reopen or reconcile it first.');
+    if (!hrEditing) used = true;
+  }
   const doc: DeclarationDoc = {
-    ...decl, companyId: who.cid, uid, fy, status: who.canManage && body?.verify === true ? 'VERIFIED' : 'SUBMITTED',
-    updatedAt: nowIso(), updatedBy: await actorName(who), note: who.canManage ? str(body?.note, 300) : prev?.note || '',
+    ...decl, companyId: who.cid, uid, fy, status: hrEditing && body?.verify === true ? 'VERIFIED' : 'SUBMITTED',
+    updatedAt: nowIso(), updatedBy: await actorName(who), note: hrEditing ? str(body?.note, 300) : prev?.note || '',
+    selfRegimeChangeUsed: used, regimeRequests: prev?.regimeRequests || [],
   };
-  await db().collection('payrollDeclarations').doc(declId(who.cid, uid, fy)).set(doc);
+  await declarationRef(who.cid, uid, fy).set(doc);
   return ok({ status: doc.status });
+}
+
+/** Requests are stored with the declaration; requesting never changes the active regime. */
+export async function requestRegimeChange(who: Who, body: any): Promise<Result> {
+  const uid = who.ctx.uid;
+  const fy = needFy(body);
+  if (fy !== currentFy()) return fail(409, 'Only the current financial year can be changed.');
+  if (!(await personByUid(who.cid, uid))) return fail(404, 'Employee not found.');
+  const to = body?.regime;
+  if (to !== 'NEW' && to !== 'OLD') return fail(400, 'Choose a valid regime.');
+  const reason = str(body?.reason, 1000).trim();
+  if (!reason) return fail(400, 'Enter a reason for your request.');
+  const prev = await loadDeclaration(who.cid, uid, fy);
+  const from = prev?.regime || 'NEW';
+  if (from === to) return fail(400, 'Choose a different regime.');
+  if (pendingRequest(prev)) return fail(409, 'A regime change request is already pending.');
+  const request: RegimeRequest = { from, to, reason, status: 'PENDING', requestedAt: nowIso(), requestedBy: uid };
+  const doc: DeclarationDoc = prev || { ...emptyDeclaration(), companyId: who.cid, uid, fy, status: 'NONE', updatedAt: nowIso(), updatedBy: await actorName(who), note: '' };
+  await declarationRef(who.cid, uid, fy).set({ ...doc, selfRegimeChangeUsed: usedChange(prev), regimeRequests: [...(doc.regimeRequests || []), request] });
+  return ok({ request });
+}
+
+export async function reviewRegimeChange(who: Who, body: any): Promise<Result> {
+  needManage(who);
+  const uid = str(body?.uid, 128);
+  if (!uid || uid === who.ctx.uid) return fail(403, 'Another authorized HR/payroll manager must review your request.');
+  const fy = needFy(body);
+  if (fy !== currentFy()) return fail(409, 'Only the current financial year can be reviewed.');
+  if (body?.decision !== 'APPROVED' && body?.decision !== 'REJECTED') return fail(400, 'Choose approve or reject.');
+  const decisionNote = str(body?.reason, 1000).trim();
+  if (!decisionNote) return fail(400, 'Enter a decision reason.');
+  const prev = await loadDeclaration(who.cid, uid, fy);
+  const request = pendingRequest(prev);
+  if (!prev || !request) return fail(404, 'No pending regime change request.');
+  if (body?.requestedAt !== request.requestedAt) return fail(409, 'The request changed. Refresh and review it again.');
+  if (body.decision === 'APPROVED') {
+    if (prev.regime !== request.from) return fail(409, 'The current regime no longer matches the request.');
+    if ((await regimePayrollState(who.cid, uid, fy)).blocked) return fail(409, 'An approved or locked payroll includes this employee. Reopen or reconcile it first.');
+  }
+  const reviewed: RegimeRequest = { ...request, status: body.decision, reviewedAt: nowIso(), reviewedBy: who.ctx.uid, decisionNote };
+  await declarationRef(who.cid, uid, fy).set({
+    ...prev, ...(body.decision === 'APPROVED' ? { regime: request.to, status: 'SUBMITTED', selfRegimeChangeUsed: true, updatedAt: nowIso(), updatedBy: await actorName(who) } : {}),
+    regimeRequests: (prev.regimeRequests || []).map(r => r === request ? reviewed : r),
+  });
+  return ok({ request: reviewed });
 }
 
 export async function verifyDeclaration(who: Who, body: any): Promise<Result> {
@@ -169,7 +255,8 @@ export async function verifyDeclaration(who: Who, body: any): Promise<Result> {
   const uid = str(body?.uid, 128);
   const fy = needFy(body);
   const doc = await loadDeclaration(who.cid, uid, fy);
-  if (!doc) return fail(404, 'No declaration to verify.');
+  if (!doc || doc.status === 'NONE') return fail(404, 'No declaration to verify.');
+  if (uid === who.ctx.uid) return fail(403, 'Another authorized HR/payroll manager must verify your declaration.');
   await db().collection('payrollDeclarations').doc(declId(who.cid, uid, fy)).set({
     ...doc, status: body?.verified === false ? 'SUBMITTED' : 'VERIFIED', updatedAt: nowIso(), updatedBy: await actorName(who), note: str(body?.note, 300) || doc.note,
   });
@@ -180,11 +267,11 @@ export async function listDeclarations(who: Who, q: any): Promise<Result> {
   needView(who);
   const fy = needFy(q);
   const [people, decls, structures, { settings }] = await Promise.all([loadPeople(who.cid), loadDeclarations(who.cid, fy), loadStructures(who.cid), loadPayrollSettings(who.cid)]);
-  const rows = people.filter((p) => p.active && structures.has(p.uid)).map((p) => {
+  const rows = people.filter((p) => (p.active && structures.has(p.uid)) || !!pendingRequest(decls.get(p.uid) || null)).map((p) => {
     const d = decls.get(p.uid);
     return {
       uid: p.uid, name: p.name, empId: p.empId, department: p.department, pan: structures.get(p.uid)?.pan || '',
-      status: d?.status || 'NONE', regime: d?.regime || settings.tax.defaultRegime, updatedAt: d?.updatedAt || '',
+      status: d?.status || 'NONE', regime: d?.regime || 'NEW', updatedAt: d?.updatedAt || '', regimeRequests: d?.regimeRequests || [],
     };
   }).sort((a, b) => a.name.localeCompare(b.name));
   return ok({ fy, fyLabel: fyLabel(fy), mode: settings.tax.mode, rows });
