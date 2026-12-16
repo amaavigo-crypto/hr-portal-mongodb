@@ -311,7 +311,6 @@ async function assistant(cid:string,ctx:AuthContext,b:Row):Promise<Result>{
  const pending=c.proposals.filter(p=>p.status==='PENDING'&&selected.some(x=>x.id===p.planId));
  const facts=selected.map(p=>({id:p.id,name:p.name,risks:signals(c,p,day),state:projectState(c,p)}));
  const rows=facts.slice(0,40).map(p=>({id:p.id,name:p.name,detail:p.risks.done+'/'+p.risks.total+' tasks complete; '+p.risks.overdue.length+' overdue; '+p.risks.blocked.length+' dependency blocks; '+p.risks.absenceCount+' absence-affected; '+p.risks.externalOpen+' open external signals.',health:p.state?.paused?'PAUSED':p.risks.health}));
- const attention=rows.filter(p=>p.health==='AT_RISK'||p.health==='CRITICAL');
  const riskCount=facts.filter(p=>!p.state?.paused&&p.risks.health!=='ON_TRACK').length;
  if(intent==='WHAT_IF'){
   if(!chosen||!validDate(b.deadline)||b.deadline<day||daysBetween(day,b.deadline)>730)return ok({intent,source,answer:'Select one active project and a proposed deadline between today and two years from now. This simulation does not change dates.',next:'SIMULATE'});
@@ -347,7 +346,7 @@ async function assistant(cid:string,ctx:AuthContext,b:Row):Promise<Result>{
   }
   return ok({intent,source,answer,rows:shown,next:single?.causes[0]?.target==='controls'?'CONTROLS':'PROJECTS',scope:resolvedScope,advice,aiNote});
  }
- return ok({intent,source,answer:facts.length+' active projects; '+riskCount+' need attention; '+pending.length+' pending decisions. '+(facts.length?'Review details below.':'Create and approve a project plan to begin.'),rows:intent==='BRIEFING'?[...attention,...rows.filter(p=>!attention.includes(p))]:rows,next:'PROJECTS'});
+ return ok({intent,source,answer:facts.length+' active projects; '+riskCount+' need attention; '+pending.length+' pending decisions. '+(facts.length?'Review details below.':'Create and approve a project plan to begin.'),rows,next:'PROJECTS'});
 }
 
 export async function routeProjectManager(r:Request):Promise<Result|null>{
