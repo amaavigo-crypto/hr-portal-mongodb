@@ -33,14 +33,25 @@ export async function aiUsage(cid: string): Promise<{ month: string; used: numbe
 }
 
 /** Reserves one call, or says why not. Done in a transaction so parallel requests cannot all slip under the limit. */
-async function reserve(cid: string): Promise<string> {
+export const projectAiCap = () => {
+  const raw = process.env.PROJECT_AI_MONTHLY_CALLS;
+  const n = raw === undefined || raw.trim() === '' ? 100 : Number(raw);
+  return Number.isFinite(n) && n >= 0 ? Math.min(10000, Math.floor(n)) : 100;
+};
+export async function projectAiUsage(cid: string) {
+  const s = await db().collection('hiringItems').doc(usageId(cid)).get();
+  return { month: thisMonth(), used: Number(s.data()?.projectCalls || 0), cap: Math.min(projectAiCap(), await monthlyCapFor(cid)), enabled: aiEnabled() };
+}
+async function reserve(cid: string, project = false): Promise<string> {
   const ref = db().collection('hiringItems').doc(usageId(cid));
   const cap = await monthlyCapFor(cid);
   return db().runTransaction(async (tx: any) => {
     const s = await tx.get(ref);
     const calls = s.exists ? Number((s.data() as any).calls || 0) : 0;
     if (calls >= cap) return `The monthly AI limit (${cap} calls) has been reached. It resets next month, or ask for a plan with a higher limit.`;
-    tx.set(ref, { id: ref.id, companyId: cid, kind: 'aiUsage', month: thisMonth(), calls: calls + 1, updatedAt: new Date().toISOString() });
+    const projectCalls = Number(s.data()?.projectCalls || 0);
+    if (project && projectCalls >= projectAiCap()) return 'The monthly project AI call limit has been reached. Live monitoring and rule-based answers still work.';
+    tx.set(ref, { id: ref.id, companyId: cid, kind: 'aiUsage', month: thisMonth(), calls: calls + 1, projectCalls: projectCalls + (project ? 1 : 0), updatedAt: new Date().toISOString() });
     return '';
   });
 }
@@ -61,7 +72,7 @@ export async function aiJson(o: { cid: string; feature: string; system: string; 
     const hit = await cacheRef.get();
     if (hit.exists && (hit.data() as any).companyId === o.cid) return { data: (hit.data() as any).result, cached: true };
   }
-  const limited = await reserve(o.cid);
+  const limited = await reserve(o.cid, /^(planner-|project-manager-|project-assistant-)/.test(o.feature));
   if (limited) return { error: limited };
   const base = (process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, '');
   const controller = new AbortController();

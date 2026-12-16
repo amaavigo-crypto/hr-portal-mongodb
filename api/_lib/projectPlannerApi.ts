@@ -41,7 +41,7 @@ const fail = (status: number, error: string): Result => ({ status, json: { succe
 const clean = <T,>(v: T): T => JSON.parse(JSON.stringify(v));
 
 export const readModel = () => (process.env.OPENAI_PLANNER_READ_MODEL || 'gpt-4o-mini').trim();
-export const planModel = () => (process.env.OPENAI_PLANNER_MODEL || 'gpt-4o').trim();
+export const planModel = () => (process.env.OPENAI_PLANNER_MODEL || process.env.OPENAI_PLANNER_READ_MODEL || 'gpt-4o-mini').trim();
 export const MAX_FILE_BYTES = 3 * 1024 * 1024;
 const MAX_SOURCE_CHARS = 40_000;
 
@@ -216,7 +216,7 @@ async function planRead(c: Ctx, b: any): Promise<Result> {
   const ai = await aiJson({
     cid: c.cid, feature: 'planner-read', model: readModel(), maxTokens: 1500, system: READ_SYSTEM,
     user: `Today is ${today()}.\n${extra && mode === 'file' ? `Notes from HR: ${extra}\n` : ''}<brief>\n${source}\n</brief>`,
-    cacheKey: createHash('sha256').update(`${readModel()}|${extra}|${source}`).digest('hex'),
+    cacheKey: createHash('sha256').update(`v2|${readModel()}|${today()}|${extra}|${source}`).digest('hex'),
   });
   if (ai.error) return fail(502, ai.error);
   if (ai.off) return fail(503, 'AI is not set up for this portal.');
@@ -284,11 +284,11 @@ async function draft(c: Ctx, brief: Brief, team: Assignment[]): Promise<{ plan?:
   const roles = brief.roles.map((r, i) => {
     const seats = team.filter((a) => a.roleIndex === i);
     const cap = seats.reduce((n, a) => n + (a.uid ? (workdays * a.allocation) / 100 : 0), 0);
-    return { title: r.title, skills: r.skills, people: seats.map((a) => (a.uid ? `${a.name} (${a.allocation}%, skills: ${a.matched.concat(a.missing.length ? [`missing ${a.missing.join(', ')}`] : []).join(', ') || 'general'})` : 'NOBODY FOUND (a gap)')), capacityDays: Math.round(cap) };
+    return { title: r.title, skills: r.skills, people: seats.map((a) => (a.uid ? `Assigned seat (${a.allocation}%, skills: ${a.matched.concat(a.missing.length ? [`missing ${a.missing.join(', ')}`] : []).join(', ') || 'general'})` : 'NOBODY FOUND (a gap)')), capacityDays: Math.round(cap) };
   });
   // No money of any kind goes to the model: not the budget, not the price, not a salary.
   const input = { name: brief.name, summary: brief.summary, goals: brief.goals, deliverables: brief.deliverables, constraints: brief.constraints, startDate: brief.startDate, endDate: brief.endDate, totalWeeks: W, workingDays: workdays, roles };
-  const ai = await aiJson({ cid: c.cid, feature: 'planner-plan', model: planModel(), maxTokens: 4000, timeoutMs: 90_000, system: PLAN_SYSTEM, user: JSON.stringify(input) });
+  const ai = await aiJson({ cid: c.cid, feature: 'planner-plan', model: planModel(), maxTokens: 4000, timeoutMs: 90_000, system: PLAN_SYSTEM, user: JSON.stringify(input), cacheKey: createHash('sha256').update('v2|'+planModel()+'|'+JSON.stringify(input)).digest('hex') });
   if (ai.error) return { error: ai.error };
   if (ai.off) return { error: 'AI is not set up for this portal.' };
   return { plan: checkPlan(ai.data, brief, team) };
