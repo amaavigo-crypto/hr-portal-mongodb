@@ -25,3 +25,13 @@ assert.equal(forecast.known,true);assert.equal(forecast.criticalDays,7);assert.e
 assert.equal(recoveryForecast([{id:'a',status:'TODO'}],[],{},'2026-12-08','2026-12-11').known,false);
 assert.equal(budgetForecast(500000,400000,60).estimate,666666.67);
 assert.equal(budgetForecast(500000,400000,0).known,false);
+
+import { capacitySchedule } from '../shared/projectCapacity.ts';
+const capDay='2026-12-07', capEnd='2026-12-18';
+const capInput={day:capDay,horizon:capEnd,people:[{uid:'u',active:true}],leaves:[],exits:[],mappings:[],otherTasks:[],allocations:[{uid:'u',planId:'a',status:'ACTIVE',pct:100,from:capDay,to:capEnd}],projects:[{id:'a',name:'A',deadline:capEnd,tasks:[{id:'1',status:'TODO',assigneeUid:'u'},{id:'2',status:'TODO',assigneeUid:'u'}],edges:[{taskId:'2',dependsOn:'1'}],remaining:{'1':2,'2':2}},{id:'b',name:'B',deadline:capEnd,tasks:[{id:'3',status:'TODO',assigneeUid:'u'}],edges:[],remaining:{'3':2}}]};
+const capBase=capacitySchedule(capInput);
+assert.equal(capBase.known,true);assert.equal(capBase.projects[0].finish,'2026-12-10');assert.equal(capBase.projects[1].unfinished,1);
+const capMoved=capacitySchedule(capInput,{uid:'u',fromProject:'a',toProject:'b',from:capDay,to:capEnd,pct:50});
+assert.equal(capMoved.known,true);assert.equal(capMoved.projects[1].finish,'2026-12-10');assert.equal(capMoved.projects[0].finish,'2026-12-16');
+assert.equal(capacitySchedule({...capInput,projects:[{...capInput.projects[0],remaining:{}}]}).known,false);
+assert.equal(capacitySchedule(capInput,{uid:'u',fromProject:'b',toProject:'a',from:capDay,to:capEnd,pct:50}).known,false);

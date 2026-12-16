@@ -45,6 +45,13 @@ async function main(){
  assert.equal((await call(hr,'POST','manager-assistant',{query:'What if deadline changes?',planId:'plan',deadline:end})).json.next,'CONTROLS');
  assert.equal((await call(hr,'POST','manager-assistant',{query:'Reassign the task now'})).json.intent,'HELP');
  assert.equal((await fdb.collection('taskItems').doc('task').get()).data()?.assigneeUid,'a');
+ assert.equal((await call(hr,'POST','manager-assistant',{query:'Project status',planId:'plan',remember:true})).status,200);
+ assert.equal((await call(hr,'GET','manager-chat')).json.messages.length,1);
+ assert.equal((await call(admin,'GET','manager-chat')).json.messages.length,0);
+ assert.equal((await call(hr,'POST','manager-chat-clear')).status,200);
+ assert.equal((await call(hr,'GET','manager-chat')).json.messages.length,0);
+ assert.equal((await call(token('a'),'GET','manager-capacity-options')).status,403);
+ assert.equal((await call(hr,'POST','manager-capacity-simulate',{horizon:end})).json.baseline.known,false);
  const first=await call(hr,'POST','manager-review');assert.equal(first.status,200,JSON.stringify(first.json));
  let view=(await call(hr,'GET','manager-view')).json;
  const proposal=view.proposals.find((x:any)=>x.actionType==='COVERAGE');
