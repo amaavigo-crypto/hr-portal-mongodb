@@ -9,7 +9,6 @@ import { Transfers } from './hrbp/Transfers';
 import { Surveys } from './hrbp/Surveys';
 import { Okrs, Probation, Promotions, Quarterly } from './hrbp/TalentCycle';
 import { MyHrbp, MyLearning, Recognition, WellnessList } from './hrbp/SelfService';
-import { ProjectPlanner } from './hrbp/ProjectPlanner';
 import { ProjectManagerWorkspace } from './hrbp/ProjectManagerWorkspace';
 import { MySkills, TeamSkills } from './hrbp/Skills';
 import { TalentSuggest } from './hrbp/TalentSuggest';
@@ -46,7 +45,7 @@ export const HrbpModule: React.FC<{ currentUser: User; users: User[] }> = ({ cur
   const itemsKey = items.map((i) => i.key).join(',');
   useEffect(() => { hrbpNav.publish(items); }, [itemsKey]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => hrbpNav.publish([]), []);
-  const section = hrbpNav.resolve(chosen, items) as Section;
+  const section = hrbpNav.resolve(chosen === 'planner' ? 'manager' : chosen, items) as Section;
   const currentSection=items.find(x=>x.key===section);
 
   const Body = () => {
@@ -171,7 +170,7 @@ export const HrbpModule: React.FC<{ currentUser: User; users: User[] }> = ({ cur
           row={(w) => ({ title: w.title, sub: `${w.type.toLowerCase()}${w.date ? ` - ${w.date}` : ''} - ${w.participantCount} joined`, pill: { text: w.active ? 'open' : 'closed', tone: w.active ? 'green' : 'slate' } })} />
       );
       case 'manager': return <ProjectManagerWorkspace />;
-      case 'planner': return <ProjectPlanner />;
+      case 'planner': return <ProjectManagerWorkspace initialPlanner />;
       case 'skills': return <MySkills />;
       case 'teamSkills': return <TeamSkills />;
       case 'me': return <MyHrbp />;

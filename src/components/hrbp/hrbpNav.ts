@@ -38,7 +38,7 @@ export const hrbpNavItems = (view: boolean, manage: boolean, isBp = false): NavI
     { key: 'bpScopes', label: 'Scopes & permissions', group: 'Business Partners' },
     { key: 'bpRouting', label: 'Approval routing', group: 'Business Partners' },
   ] : []),
-  ...(manage ? [{ key: 'manager', label: 'AI project manager', group: 'AI tools' }, { key: 'planner', label: 'AI project planner', group: 'AI tools' }] : []),
+  ...(manage ? [{ key: 'manager', label: 'AI project assistant', group: 'AI tools' }] : []),
 ];
 
 /** The menu before December 2026, kept for reference. */

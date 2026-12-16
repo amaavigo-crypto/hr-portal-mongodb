@@ -24,9 +24,9 @@ const tintFor = (s: string) => AVATAR_TINTS[[...s].reduce((n, ch) => n + ch.char
 
 const Err: React.FC<{ text?: string }> = ({ text }) => (text ? <div role="alert" className="flex gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />{text}</div> : null);
 
-export const ProjectPlanner: React.FC = () => {
-  const [view, setView] = useState<{ kind: 'list' } | { kind: 'new' } | { kind: 'plan'; id: string }>({ kind: 'list' });
-  if (view.kind === 'new') return <NewProject onBack={() => setView({ kind: 'list' })} onMade={(id) => setView({ kind: 'plan', id })} />;
+export const ProjectPlanner: React.FC<{ initialBrief?:string; initialNew?:boolean; initialId?:string }> = ({initialBrief='',initialNew=false,initialId=''}) => {
+  const [view, setView] = useState<{ kind: 'list' } | { kind: 'new' } | { kind: 'plan'; id: string }>(initialId?{kind:'plan',id:initialId}:initialNew?{kind:'new'}:{kind:'list'});
+  if (view.kind === 'new') return <NewProject initialBrief={initialBrief} onBack={() => setView({ kind: 'list' })} onMade={(id) => setView({ kind: 'plan', id })} />;
   if (view.kind === 'plan') return <PlanPage id={view.id} onBack={() => setView({ kind: 'list' })} />;
   return <PlanList onNew={() => setView({ kind: 'new' })} onOpen={(id) => setView({ kind: 'plan', id })} />;
 };
@@ -76,10 +76,10 @@ const PlanList: React.FC<{ onNew: () => void; onOpen: (id: string) => void }> = 
 
 const parseCosts = (t: string) => lines(t).map((l) => { const m = l.match(/^(.*?)[\s:|,-]+₹?\s*([\d,]+)$/); return m ? { label: m[1].trim(), amount: Number(m[2].replace(/,/g, '')) } : null; }).filter(Boolean);
 
-const NewProject: React.FC<{ onBack: () => void; onMade: (id: string) => void }> = ({ onBack, onMade }) => {
-  const [mode, setMode] = useState<'file' | 'text'>('file');
+const NewProject: React.FC<{ onBack: () => void; onMade: (id: string) => void; initialBrief?:string }> = ({ onBack, onMade, initialBrief='' }) => {
+  const [mode, setMode] = useState<'file' | 'text'>(initialBrief?'text':'file');
   const [file, setFile] = useState<{ name: string; size: number; data: string } | null>(null);
-  const [f, setF] = useState({ name: '', summary: '', budget: '', clientPrice: '', startDate: '', endDate: '', costs: '', extra: '' });
+  const [f, setF] = useState({ name: '', summary: initialBrief, budget: '', clientPrice: '', startDate: '', endDate: '', costs: '', extra: '' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value });
