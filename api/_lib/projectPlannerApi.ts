@@ -19,6 +19,7 @@
  */
 import { createHash } from 'node:crypto';
 import { adminDb } from './firebaseAdmin.js';
+import { isMongoConfigured } from './mongoFirestore.js';
 import { authErrorResponse, requireActiveTenant, type AuthContext } from './authContext.js';
 import { companyRequests, loadPeople, loadProfiles, notify, type Person } from './leaveCore.js';
 import { aiEnabled, aiJson } from './openaiHelper.js';
@@ -358,7 +359,7 @@ async function fillApprovedSeat(c:Ctx,p:PlanDoc,b:any):Promise<Result>{
  const ref=items().doc(p.id),stateRef=items().doc(idFor('project',p.id)),boardRef=db().collection('taskProjects').doc(p.approval.boardId),bookingRef=items().doc(p.id+'_'+seatKey);
  const taskRefs=affected.map(x=>db().collection('taskItems').doc(idFor('staffed-task',p.id+'|'+x.key)));
  const now=nowIso(),actor=c.me?.name||c.ctx.email||'HR',day=today();
- const result=await db().runTransaction(async(tx:any)=>{
+ const transact=async(tx:any):Promise<Result>=>{
   const [fresh,st,board,g,booking,...existing]=await Promise.all([tx.get(ref),tx.get(stateRef),tx.get(boardRef),tx.get(guard),tx.get(bookingRef),...taskRefs.map(x=>tx.get(x))]);
   const current=fresh.data();
   if(!current||current.companyId!==c.cid||current.status!=='APPROVED'||JSON.stringify(current)!==JSON.stringify(p))return fail(409,'Plan changed. Refresh and try again.');
@@ -376,7 +377,13 @@ async function fillApprovedSeat(c:Ctx,p:PlanDoc,b:any):Promise<Result>{
   next.approval={...p.approval!,taskIds};
   tx.set(ref,clean(next));tx.set(guard,{id:guard.id,companyId:c.cid,kind:'pmgrGuard',version:idFor('staffing',p.id+'|'+seatKey),updatedAt:now});
   return ok({plan:view(c,next),message:who.name+' assigned to '+seat.role+'. '+affected.length+' missing task(s) created.'});
- },{requireAtomic:true});
+ };
+ // Firestore has native atomic transactions; the Mongo adapter requires this
+ // explicit option to refuse its non-atomic standalone fallback.
+ const database=db();
+ const result=isMongoConfigured()
+  ?await (database as unknown as {runTransaction<T>(fn:(tx:any)=>Promise<T>,options:{requireAtomic:true}):Promise<T>}).runTransaction(transact,{requireAtomic:true})
+  :await database.runTransaction(transact);
  if(result.status===200){await queueProjectManagerReview(c.cid,'manual-staffing');if(who.uid!==c.ctx.uid){const email=c.byUid.get(who.uid)?.email;if(email)await notify(c.cid,[email],'Project assignment: '+p.name,'You were assigned to '+seat.role+'. Open Tasks to review your work.').catch(()=>undefined);}}
  return result;
 }
