@@ -1,3 +1,5 @@
+import { createHmac } from 'node:crypto';
+import { receiveProjectHook, projectHookSecret } from '../api/_lib/projectManagerApi.ts';
 import assert from 'node:assert/strict';
 import { __useFakeAdmin } from '../api/_lib/firebaseAdmin.ts';
 import { FakeFirestore } from './fakeFirestore.ts';
@@ -80,6 +82,19 @@ async function main(){
  const signal=await call(reviewer,'POST','manager-signal',sig);assert.equal(signal.status,200);
  assert.equal((await call(reviewer,'POST','manager-signal',sig)).json.duplicate,true);
  assert.equal((await call(reviewer,'POST','manager-signal-resolve',{planId:'plan',id:signal.json.id,reason:'Fixed'})).status,200);
+ const oldMaster=process.env.PROJECT_WEBHOOK_MASTER_KEY;
+ try{
+  process.env.PROJECT_WEBHOOK_MASTER_KEY='test-only-master-secret-at-least-32-chars';
+  assert.equal((await call(hr,'POST','manager-hook-config',{planId:'plan',source:'GITHUB'})).status,403);
+  const config=await call(admin,'POST','manager-hook-config',{planId:'plan',source:'GITHUB'});assert.equal(config.status,200);
+  const raw=Buffer.from(JSON.stringify({action:'completed',workflow_run:{id:123,run_attempt:1,conclusion:'failure',name:'CI'},repository:{full_name:'org/repo'}}));
+  const headers={'x-github-event':'workflow_run','x-hub-signature-256':'sha256='+createHmac('sha256',projectHookSecret(cid,'plan','GITHUB')).update(raw).digest('hex')};
+  assert.equal((await receiveProjectHook(cid,'plan','GITHUB',raw,{})).status,401);
+  assert.equal((await receiveProjectHook(cid,'other-plan','GITHUB',raw,headers)).status,401);
+  const hook=await receiveProjectHook(cid,'plan','GITHUB',raw,headers);assert.equal(hook.status,200,JSON.stringify(hook.json));
+  assert.equal((await receiveProjectHook(cid,'plan','GITHUB',raw,headers)).json.duplicate,true);
+  assert.equal((await call(reviewer,'POST','manager-signal-resolve',{planId:'plan',id:hook.json.id,reason:'Build fixed'})).status,200);
+ }finally{if(oldMaster===undefined)delete process.env.PROJECT_WEBHOOK_MASTER_KEY;else process.env.PROJECT_WEBHOOK_MASTER_KEY=oldMaster;}
  await fdb.collection('taskItems').doc('task').update({status:'DONE'});
  assert.equal((await call(hr,'POST','manager-review')).status,200);
  view=(await call(hr,'GET','manager-view')).json;

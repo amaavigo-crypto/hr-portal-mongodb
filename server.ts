@@ -13,7 +13,7 @@ import { reconcileHrbpAll } from './api/_lib/hrbpOrg';
 import { routeHiring } from './api/_lib/hiringRouter.js';
 import { routeApply } from './api/_lib/applicationsApi';
 import { routeHrbp, sweepScheduledHrbpTransfersAll } from './api/_lib/hrbpApi.js';
-import { sweepProjectManagers } from './api/_lib/projectManagerApi.js';
+import { sweepProjectManagers, receiveProjectHook } from './api/_lib/projectManagerApi.js';
 import { routeTasks } from './api/_lib/taskApi.js';
 import { routeAssistant } from './api/_lib/assistantApi.js';
 import { routePm } from './api/_lib/pmApi.js';
@@ -61,6 +61,12 @@ async function startServer() {
   app.use('/api/apply', express.json({ limit: '200kb' }), express.urlencoded({ extended: true, limit: '200kb' }));
 
   // ----------------------------------------------------
+  // Signed project webhook: raw bytes are required for signature verification.
+  app.post('/api/project-hook/:cid/:planId/:source', express.raw({type:'application/json',limit:'256kb'}), async(req,res)=>{
+    try { const result=await receiveProjectHook(req.params.cid,req.params.planId,req.params.source,req.body,req.headers);res.status(result.status).json(result.json); }
+    catch {res.status(500).json({success:false,error:'Project signal intake failed'});}
+  });
+
   // MULTI-TENANT AUTH GATE
   // Every /api route needs a verified Firebase ID token from an ACTIVE company, except the few
   // that are public by design (health, company signup, candidate upload links, cron, signed file URLs).

@@ -1,5 +1,5 @@
 /** Persistent management of approved project plans. The LLM is advisory; only validated, explicitly approved actions write Tasks. */
-import { createHash } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { adminDb } from './firebaseAdmin.js';
 import { requireActiveTenant,authErrorResponse,type AuthContext } from './authContext.js';
 import { hasFeature,serviceHasEnded } from './access.js';
@@ -289,12 +289,20 @@ async function assistant(cid:string,ctx:AuthContext,b:Row):Promise<Result>{
 }
 
 export async function routeProjectManager(r:Request):Promise<Result|null>{
- if(!['manager-view','manager-assistant','manager-chat','manager-chat-clear','manager-capacity-options','manager-capacity-simulate','manager-configure','manager-review','manager-decide','manager-project-settings','manager-project-controls','manager-scope-add','manager-scope-decide','manager-signal','manager-signal-resolve','manager-knowledge-save'].includes(r.action))return null;
+ if(!['manager-view','manager-hook-config','manager-assistant','manager-chat','manager-chat-clear','manager-capacity-options','manager-capacity-simulate','manager-configure','manager-review','manager-decide','manager-project-settings','manager-project-controls','manager-scope-add','manager-scope-decide','manager-signal','manager-signal-resolve','manager-knowledge-save'].includes(r.action))return null;
  try{
   const ctx=await requireActiveTenant(r.headers),cid=ctx.companyId;if(!cid||!canManage(ctx))return fail(403,'HRBP management permission required.');
   if(!(await tenantEnabled(cid)))return fail(403,'HRBP and Tasks features are required.');
   const b=r.body&&typeof r.body==='object'?r.body:{};
   if(r.action==='manager-view')return r.method==='GET'?await view(cid,ctx):fail(405,'Method not allowed.');
+  if(r.action==='manager-hook-config'){
+   if(r.method!=='POST')return fail(405,'Method not allowed.');
+   if(!ctx.isCompanyAdmin)return fail(403,'Company administrator required.');
+   const planId=text(b.planId,120),source=text(b.source,20),p=await get(cid,planId,'projectPlan');
+   if(!['GITHUB','JIRA','SLACK'].includes(source)||!p||p.status!=='APPROVED')return fail(400,'Choose an approved project and supported source.');
+   const secret=projectHookSecret(cid,planId,source);if(!secret)return fail(503,'Configure PROJECT_WEBHOOK_MASTER_KEY on the server first.');
+   return ok({path:'/api/project-hook/'+encodeURIComponent(cid)+'/'+encodeURIComponent(planId)+'/'+source,secret});
+  }
   if(r.action==='manager-chat')return r.method==='GET'?ok({messages:await readChat(cid,ctx.uid)}):fail(405,'Method not allowed.');
   if(r.action==='manager-capacity-options')return r.method==='GET'?capacityOptions(cid):fail(405,'Method not allowed.');
   if(r.method!=='POST')return fail(405,'Method not allowed.');
@@ -366,4 +374,55 @@ async function managementControl(ctx:AuthContext,b:Row,action:string):Promise<Re
   return db().runTransaction(async(tx:any)=>{const ref=col.doc(id),s=await tx.get(ref),x=s.data();if(!x||x.companyId!==cid||x.kind!=='pmgrEvent'||x.planId!==p.id||x.status!=='OPEN')return fail(409,'Signal no longer open.');tx.update(ref,{status:'RESOLVED',reason,resolvedBy:ctx.uid,resolvedAt:stamp()});return ok();});
  }
  return fail(404,'Unknown control.');
+}
+
+/** Signed external blocker intake. Per-project secret derived from an environment-only master.
+ * No provider credentials, raw payloads, task changes or outbound requests are stored/executed. */
+export function projectHookSecret(cid:string,planId:string,source:string){
+ const master=process.env.PROJECT_WEBHOOK_MASTER_KEY||'';
+ if(master.length<32)return '';
+ return createHmac('sha256',master).update(JSON.stringify(['project-hook-v1',cid,planId,source])).digest('hex');
+}
+export async function receiveProjectHook(cid:string,planId:string,source:string,raw:Buffer,headers:Record<string,any>):Promise<Result>{
+ if(!['GITHUB','JIRA','SLACK'].includes(source)||!cid||!planId||cid.length>120||planId.length>120||cid.includes('/')||planId.includes('/'))return fail(404,'Unknown integration.');
+ const secret=projectHookSecret(cid,planId,source);
+ if(!secret)return fail(503,'Project webhook integration is disabled.');
+ if(!Buffer.isBuffer(raw)||raw.length>262144)return fail(400,'Invalid webhook body.');
+ // GitHub uses its native raw-body HMAC. Jira/Slack use a normalized relay with timestamped HMAC.
+ const ts=source==='GITHUB'?'':text(headers['x-project-timestamp'],20);
+ if(source!=='GITHUB'&&(!/^\d{10}$/.test(ts)||Math.abs(Date.now()/1000-Number(ts))>300))return fail(401,'Expired signature.');
+ const sig=text(headers[source==='GITHUB'?'x-hub-signature-256':'x-project-signature'],100);
+ const digest=createHmac('sha256',secret);
+ if(ts)digest.update(ts+'.');
+ const expected='sha256='+digest.update(raw).digest('hex');
+ if(!/^sha256=[a-f0-9]{64}$/.test(sig)||!timingSafeEqual(Buffer.from(sig),Buffer.from(expected)))return fail(401,'Invalid signature.');
+ const cfg=await settings(cid);
+ if(!cfg?.enabled||!(await tenantEnabled(cid)))return fail(403,'Project agent unavailable.');
+ const company=await db().collection('companies').doc(cid).get();
+ if(company.data()?.status!=='ACTIVE')return fail(403,'Company unavailable.');
+ const p=await get(cid,planId,'projectPlan');
+ if(!p||p.status!=='APPROVED'||!p.approval?.boardId)return fail(404,'Active project not found.');
+ let b:Row;try{b=JSON.parse(raw.toString('utf8'));if(!b||typeof b!=='object'||Array.isArray(b))throw Error();}catch{return fail(400,'Invalid JSON.');}
+ let externalId='',summary='',severity='MEDIUM';
+ if(source==='GITHUB'){
+  const event=text(headers['x-github-event'],50);
+  // Accept only failed completed workflows. Never infer repository progress from other events.
+  if(event!=='workflow_run'||b.action!=='completed'||!['failure','timed_out','action_required'].includes(b.workflow_run?.conclusion))return ok({ignored:true});
+  if(!Number.isSafeInteger(b.workflow_run?.id))return fail(400,'Missing workflow run id.');
+  externalId='workflow:'+b.workflow_run.id+':'+Number(b.workflow_run.run_attempt||1);
+  summary=text('GitHub workflow failed: '+String(b.workflow_run.name||'Workflow')+' ('+String(b.repository?.full_name||'repository')+')',500);severity='HIGH';
+ }else{
+  externalId=text(b.externalId,150);summary=text(b.summary,500);severity=text(b.severity,20);
+  if(!externalId||!summary||!['LOW','MEDIUM','HIGH'].includes(severity))return fail(400,'Invalid normalized signal.');
+ }
+ const ref=items().doc(key(cid,'event',planId+'|'+source+'|'+externalId));
+ const result=await db().runTransaction(async(tx:any)=>{
+  const [old,state,board]=await Promise.all([tx.get(ref),tx.get(items().doc(stateId(cid,planId))),tx.get(db().collection('taskProjects').doc(p.approval.boardId))]);
+  if(state.data()?.closed||!board.exists||board.data()?.companyId!==cid||board.data()?.status==='ARCHIVED')return fail(409,'Project not active.');
+  if(old.exists)return ok({id:ref.id,duplicate:true});
+  tx.set(ref,{id:ref.id,companyId:cid,kind:'pmgrEvent',planId,source,severity,externalId,summary,status:'OPEN',receivedAt:stamp(),receivedBy:'SIGNED_WEBHOOK'});
+  return ok({id:ref.id});
+ });
+ if(result.status===200&&!result.json.duplicate)await queueProjectManagerReview(cid,'signed-webhook');
+ return result;
 }
