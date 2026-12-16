@@ -9,21 +9,18 @@ export const perf = {
   post: <T = any>(action: string, body: unknown = {}) => pmService.post<T>(`perf-${action}`, body),
 };
 
-export type PerfSection = 'summary' | 'goals' | 'feedback' | 'meetings' | 'reviews' | 'pips' | 'cycles' | 'calibration' | 'increments';
-const ALL: PerfSection[] = ['summary', 'goals', 'feedback', 'meetings', 'reviews', 'pips', 'cycles', 'calibration', 'increments'];
+export type PerfSection = 'summary' | 'goals' | 'team' | 'settings' | 'feedback' | 'meetings' | 'reviews' | 'pips' | 'cycles' | 'calibration' | 'increments';
+const ALL: PerfSection[] = ['summary','goals','team','settings','feedback','meetings','reviews','pips','cycles','calibration','increments'];
 export const perfNav = createModuleNav('amaavigo_perf_tab', ALL, 'summary', {});
 
 export interface PerfFlags { isHr: boolean; isApprover: boolean; isManager: boolean; isBp: boolean }
+export const perfGroup = (s: string): PerfSection => s === 'feedback' || s === 'meetings' ? 'goals' : s === 'pips' || s === 'calibration' || s === 'increments' ? 'reviews' : s === 'cycles' ? 'settings' : (s as PerfSection);
 export const perfNavItems = (f: PerfFlags, todo = 0): NavItem[] => [
-  { key: 'summary', label: 'Summary', ...(todo ? { badge: todo } : {}), group: 'Me' },
-  { key: 'goals', label: 'Goals', group: 'Me' },
-  { key: 'feedback', label: 'Feedback', group: 'Me' },
-  { key: 'meetings', label: '1:1 meetings', group: 'Me' },
-  { key: 'reviews', label: 'Reviews', group: 'Me' },
-  { key: 'pips', label: 'Improvement plans', group: 'Me' },
-  ...(f.isHr || f.isApprover ? [{ key: 'cycles', label: 'Review cycles', group: 'HR' }] : []),
-  ...(f.isHr || f.isApprover || f.isBp ? [{ key: 'calibration', label: 'Calibration', group: 'HR' }] : []),
-  ...(f.isHr || f.isApprover || f.isManager || f.isBp ? [{ key: 'increments', label: 'Increments', group: f.isHr || f.isApprover ? 'HR' : 'Me' }] : []),
+  { key: 'summary', label: 'Overview', ...(todo ? { badge: todo } : {}) },
+  { key: 'goals', label: 'Goals & KPIs' },
+  ...(f.isHr || f.isManager ? [{ key:'team', label:f.isHr?'Employees':'My Team' }] : []),
+  { key: 'reviews', label: 'Reviews' },
+  ...(f.isHr || f.isApprover ? [{ key:'settings', label:'Settings' }] : []),
 ];
 
 /** Opens a goal, a review or another section from anywhere in the module. */

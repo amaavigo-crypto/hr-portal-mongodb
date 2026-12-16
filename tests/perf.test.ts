@@ -13,6 +13,7 @@ import {
   bandOf, distribution, goalProgress, incrementFor, measureProgress, nineBoxName, perfLevel, quarterKey, quarterRange, ratingFromProgress, scoreReview, sectionProblem, weightProblem,
 } from '../shared/perfEngine.ts';
 import { matches } from '../api/_lib/bpApi.ts';
+import { goalSignals, isReviewedWork, performanceMode } from '../shared/performanceIntelligence.ts';
 
 // ---------------------------------------------------------------- pure rules
 {
@@ -60,6 +61,17 @@ const TF = quarterKey(new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(
 const R = quarterRange(TF)!;
 
 async function main() {
+  assert.equal(performanceMode(undefined),'AUTOMATED');
+  assert.equal(goalSignals({progress:100,endDate:'2026-01-01'},'2026-02-01').length,0);
+  assert.equal(goalSignals({progress:20,endDate:'2026-01-01'},'2026-02-01')[0].code,'OVERDUE');
+  assert.equal(isReviewedWork({id:'a',assigneeUid:'u_a',status:'DONE',requiresReview:true,reviewerUid:'u_a',reviewedAt:'2026-01-01',reviewedBy:'A',completedAt:'2026-01-01'},'u_a','2026-01-01','2026-02-01'),false);
+  no(await pm(A,'POST','perf-intelligence-save',{mode:'BASIC'}),403);
+  no(await pm(A,'GET','perf-intelligence',{}, {scope:'team'}),403);
+  okc(await pm(HR,'POST','perf-intelligence-save',{mode:'BASIC'}));
+  assert.equal(okc(await pm(A,'GET','perf-intelligence')).mode,'BASIC');
+  no(await pm(A,'POST','perf-goal-draft',{profile:'SALES'}),403);
+  okc(await pm(HR,'POST','perf-intelligence-save',{mode:'AUTOMATED'}));
+  assert.equal(okc(await pm(A,'POST','perf-goal-draft',{profile:'SALES'})).source,'template');
   // ---- access
   no(await pm({}, 'GET', 'perf-home'), 401);
   no(await pm(A, 'POST', 'perf-home'), 405);

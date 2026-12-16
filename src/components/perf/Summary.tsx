@@ -3,6 +3,7 @@ import { MessageSquareHeart, Target } from 'lucide-react';
 import { Card, EmptyState } from '../leave/ui';
 import { PageHead, Pill, dmy } from '../leave/kit';
 import { Loading } from '../common/loadUi';
+import { ActionCentre } from './Intelligence';
 import { Avatar, Bar, Stat, goalTone, quarterLabel, useGo, type PerfSection } from './kit';
 
 const FLOW: { t: string; d: string; tone: string }[] = [
@@ -23,6 +24,8 @@ export const Summary: React.FC<{ data: any; error: string | null; loading: boole
       <PageHead title="Performance" subtitle="Goals, feedback and reviews in one place. What you do all year ends up in your review, so nothing depends on memory.">
         <button className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold border border-slate-300 bg-white text-slate-700 hover:bg-slate-50" onClick={() => go.section('feedback')}><MessageSquareHeart className="w-4 h-4" />Give praise</button>
       </PageHead>
+      <ActionCentre/>
+      <details className="rounded-xl border border-slate-200 bg-white p-3"><summary className="cursor-pointer text-sm font-semibold text-slate-700">How Performance works</summary>
       <Card title="How this module works" subtitle="One loop per review period.">
         <ol className="flex flex-wrap gap-2">
           {FLOW.map((f, i) => (
@@ -33,7 +36,7 @@ export const Summary: React.FC<{ data: any; error: string | null; loading: boole
             </li>
           ))}
         </ol>
-      </Card>
+      </Card></details>
       <div className="flex flex-wrap gap-4">
         <Stat label={`Goal progress · ${data.timeframe}`} value={`${data.progress}%`} sub={`${data.goals.length} goal${data.goals.length === 1 ? '' : 's'}`} />
         <Stat label="Praise received" value={data.stats.praise} sub={`${data.stats.praiseMonth} this month`} />

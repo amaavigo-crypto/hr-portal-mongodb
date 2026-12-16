@@ -163,6 +163,7 @@ export const ReviewForm: React.FC<{ id: string }> = ({ id }) => {
               {(r.peers || []).length > 0 && <ul className="mt-3 text-xs text-slate-600 space-y-1">{r.peers.map((p: any) => <li key={p.uid}><strong>{p.name}</strong>{p.submitted ? '' : ' (draft)'}{p.comment ? `: “${p.comment}”` : ''}</li>)}</ul>}
             </Card>
           )}
+          {(data.taskEvidence||[]).length>0&&<Card title="Reviewed work during this cycle" subtitle="Supporting context, not an automatic rating."><ul className="divide-y divide-slate-100">{data.taskEvidence.map((t:any)=><li key={t.id} className="py-2 text-sm">{t.title}<div className="text-xs text-slate-500">{dmy(t.at)} · {t.verification==='KPI_VERIFIED'?'KPI verified':'Task reviewed'}</div></li>)}</ul></Card>}
           {data.evidence.length > 0 && (
             <Card title="Evidence from the year" subtitle="Pulled in from feedback, goal check-ins and 1:1s.">
               <ul className="divide-y divide-slate-100">{data.evidence.map((e: any, i: number) => <li key={i} className="py-2 text-xs"><Pill tone={EV[e.kind]?.tone}>{EV[e.kind]?.t || e.kind}</Pill> <span className="text-slate-400">{dmy(e.at)} · {e.from}</span><div className="mt-1 text-slate-700">{e.text}</div></li>)}</ul>

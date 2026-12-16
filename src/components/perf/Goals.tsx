@@ -14,6 +14,8 @@ const blank = (tf: string, ownerUid = '') => ({ id: '', title: '', description: 
 
 export const GoalForm: React.FC<{ initial: any; parents: any[]; canCompany: boolean; team: { uid: string; name: string }[]; onSaved: () => void; onCancel: () => void }> = ({ initial, parents, canCompany, team, onSaved, onCancel }) => {
   const [f, setF] = useState<any>(initial);
+  const [profile,setProfile]=useState('GENERAL');
+  const modes=useLoad(()=>perf.get('intelligence-settings'),[]);
   const { busy, note, run } = useRunner();
   useEffect(() => setF(initial), [initial]);
   const set = (k: string, v: any) => setF((x: any) => ({ ...x, [k]: v }));
@@ -32,7 +34,13 @@ export const GoalForm: React.FC<{ initial: any; parents: any[]; canCompany: bool
           <Field label="For"><select className={input} value={f.ownerUid} onChange={(e) => set('ownerUid', e.target.value)}>{team.map((p) => <option key={p.uid} value={p.uid}>{p.name}</option>)}</select></Field>
         )}
         {f.scope === 'DEPARTMENT' && <Field label="Department"><input className={input} value={f.department} onChange={(e) => set('department', e.target.value)} placeholder="Sales" /></Field>}
+        {!f.id && modes.data && modes.data.mode!=='BASIC' && <details className="rounded-lg border border-violet-200 p-3"><summary className="cursor-pointer text-sm font-semibold">Start from a goal template</summary><div className="mt-2 flex flex-wrap gap-2">
+          <select aria-label="Role template" className={input} value={profile} onChange={e=>setProfile(e.target.value)}>{['GENERAL','TECHNOLOGY','SALES','RECRUITMENT','MARKETING','SUPPORT','LOGISTICS','ACCOUNTING','AUTOMATION'].map(p=><option key={p}>{p}</option>)}</select>
+          <button type="button" className={btnGhost} disabled={busy} onClick={()=>void run(async()=>{const x=await perf.post('goal-draft',{profile});setF((v:any)=>({...v,...x.draft}));},'Template loaded. Set your target and weight.')}>Use template</button>
+          {modes.data.mode==='INTELLIGENT'&&<button type="button" className={btnGhost} disabled={busy} onClick={()=>void run(async()=>{const x=await perf.post('goal-draft',{profile,ai:true});setF((v:any)=>({...v,...x.draft}));},'Draft loaded. Review before publishing.')}>Draft with AI</button>}
+        </div></details>}
         <Field label="Goal name"><input className={input} value={f.title} onChange={(e) => set('title', e.target.value)} placeholder="Close ₹50L new revenue" /></Field>
+        <Field label="Acceptance criteria / description"><textarea className={input} rows={3} value={f.description||''} onChange={e=>set('description',e.target.value)}/></Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Measured as"><select className={input} value={f.metric} onChange={(e) => set('metric', e.target.value)}>{Object.entries(METRIC).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
           {f.metric !== 'DONE' && <Field label="Target"><input className={input} inputMode="decimal" value={f.target} onChange={(e) => set('target', e.target.value)} /></Field>}
@@ -69,10 +77,10 @@ export const GoalForm: React.FC<{ initial: any; parents: any[]; canCompany: bool
   );
 };
 
-export const Goals: React.FC = () => {
+export const Goals: React.FC<{initialScope?:'mine'|'team'|'company'}> = ({initialScope='mine'}) => {
   const go = useGo();
   const [tf, setTf] = useState(quarterNow());
-  const [scope, setScope] = useState<'mine' | 'team' | 'company'>('mine');
+  const [scope, setScope] = useState<'mine' | 'team' | 'company'>(initialScope);
   const [editing, setEditing] = useState<any>(null);
   const { data, error, loading, reload } = useLoad(() => perf.get('goals', { timeframe: tf, scope, all: scope === 'team' ? '1' : undefined }), [tf, scope]);
   const team = useLoad(() => perf.get('feedback'), []);
@@ -129,6 +137,8 @@ export const GoalDetail: React.FC<{ id: string }> = ({ id }) => {
   const { data, error, loading, reload } = useLoad(() => perf.get('goal', { id }), [id]);
   const [ci, setCi] = useState({ krId: '', value: '', status: 'ON_TRACK', note: '' });
   const [edit, setEdit] = useState(false);
+  const [linked,setLinked]=useState<string[]>([]);
+  useEffect(()=>{setLinked((data?.work||[]).map((t:any)=>t.id));},[data]);
   const { busy, note, run } = useRunner();
   const parents = useLoad(() => (data?.goal ? perf.get('goals', { timeframe: data.goal.timeframe, uid: data.goal.ownerUid || undefined }) : Promise.resolve(null)), [data?.goal?.id]);
   useEffect(() => { if (data?.goal?.keyResults?.length && !ci.krId) setCi((x) => ({ ...x, krId: data.goal.keyResults[0].id })); }, [data?.goal?.id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -166,6 +176,12 @@ export const GoalDetail: React.FC<{ id: string }> = ({ id }) => {
               </ul>
             </Card>
           )}
+          {data.mode!=='BASIC' && (data.signals||[]).length>0 && <Card title="Goal support"><ul className="space-y-2">{data.signals.map((s:any)=><li key={s.code}><strong className="text-sm">{s.message}</strong><p className="text-xs text-slate-600">{s.action}</p></li>)}</ul></Card>}
+          {data.mode!=='BASIC' && (data.canLinkWork || (data.work||[]).length>0) && <Card title="Reviewed work evidence" subtitle="Evidence is linked by a manager or HR and is not automatically converted into a rating.">
+            <p className="text-sm font-semibold mb-2">{(data.work||[]).length} linked reviewed tasks</p>
+            {data.canLinkWork?<><div className="max-h-64 overflow-auto space-y-2">{(data.workOptions||[]).map((t:any)=><label key={t.id} className="flex items-start gap-2 text-sm"><input type="checkbox" checked={linked.includes(t.id)} onChange={e=>setLinked(v=>e.target.checked?[...v,t.id]:v.filter(x=>x!==t.id))}/><span>{t.title}<span className="block text-xs text-slate-500">{dmy(t.at)} · {t.verification==='KPI_VERIFIED'?'KPI verified':'Task reviewed'}</span></span></label>)}</div><button className={btnPrimary} disabled={busy} onClick={()=>void run(async()=>{await perf.post('goal-work-link',{id:g.id,taskIds:linked});reload();},'Evidence links saved.')}>Save evidence links</button></>:<ul className="space-y-1">{data.work.map((t:any)=><li key={t.id} className="text-sm">{t.title} · {dmy(t.at)}</li>)}</ul>}
+            {note&&<Notice tone={note.tone==='error'?'error':'ok'}>{note.text}</Notice>}
+          </Card>}
           <Card title="Check-in history">
             {data.checkins.length === 0 ? <p className="text-sm text-slate-500">No check-ins yet.</p> : (
               <ol className="space-y-3">

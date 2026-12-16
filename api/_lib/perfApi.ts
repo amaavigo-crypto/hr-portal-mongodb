@@ -25,6 +25,9 @@ import {
 } from '../../shared/perfEngine.js';
 
 const db = () => adminDb();
+import { GOAL_TEMPLATES, goalSignals, type GoalTemplate } from '../../shared/performanceIntelligence.js';
+import { draftGoal, readPerformanceMode, reviewedWork, writePerformanceMode } from './performanceIntelligence.js';
+
 const COLL = { goals: 'perfGoals', checkins: 'perfCheckins', feedback: 'perfFeedback', meetings: 'perfMeetings', cycles: 'perfCycles', reviews: 'perfReviews', pips: 'perfPips' } as const;
 type Coll = keyof typeof COLL;
 type Doc = Record<string, any> & { id: string; companyId: string };
@@ -99,6 +102,47 @@ async function goalsList(c: P, q: any): Promise<Result> {
   });
 }
 
+async function intelligenceSettings(c: P): Promise<Result> {
+  return ok({mode:await readPerformanceMode(c.cid),canManage:c.isHr});
+}
+async function intelligenceSave(c:P,b:any):Promise<Result>{
+  if (!c.isHr) return fail(403,'Only HR can change Performance settings.');
+  if (!['BASIC','AUTOMATED','INTELLIGENT'].includes(b.mode)) return fail(400,'Choose a valid mode.');
+  await writePerformanceMode(c,b.mode);
+  return intelligenceSettings(c);
+}
+async function goalDraft(c:P,b:any):Promise<Result>{
+  const profile = str(b.profile,30) as GoalTemplate;
+  if (!Object.prototype.hasOwnProperty.call(GOAL_TEMPLATES,profile)) return fail(400,'Choose a role template.');
+  const mode = await readPerformanceMode(c.cid);
+  if (mode === 'BASIC') return fail(403,'Enable automated or intelligent Performance first.');
+  return ok(await draftGoal(c,profile,mode === 'INTELLIGENT' && b.ai === true));
+}
+async function intelligenceOverview(c:P,q:any):Promise<Result>{
+  const mode = await readPerformanceMode(c.cid);
+  const team = q.scope === 'team';
+  if (team && !c.isManager && !c.isHr) return fail(403,'Only managers or HR can view team goal actions.');
+  if (mode === 'BASIC') return ok({mode,items:[],total:0});
+  const today0 = today();
+  const tf = quarterKey(today0);
+  const all = await list(c.cid,'goals',{timeframe:tf});
+  const visible = all.filter(g=>g.scope==='INDIVIDUAL' && (team ? (c.isHr || isManagerOf(c,g.ownerUid)) && g.ownerUid!==c.ctx.uid && !!c.byUid.get(g.ownerUid)?.active : g.ownerUid===c.ctx.uid));
+  const items = visible.flatMap(g=>goalSignals({...g,progress:goalProgress(g as any)},today0).map(s=>({goalId:g.id,title:g.title,owner:team?nameOf(c,g.ownerUid):'',...s})));
+  return ok({mode,total:items.length,items:items.slice(0,100)});
+}
+async function goalWorkLink(c:P,b:any):Promise<Result>{
+  const g = await get(c.cid,'goals',str(b.id,120));
+  if (!g) return fail(404,'Goal not found.');
+  if (g.scope!=='INDIVIDUAL' || !(c.isHr || isManagerOf(c,g.ownerUid)) || g.ownerUid===c.ctx.uid) return fail(403,'A manager or HR must link work for their employee.');
+  if (await readPerformanceMode(c.cid)==='BASIC') return fail(409,'Enable automated Performance first.');
+  if (!Array.isArray(b.taskIds) || b.taskIds.length>100) return fail(400,'Choose up to 100 reviewed tasks.');
+  const ids=[...new Set<string>(b.taskIds.map((id:unknown)=>str(id,120)).filter(Boolean))];
+  const eligible=await reviewedWork(c,g.ownerUid,g.startDate,g.endDate);
+  if (ids.some(id=>!eligible.some(t=>t.id===id))) return fail(400,'One or more tasks are not eligible or accessible.');
+  await put('goals',{...g,linkedTaskIds:ids,linkedTaskBy:c.ctx.uid,linkedTaskAt:nowIso()});
+  return ok({linkedTaskIds:ids});
+}
+
 async function goalOne(c: P, q: any): Promise<Result> {
   const g = await get(c.cid, 'goals', str(q.id, 120));
   if (!g) return fail(404, 'Goal not found.');
@@ -108,13 +152,20 @@ async function goalOne(c: P, q: any): Promise<Result> {
   let cur: Doc | null = g; const seen = new Set<string>();
   while (cur?.parentId && !seen.has(cur.parentId) && chain.length < 5) { seen.add(cur.parentId); cur = await get(c.cid, 'goals', cur.parentId); if (cur) chain.unshift(decorateGoal(c, cur)); }
   const children = (await list(c.cid, 'goals', { parentId: g.id })).map((x) => decorateGoal(c, x));
-  return ok({ goal: decorateGoal(c, g), checkins, chain, children, canEdit: g.scope === 'INDIVIDUAL' ? canManageGoalsOf(c, g.ownerUid) : c.isHr });
+  const mode = await readPerformanceMode(c.cid);
+  const canLinkWork = mode !== 'BASIC' && g.scope==='INDIVIDUAL' && g.ownerUid!==c.ctx.uid && (c.isHr || isManagerOf(c,g.ownerUid));
+  const showWork = mode !== 'BASIC' && g.scope==='INDIVIDUAL' && (g.ownerUid===c.ctx.uid || c.isHr || isManagerOf(c,g.ownerUid));
+  const available = showWork ? await reviewedWork(c,g.ownerUid,g.startDate,g.endDate) : [];
+  const linkedIds: string[] = Array.isArray(g.linkedTaskIds)?g.linkedTaskIds:[];
+  const work = available.filter(t=>linkedIds.includes(t.id));
+  return ok({ mode, signals:mode==='BASIC'?[]:goalSignals({...g,progress:goalProgress(g as any)},today()), work, workOptions:canLinkWork?available:[], canLinkWork, goal: decorateGoal(c, g), checkins, chain, children, canEdit: g.scope === 'INDIVIDUAL' ? canManageGoalsOf(c, g.ownerUid) : c.isHr });
 }
 
 async function goalSave(c: P, b: any): Promise<Result> {
   const id = str(b.id, 120);
   const prev = id ? await get(c.cid, 'goals', id) : null;
   if (id && !prev) return fail(404, 'Goal not found.');
+  if (prev && (prev.scope === 'INDIVIDUAL' ? !canManageGoalsOf(c,prev.ownerUid) : !c.isHr)) return fail(403,'You cannot edit this goal.');
   const scope = (['INDIVIDUAL', 'DEPARTMENT', 'COMPANY'].includes(b.scope) ? b.scope : prev?.scope || 'INDIVIDUAL') as string;
   const ownerUid = scope === 'INDIVIDUAL' ? (str(b.ownerUid, 120) || prev?.ownerUid || c.ctx.uid) : '';
   if (scope === 'INDIVIDUAL') {
@@ -141,6 +192,7 @@ async function goalSave(c: P, b: any): Promise<Result> {
     startDate, endDate, timeframe, weight, parentId, includeInReview: b.includeInReview !== undefined ? !!b.includeInReview : prev?.includeInReview ?? true, keyResults,
     status: (GOAL_STATUSES as string[]).includes(b.status) ? b.status : prev?.status || 'ON_TRACK', createdBy: prev?.createdBy || c.who, createdByUid: prev?.createdByUid || c.ctx.uid,
   };
+  if (prev && (prev.ownerUid!==ownerUid || prev.scope!==scope)) { g.linkedTaskIds=[]; }
   const saved = await put('goals', g);
   return ok({ goal: decorateGoal(c, saved) });
 }
@@ -470,6 +522,9 @@ async function reviewOne(c: P, q: any): Promise<Result> {
       ...mts.flatMap((m) => (m.actions || []).map((a: any) => ({ kind: 'ONE_ON_ONE', at: `${m.date}T00:00:00Z`, text: `${a.text}${a.done ? ' (done)' : ''}`, from: nameOf(c, a.ownerUid) }))),
     ].sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 40);
   }
+  // Reviewed task records are supporting context only; never fed into rating calculation.
+  const taskEvidence = (role.self || role.manager || role.hr) && await readPerformanceMode(c.cid) !== 'BASIC'
+    ? await reviewedWork(c,r.uid,cy.periodFrom,cy.periodTo) : [];
   const showManager = seesAll || (role.self && r.released);
   return ok({
     review: {
@@ -480,7 +535,7 @@ async function reviewOne(c: P, q: any): Promise<Result> {
       peerNames: (r.peerUids || []).map((u: string) => ({ uid: u, name: nameOf(c, u) })),
     },
     cycle: { id: cy.id, name: cy.name, status: cy.status, sections: cy.sections, competencies: cy.competencies, questions: cy.questions, reviewers: cy.reviewers, selfDue: cy.selfDue, managerDue: cy.managerDue, periodFrom: cy.periodFrom, periodTo: cy.periodTo, autoRateGoals: cy.autoRateGoals },
-    goals, evidence, role, people: role.manager || role.hr ? active(c).filter((p) => p.uid !== r.uid).map((p) => ({ uid: p.uid, name: p.name })) : [],
+    goals, evidence, taskEvidence, role, people: role.manager || role.hr ? active(c).filter((p) => p.uid !== r.uid).map((p) => ({ uid: p.uid, name: p.name })) : [],
   });
 }
 
@@ -847,6 +902,11 @@ export async function perfDaily(cid: string, c: C): Promise<{ reminded: number }
 type Who = 'any' | 'hr';
 const ROUTES: Record<string, { method: 'GET' | 'POST'; who?: Who; run: (c: P, b: any, q: any) => Promise<Result> }> = {
   'perf-home': { method: 'GET', run: (c) => home(c) },
+  'perf-intelligence': {method:'GET',run:(c,_b,q)=>intelligenceOverview(c,q)},
+  'perf-intelligence-settings': {method:'GET',run:(c)=>intelligenceSettings(c)},
+  'perf-intelligence-save': {method:'POST',run:(c,b)=>intelligenceSave(c,b)},
+  'perf-goal-draft': {method:'POST',run:(c,b)=>goalDraft(c,b)},
+  'perf-goal-work-link': {method:'POST',run:(c,b)=>goalWorkLink(c,b)},
   'perf-goals': { method: 'GET', run: (c, _b, q) => goalsList(c, q) },
   'perf-goal': { method: 'GET', run: (c, _b, q) => goalOne(c, q) },
   'perf-goal-save': { method: 'POST', run: (c, b) => goalSave(c, b) },

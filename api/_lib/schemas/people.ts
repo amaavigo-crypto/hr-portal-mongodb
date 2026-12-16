@@ -28,6 +28,7 @@ export const people = {
   pmAnnual: collection('Saved year record of one person.', defineSchema({ ...tenant, uid: String, year: String })),
   pmItems: collection('Older single-collection performance records, kept for existing data.', defineSchema({ ...tenant })),
 
+  perfIntelligenceSettings: collection('Optional intelligence mode for the current Performance module.', defineSchema({ companyId: String, mode: oneOf(['BASIC','AUTOMATED','INTELLIGENT']), updatedAt: String, updatedBy: String })),
   perfGoals: collection('Performance goals (individual / department / company): target, weight, key results, alignment to a parent goal.', defineSchema({ id: String, ...tenant, scope: oneOf(['INDIVIDUAL', 'DEPARTMENT', 'COMPANY']), ownerUid: String, timeframe: String, parentId: String, weight: Number, keyResults: [Mixed], createdAt: String }, [[{ companyId: 1, ownerUid: 1 }], [{ companyId: 1, timeframe: 1 }]])),
   perfCheckins: collection('Progress updates on a goal or one of its key results.', defineSchema({ id: String, ...tenant, goalId: String, value: Number, at: String }, [[{ companyId: 1, goalId: 1 }]])),
   perfFeedback: collection('Praise (public), private feedback, internal notes and feedback requests.', defineSchema({ id: String, ...tenant, kind: oneOf(['PRAISE', 'FEEDBACK', 'NOTE', 'REQUEST']), fromUid: String, toUid: String, aboutUid: String, at: String })),
