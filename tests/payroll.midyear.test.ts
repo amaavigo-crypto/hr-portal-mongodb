@@ -7,11 +7,12 @@ import { routePayroll } from '../api/_lib/payrollApi.ts';
 const fdb = new FakeFirestore();
 __useFakeAdmin({ db: fdb, auth: { verifyIdToken: async (t: string) => JSON.parse(Buffer.from(t, 'base64').toString()) } });
 const headers = { authorization: `Bearer ${Buffer.from(JSON.stringify({ uid: 'u_pm', email: 'pm@acme.com', cid: 'c1', cs: 'ACTIVE', perms: ['payroll.manage'] })).toString('base64')}` };
+const reviewerHeaders = { authorization: `Bearer ${Buffer.from(JSON.stringify({ uid: 'u_reviewer', email: 'reviewer@acme.com', cid: 'c1', cs: 'ACTIVE', perms: ['payroll.manage'] })).toString('base64')}` };
 fdb.seed('companies', 'c1', { name: 'Acme Ltd' });
 fdb.seed('employees', 'u_pm', { companyId: 'c1', authUid: 'u_pm', name: 'Pia Payroll', email: 'pm@acme.com', active: true, createdAt: '2020-01-01T00:00:00Z', empId: 'E1' });
 
-const ok = async (method: string, action: string, body: any = {}, query: any = {}) => {
-  const r = await routePayroll({ method, action, headers, body, query });
+const ok = async (method: string, action: string, body: any = {}, query: any = {}, actorHeaders = headers) => {
+  const r = await routePayroll({ method, action, headers: actorHeaders, body, query });
   assert.equal(r.status, 200, `${action}: ${JSON.stringify(r.json)}`);
   return r.json;
 };
@@ -33,7 +34,10 @@ const settle = async () => (await ok('POST', 'save-settlement', { uid: 'u_pm', l
 const before = await settle();
 assert.equal(warns(before), true);
 assert.equal(before.tax.priorPayMissing, true);
-await ok('POST', 'verify-declaration', { uid: 'u_pm', fy: '2025' });
+const verifyBody = { uid: 'u_pm', fy: '2025' };
+const selfVerification = await routePayroll({ method: 'POST', action: 'verify-declaration', headers, body: verifyBody, query: {} });
+assert.equal(selfVerification.status, 403, 'a payroll manager cannot verify their own declaration');
+await ok('POST', 'verify-declaration', verifyBody, {}, reviewerHeaders);
 assert.equal(warns(await settle()), false);
 assert.equal(await warned('2025-11'), false);
 
