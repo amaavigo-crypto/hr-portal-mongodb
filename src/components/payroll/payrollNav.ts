@@ -1,6 +1,9 @@
 import { Banknote, ShieldCheck, ClipboardList, DoorOpen, FileCheck, FileText, HandCoins, PlayCircle, Receipt, Percent, Settings, TrendingUp, Inbox, Landmark, Wallet, MessageSquare, ListChecks, Workflow } from 'lucide-react';
 import { createModuleNav, NavItem } from '../moduleNav';
 
+// Temporary UI visibility switch. Backend payroll workflows remain enabled.
+export const SHOW_PAYROLL_AUTOMATIONS = false;
+
 export const PAYROLL_SECTIONS = ['payslips', 'salaryHistory', 'claims', 'tax', 'queries', 'queryInbox', 'governance', 'monthly', 'automation', 'analytics', 'run', 'inputs', 'adjustments', 'salaries', 'revisions', 'historical', 'approvals', 'settlements', 'taxadmin', 'statutory', 'payments', 'controls', 'setup'] as const;
 export type PayrollSection = (typeof PAYROLL_SECTIONS)[number];
 
@@ -21,7 +24,7 @@ export function payrollNavItems(me: any | null): NavItem[] {
     { key: 'queryInbox', label: 'Payroll query inbox', group: 'Employee support', show: !!me.canManageQueries },
     { key: 'governance', label: 'Payroll overview & governance', group: 'Review and reporting', show: !!me.canView },
     { key: 'monthly', label: 'Monthly payroll', group: 'Monthly processing', show: !!me.canView },
-    { key: 'automation', label: 'Payroll automations', group: 'Review and reporting', show: !!me.canView },
+    { key: 'automation', label: 'Payroll automations', group: 'Review and reporting', show: SHOW_PAYROLL_AUTOMATIONS && !!me.canView },
     { key: 'analytics', label: 'Payroll analytics', group: 'Review and reporting', show: !!me.canViewAnalytics },
     { key: 'run', label: 'Payroll run', group: 'Monthly processing', show: !!me.canView },
     { key: 'inputs', label: 'Attendance inputs', group: 'Monthly processing', show: !!me.canView },

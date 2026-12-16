@@ -40,9 +40,9 @@ export const WorkspaceTabs: React.FC<{
   iconFor: (module: string) => React.FC<{ className?: string }>;
   onNewTab: () => void;
   /** Modules this person can no longer open (plan or permission changed): their saved tabs are dropped. */
-  isAllowed: (module: string) => boolean;
+  isAllowed: (module: string, section?: string) => boolean;
 }> = ({ storageKey, current, onOpen, iconFor, onNewTab, isAllowed }) => {
-  const [tabs, setTabs] = useState<WsTab[]>(() => load(storageKey).filter((t) => isAllowed(t.module)));
+  const [tabs, setTabs] = useState<WsTab[]>(() => load(storageKey).filter((t) => isAllowed(t.module, t.section)));
   const [menuOpen, setMenuOpen] = useState(false);
   // Right-click menu of one tab.
   const [ctx, setCtx] = useState<{ key: string; x: number; y: number } | null>(null);
