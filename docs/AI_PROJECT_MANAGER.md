@@ -36,3 +36,6 @@ Optional signed endpoint for GitHub workflow failures and normalized Jira/Slack 
 
 ## Explainable recovery assistant
 Risk questions and briefings now surface each actual health trigger, named affected tasks, missing baseline records, unresolved scope/external signals, dependency paths and applicable coverage options with direct recovery links. Missing effort and dependency information are explicitly identified as uncertainty, not invented causes. Optional capped AI advice receives de-identified risk categories and generic actions, supplements rather than replaces verified evidence, and falls back to deterministic guidance. No task changes occur from chat.
+
+## Staffing recovery
+Project health and risk advice explicitly identify vacant roles and unassigned planned tasks, including titles. Partial approvals require explicit confirmation. Authorized HRBP + Tasks managers can fill an approved vacant seat; the existing project is retained, missing seat-linked tasks and a booking are written atomically, and the manager review is queued. Existing assigned seats remain locked in the original plan. Work with no seat or conflicting live mappings requires manual review. MongoDB transaction support is required for live staffing; unrelated allocation writers still need shared coordination.

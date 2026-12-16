@@ -73,7 +73,9 @@ function signals(c:Context,p:Row,day:string){
  const scope=c.changes.filter(x=>x.planId===p.id&&x.status==='PENDING');const external=c.events.filter(x=>x.planId===p.id&&x.status==='OPEN');
  const absenceCount=tasks.filter(t=>openTask(t)&&c.leaves.some(l=>l.uid===t.assigneeUid&&unavailable(l)&&l.to>=day&&l.from<=(p.brief?.endDate||day)&&(!validDate(t.startDate)||t.startDate<=l.to))).length;
  const missing=(p.plan?.tasks||[]).filter((t:Row)=>!p.approval?.taskIds?.[t.key]||!tasks.some(x=>x.id===p.approval.taskIds[t.key])).length;
- return {...stat,forecast,scopePending:scope.length,externalOpen:external.length,readyToClose:stat.readyToClose&&!missing&&!scope.length&&!external.length,missing,absenceCount,health:stat.deadlinePassed?'CRITICAL':stat.overdue.length||stat.blocked.length||stat.rework.length||missing||absenceCount||scope.length||external.length||('minimumShortfall' in forecast&&Number(forecast.minimumShortfall)>0)?'AT_RISK':'ON_TRACK'};
+ const unassigned=(p.plan?.tasks||[]).filter((t:Row)=>{const live=tasks.find(x=>x.id===p.approval?.taskIds?.[t.key]);return live?openTask(live)&&!live.assigneeUid:!t.ownerUid;}).length;
+ const vacancies=(p.team||[]).filter((s:Row)=>!s.uid).length;
+ return {...stat,forecast,scopePending:scope.length,externalOpen:external.length,readyToClose:stat.readyToClose&&!missing&&!unassigned&&!vacancies&&!scope.length&&!external.length,missing,unassigned,vacancies,absenceCount,health:stat.deadlinePassed?'CRITICAL':stat.overdue.length||stat.blocked.length||stat.rework.length||missing||unassigned||vacancies||absenceCount||scope.length||external.length||('minimumShortfall' in forecast&&Number(forecast.minimumShortfall)>0)?'AT_RISK':'ON_TRACK'};
 }
 async function saveProposal(cid:string,p:Row){
  const id=key(cid,'proposal',p.signature),ref=items().doc(id);
@@ -254,9 +256,14 @@ function diagnose(c:Context,p:Row,day:string,r:ReturnType<typeof signals>){
  const taskName=(id:string)=>text(tasks.find(t=>t.id===id)?.title,120)||'Task '+id;
  const names=(ids:string[])=>ids.slice(0,5).map(taskName).join('; ')+(ids.length>5?' (and '+(ids.length-5)+' more)':'');
  if(r.deadlinePassed)add('DEADLINE','The project deadline ('+p.brief?.endDate+') has passed with unfinished work.','Review the remaining deliverables and agree a revised recovery deadline with the project owner. Use the deadline simulation before requesting a change.','controls');
+ if(r.unassigned||r.vacancies){
+  const seats=(p.team||[]).filter((s:Row)=>!s.uid);
+  const unowned=(p.plan?.tasks||[]).filter((t:Row)=>{const live=tasks.find(x=>x.id===p.approval?.taskIds?.[t.key]);return live?openTask(live)&&!live.assigneeUid:!t.ownerUid;});
+  add('STAFFING',r.vacancies+' vacant role(s): '+(seats.map((s:Row)=>text(s.role,80)).join(', ')||'none')+'. '+r.unassigned+' unassigned planned task(s): '+(unowned.slice(0,8).map((t:Row)=>text(t.title,100)||text(t.key,100)).join('; ')||'none')+(unowned.length>8?' (and more)':'')+'.','Open the original plan and select Assign employee on a vacant role. Review skills and available allocation. Tasks linked to that seat will be created on the existing board. Tasks without a matching role or existing live tasks without an owner require manual review.','planner');
+ }
  if(r.missing){
   const missing=(p.plan?.tasks||[]).filter((t:Row)=>!p.approval?.taskIds?.[t.key]||!tasks.some(x=>x.id===p.approval.taskIds[t.key]));
-  add('MISSING_BASELINE',r.missing+' approved baseline task(s) are missing from the live board: '+missing.slice(0,5).map((t:Row)=>text(t.title,120)||text(t.key,120)||'Unnamed deliverable').join('; ')+(missing.length>5?' (and more)':'')+'.','Compare Original plan with Tasks. Restore missing deliverables or formally reconcile the approved scope; do not mark them complete to clear the warning.');
+  add('MISSING_BASELINE',r.missing+' approved baseline task(s) are missing from the live board: '+missing.slice(0,5).map((t:Row)=>text(t.title,120)||text(t.key,120)||'Unnamed deliverable').join('; ')+(missing.length>5?' (and more)':'')+'.','Compare Original plan with Tasks. Fill vacant roles first; if already assigned tasks are missing, restore or formally reconcile the approved scope.' ,'planner');
  }
  if(r.overdue.length)add('OVERDUE',r.overdue.length+' task(s) are overdue: '+names(r.overdue)+'.','Confirm remaining effort and blockers with each task owner; agree achievable recovery dates.','controls');
  if(r.blocked.length)add('DEPENDENCY',r.blocked.length+' unfinished prerequisite link(s): '+r.blocked.slice(0,5).map(e=>taskName(e.taskId)+' waits for '+taskName(e.dependsOn)).join('; ')+'.','Prioritize the prerequisite tasks. Remove a dependency only if the project owner confirms it is unnecessary.');
@@ -310,7 +317,7 @@ async function assistant(cid:string,ctx:AuthContext,b:Row):Promise<Result>{
  const selected=chosen?all.filter(p=>p.id===chosen):all;
  const pending=c.proposals.filter(p=>p.status==='PENDING'&&selected.some(x=>x.id===p.planId));
  const facts=selected.map(p=>({id:p.id,name:p.name,risks:signals(c,p,day),state:projectState(c,p)}));
- const rows=facts.slice(0,40).map(p=>({id:p.id,name:p.name,detail:p.risks.done+'/'+p.risks.total+' tasks complete; '+p.risks.overdue.length+' overdue; '+p.risks.blocked.length+' dependency blocks; '+p.risks.absenceCount+' absence-affected; '+p.risks.externalOpen+' open external signals.',health:p.state?.paused?'PAUSED':p.risks.health}));
+ const rows=facts.slice(0,40).map(p=>({id:p.id,name:p.name,detail:p.risks.done+'/'+p.risks.total+' tasks complete; '+p.risks.unassigned+' unassigned planned tasks; '+p.risks.vacancies+' vacant roles; '+p.risks.overdue.length+' overdue; '+p.risks.blocked.length+' dependency blocks; '+p.risks.absenceCount+' absence-affected; '+p.risks.externalOpen+' open external signals.',health:p.state?.paused?'PAUSED':p.risks.health}));
  const riskCount=facts.filter(p=>!p.state?.paused&&p.risks.health!=='ON_TRACK').length;
  if(intent==='WHAT_IF'){
   if(!chosen||!validDate(b.deadline)||b.deadline<day||daysBetween(day,b.deadline)>730)return ok({intent,source,answer:'Select one active project and a proposed deadline between today and two years from now. This simulation does not change dates.',next:'SIMULATE'});

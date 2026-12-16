@@ -311,6 +311,7 @@ const PlanView: React.FC<{ plan: any; setPlan: (p: any) => void; onEdit: () => v
   const c = plan.costs;
   const p = plan.plan;
   const approved = plan.status === 'APPROVED';
+  const vacant=plan.team.filter((x:any)=>!x.uid).length,unassigned=p.tasks.filter((x:any)=>!x.ownerUid).length;
   const act = async (what: string, fn: () => Promise<any>) => {
     setBusy(what); setMsg(null);
     try { const r = await fn(); if (r?.plan) setPlan(r.plan); if (r?.message) setMsg({ tone: 'ok', text: r.message }); } catch (e: any) { setMsg({ tone: 'error', text: e.message }); } finally { setBusy(''); setConfirming(false); }
@@ -337,13 +338,14 @@ const PlanView: React.FC<{ plan: any; setPlan: (p: any) => void; onEdit: () => v
         )}
       </div>
 
+      {(vacant>0||unassigned>0)&&<div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><strong>{vacant} vacant role(s) · {unassigned} unassigned planned task(s)</strong><p className="mt-1">Fill the vacant roles to assign their tasks. Approved plans can be staffed by authorized managers without recreating the project.</p><button className={ghost+' mt-2'} onClick={()=>setTab('Team')}>Assign team members</button></div>}
       {confirming && (
         <div className="flex flex-wrap items-center gap-4 rounded-2xl border border-brand-300 bg-brand-50 p-5">
           <div className="min-w-0 flex-[1_1_360px]">
             <p className="font-bold text-slate-900">Approve this plan?</p>
-            <p className="mt-1 text-sm text-slate-700">This creates a "{plan.name}" board in Tasks with {p.tasks.filter((t: any) => t.ownerUid).length} tasks, assigns them, books each person's time for these dates and sends one email per person.</p>
+            <p className="mt-1 text-sm text-slate-700">This creates a "{plan.name}" board in Tasks with {p.tasks.filter((t: any) => t.ownerUid).length} tasks, assigns them, books each person's time for these dates and sends one email per person. {unassigned>0||vacant>0? 'Warning: '+unassigned+' unassigned tasks will not be created and '+vacant+' roles will remain vacant until you fill them.':' '}</p>
           </div>
-          <button type="button" className={primary} disabled={!!busy} onClick={() => act('approve', () => hrbpService.post('plan-approve', { id: plan.id }))}>{busy === 'approve' ? <><Loader2 className="h-4 w-4 animate-spin" /> Creating tasks...</> : 'Yes, approve'}</button>
+          <button type="button" className={primary} disabled={!!busy} onClick={() => act('approve', () => hrbpService.post('plan-approve', { id: plan.id, allowIncomplete: vacant>0||unassigned>0 }))}>{busy === 'approve' ? <><Loader2 className="h-4 w-4 animate-spin" /> Creating tasks...</> : vacant>0||unassigned>0?'Approve incomplete plan':'Yes, approve'}</button>
           <button type="button" className={ghost} disabled={!!busy} onClick={() => setConfirming(false)}>Not yet</button>
         </div>
       )}
@@ -447,7 +449,7 @@ const Team: React.FC<{ plan: any; setPlan: (p: any) => void; locked: boolean }> 
             <article key={a.key} className={`${card} flex flex-col gap-4 p-5 ${!a.uid ? 'border-dashed border-brand-300 bg-brand-50/50' : ''}`}>
               <div className="flex items-center gap-3">
                 <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl text-sm font-bold text-slate-900" style={{ background: a.uid ? tintFor(a.name) : '#EAE7FB' }}>{a.uid ? initials(a.name) : <Users className="h-5 w-5 text-brand-700" />}</span>
-                <div className="min-w-0"><p className="truncate font-bold text-slate-900">{a.uid ? a.name : 'Nobody found'}</p><p className="truncate text-xs text-slate-600">{a.role}{a.title ? ` · ${a.title}` : ''}</p></div>
+                <div className="min-w-0"><p className="truncate font-bold text-slate-900">{a.uid ? a.name : 'Unassigned role'}</p><p className="truncate text-xs text-slate-600">{a.role}{a.title ? ` · ${a.title}` : ''}</p></div>
               </div>
               {a.uid && (
                 <div>
@@ -459,12 +461,13 @@ const Team: React.FC<{ plan: any; setPlan: (p: any) => void; locked: boolean }> 
                 {a.matched.map((s: string) => <span key={s} className="rounded-full bg-slate-100 px-2.5 py-1 text-xs text-slate-700">{s}</span>)}
                 {a.missing.map((s: string) => <span key={s} className="rounded-full border border-brand-300 px-2.5 py-1 text-xs text-brand-800">needs {s}</span>)}
               </div>
+              {!a.uid&&<p className="text-xs font-semibold text-amber-800">{plan.plan.tasks.filter((t:any)=>t.assignmentKey===a.key&&!t.ownerUid).length} tasks waiting for an owner</p>}
               {a.notes.length > 0 && <ul className="space-y-1 text-xs text-slate-600">{a.notes.map((n: string) => <li key={n}>• {n}</li>)}</ul>}
               <div className="mt-auto grid grid-cols-2 gap-2 border-t border-slate-100 pt-3">
                 <div><p className="text-xs text-slate-600">Allocation</p><p className="font-bold text-slate-900">{a.uid ? `${a.allocation}%` : '—'}</p></div>
                 <div><p className="text-xs text-slate-600">Cost on project</p><p className="font-bold text-slate-900">{plan.canSeePay ? (pc?.cost === null || pc?.cost === undefined ? '—' : inr(pc.cost)) : 'Hidden'}</p></div>
               </div>
-              {!locked && <button type="button" className={`${ghost} py-2 text-xs`} onClick={() => setSwap(swap === a.key ? '' : a.key)}>{a.uid ? 'Swap person' : 'Choose someone'}</button>}
+              {(!locked||(plan.canApprove&&!a.uid)) && <button type="button" className={`${ghost} py-2 text-xs`} onClick={() => setSwap(swap === a.key ? '' : a.key)}>{a.uid ? 'Swap person' : 'Assign employee'}</button>}
               {swap === a.key && <SwapPicker plan={plan} seat={a} onDone={(p) => { setPlan(p); setSwap(''); }} />}
             </article>
           );
@@ -478,20 +481,22 @@ const SwapPicker: React.FC<{ plan: any; seat: any; onDone: (p: any) => void }> =
   const [rows, setRows] = useState<any[] | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
+  const [search,setSearch]=useState(''),[pct,setPct]=useState(String(seat.allocation||50));
   useEffect(() => { hrbpService.get('plan-people', { id: plan.id, key: seat.key }).then((r) => setRows(r.items)).catch((e) => setError(e.message)); }, [plan.id, seat.key]);
   const choose = async (uid: string) => {
     setBusy(uid); setError('');
-    try { onDone((await hrbpService.post('plan-swap', { id: plan.id, key: seat.key, uid })).plan); } catch (e: any) { setError(e.message); setBusy(''); }
+    try { onDone((await hrbpService.post('plan-swap', { id: plan.id, key: seat.key, uid, allocation:Number(pct) })).plan); } catch (e: any) { setError(e.message); setBusy(''); }
   };
   return (
     <div className="max-h-72 space-y-1 overflow-y-auto rounded-xl border border-slate-200 p-2">
       <Err text={error} />
       {!rows && !error && <p className="flex items-center gap-2 p-2 text-xs text-slate-500"><Loader2 className="h-3.5 w-3.5 animate-spin" /> Finding people...</p>}
       {rows?.length === 0 && <p className="p-2 text-xs text-slate-600">Nobody else has free time in this window.</p>}
-      {rows?.map((r) => (
-        <button key={r.uid} type="button" disabled={!!busy || r.uid === seat.uid} onClick={() => choose(r.uid)} className="flex w-full items-center gap-3 rounded-lg p-2 text-left hover:bg-brand-50 disabled:opacity-50">
+      {rows&&<div className="space-y-2 p-2"><input aria-label="Search employees" className={field} placeholder="Search name or designation" value={search} onChange={e=>setSearch(e.target.value)}/><label className="text-xs">Requested allocation (%)<input className={field} type="number" min={10} max={100} step={10} value={pct} onChange={e=>setPct(e.target.value)}/></label><p className="text-xs text-slate-500">Low skill fit is a warning, not a ban. Fully booked employees cannot be assigned.</p></div>}
+      {rows?.filter(r=>(r.name+' '+r.title).toLowerCase().includes(search.toLowerCase())).map((r) => (
+        <button key={r.uid} type="button" disabled={!!busy || r.uid === seat.uid || r.free<=0 || !Number.isFinite(Number(pct)) || Number(pct)<10 || Number(pct)>100} onClick={() => choose(r.uid)} className="flex w-full items-center gap-3 rounded-lg p-2 text-left hover:bg-brand-50 disabled:opacity-50">
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[11px] font-bold" style={{ background: tintFor(r.name) }}>{initials(r.name)}</span>
-          <span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold text-slate-900">{r.name}{r.uid === seat.uid ? ' (current)' : ''}</span><span className="block truncate text-xs text-slate-600">{r.title || 'No title'} · {r.free}% free{r.leaveDays ? ` · ${r.leaveDays}d leave` : ''}</span></span>
+          <span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold text-slate-900">{r.name}{r.uid === seat.uid ? ' (current)' : ''}</span><span className="block truncate text-xs text-slate-600">{r.title || 'No title'} · {r.free}% free{r.leaveDays ? ` · ${r.leaveDays}d leave` : ''}{r.fit<50?' · Review skill gap':''}</span></span>
           <span className="text-xs font-bold text-slate-900">{busy === r.uid ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : `${r.fit}%`}</span>
         </button>
       ))}

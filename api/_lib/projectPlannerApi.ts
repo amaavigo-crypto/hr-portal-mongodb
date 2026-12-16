@@ -24,6 +24,8 @@ import { companyRequests, loadPeople, loadProfiles, notify, type Person } from '
 import { aiEnabled, aiJson } from './openaiHelper.js';
 import { docxText, pdfText } from './aiScoring.js';
 import { routeTasks } from './taskApi.js';
+import { queueProjectManagerReview } from './projectManagerApi.js';
+import { hasFeature } from './access.js';
 import { hasPerm } from '../../shared/permissions.js';
 import {
   briefProblem, checkPlan, cleanBrief, cleanSkills, costPlan, editBrief, hidePersonalCost, healthChecks, matchTeam, moneyLine, skillFit, suggestSkills, swapAssignment, workingDays, weeksOf,
@@ -317,7 +319,8 @@ async function planBuild(c: Ctx, b: any): Promise<Result> {
 
 async function planSwap(c: Ctx, b: any): Promise<Result> {
   const p = (await getK(c.cid, str(b?.id, 100), 'projectPlan')) as PlanDoc | null;
-  if (!p || p.status !== 'DRAFT' || !p.plan) return fail(409, 'Only a draft plan can change its team.');
+  if (!p || !p.plan || !['DRAFT','APPROVED'].includes(p.status)) return fail(409, 'Only draft or approved plans can change their team.');
+  if (p.status === 'APPROVED') return fillApprovedSeat(c,p,b);
   const { list, ctc } = await candidates(c, p.brief, p.id);
   const who = list.find((x) => x.uid === str(b?.uid, 128));
   if (!who) return fail(404, 'Choose an active employee.');
@@ -329,6 +332,53 @@ async function planSwap(c: Ctx, b: any): Promise<Result> {
   const next = finish(p, team, plan, ctc);
   await putK(next);
   return ok({ plan: view(c, next) });
+}
+
+/** Repair an approved vacant seat without reopening or duplicating the project.
+ * All new Tasks, audit entries, booking and plan changes commit together. */
+async function fillApprovedSeat(c:Ctx,p:PlanDoc,b:any):Promise<Result>{
+ if(!canMakeTasks(c.ctx))return fail(403,'Filling an approved role requires Tasks management permission.');
+ if(!(await hasFeature(c.cid,'tasks')))return fail(403,'Tasks feature required.');
+ const seatKey=str(b?.key,20),seat=p.team.find(x=>x.key===seatKey);
+ if(!seat||seat.uid)return fail(409,'Only a vacant role in an approved plan can be filled here. Existing live assignments must be changed through Tasks.');
+ if(!p.approval?.boardId||!p.plan)return fail(409,'Approved board required.');
+ if(p.brief.endDate<today())return fail(409,'Project deadline has passed. Review recovery dates before assigning more work.');
+ const idFor=(kind:string,value:string)=>'pmgr_'+createHash('sha256').update(JSON.stringify([c.cid,kind,value])).digest('hex').slice(0,44);
+ const guard=items().doc(idFor('guard','portfolio')),before=await guard.get();
+ const {list,ctc}=await candidates(c,{...p.brief,startDate:p.brief.startDate<today()?today():p.brief.startDate},p.id);
+ const who=list.find(x=>x.uid===str(b?.uid,128));if(!who)return fail(404,'Choose an active employee.');
+ const requested=b?.allocation===undefined?undefined:Number(b.allocation);
+ if(requested!==undefined&&(!Number.isFinite(requested)||requested<=0||requested>100))return fail(400,'Enter an allocation from 1 to 100%.');
+ const team=swapAssignment(p.brief,p.team,seatKey,who,requested);if(typeof team==='string')return fail(400,team);
+ const assigned=team.find(x=>x.key===seatKey)!;
+ const affected=p.plan.tasks.filter(x=>x.assignmentKey===seatKey);
+ if(affected.some(x=>x.ownerUid||p.approval?.taskIds?.[x.key]))return fail(409,'This role has existing task ownership or mappings. Review those tasks manually instead of duplicating them.');
+ const body:PlanBody={...p.plan,tasks:p.plan.tasks.map(x=>x.assignmentKey===seatKey?{...x,ownerUid:who.uid,ownerName:who.name}:x)};
+ const next=finish(p,team,body,ctc);next.status='APPROVED';
+ const ref=items().doc(p.id),stateRef=items().doc(idFor('project',p.id)),boardRef=db().collection('taskProjects').doc(p.approval.boardId),bookingRef=items().doc(p.id+'_'+seatKey);
+ const taskRefs=affected.map(x=>db().collection('taskItems').doc(idFor('staffed-task',p.id+'|'+x.key)));
+ const now=nowIso(),actor=c.me?.name||c.ctx.email||'HR',day=today();
+ const result=await db().runTransaction(async(tx:any)=>{
+  const [fresh,st,board,g,booking,...existing]=await Promise.all([tx.get(ref),tx.get(stateRef),tx.get(boardRef),tx.get(guard),tx.get(bookingRef),...taskRefs.map(x=>tx.get(x))]);
+  const current=fresh.data();
+  if(!current||current.companyId!==c.cid||current.status!=='APPROVED'||JSON.stringify(current)!==JSON.stringify(p))return fail(409,'Plan changed. Refresh and try again.');
+  if(st.data()?.closed||!board.exists||board.data()?.companyId!==c.cid||board.data()?.status==='ARCHIVED')return fail(409,'Project is no longer active.');
+  if(JSON.stringify(g.data())!==JSON.stringify(before.data())||booking.exists||existing.some((x:any)=>x.exists))return fail(409,'Staffing changed. Refresh and try again.');
+  const taskIds={...p.approval!.taskIds};
+  affected.forEach((x,i)=>{
+   const taskRef=taskRefs[i],start=x.startDate<day?day:x.startDate,due=x.dueDate<start?start:x.dueDate;
+   taskIds[x.key]=taskRef.id;
+   tx.set(taskRef,{id:taskRef.id,companyId:c.cid,projectId:p.approval!.boardId,title:x.title,description:(x.description+'\n\nPhase: '+x.phase+'. Effort: '+x.days+' day(s). From project plan "'+p.name+'".').slice(0,3900),assigneeUid:who.uid,assigneeName:who.name,creatorUid:c.ctx.uid,creatorName:actor,startDate:start,dueDate:due,priority:'NORMAL',status:'TODO',order:Date.now()+i,tags:[x.phase.slice(0,24)],checklist:[],attachments:[],watchers:[],reminded:{},completedAt:'',kpi:null,requiresReview:false,reviewerUid:'',reviewerName:'',createdAt:now,updatedAt:now});
+   const log=db().collection('taskLog').doc(idFor('staffed-log',p.id+'|'+x.key));
+   tx.set(log,{id:log.id,companyId:c.cid,taskId:taskRef.id,kind:'ACTIVITY',action:'CREATED',detail:'Created when HR filled a vacant approved project role.',byUid:c.ctx.uid,byName:actor,at:now,createdAt:now,updatedAt:now});
+  });
+  tx.set(bookingRef,{id:bookingRef.id,companyId:c.cid,kind:'allocation',planId:p.id,planName:p.name,uid:who.uid,name:who.name,role:seat.role,pct:assigned.allocation,from:day>p.brief.startDate?day:p.brief.startDate,to:p.brief.endDate,status:'ACTIVE',createdAt:now});
+  next.approval={...p.approval!,taskIds};
+  tx.set(ref,clean(next));tx.set(guard,{id:guard.id,companyId:c.cid,kind:'pmgrGuard',version:idFor('staffing',p.id+'|'+seatKey),updatedAt:now});
+  return ok({plan:view(c,next),message:who.name+' assigned to '+seat.role+'. '+affected.length+' missing task(s) created.'});
+ },{requireAtomic:true});
+ if(result.status===200){await queueProjectManagerReview(c.cid,'manual-staffing');if(who.uid!==c.ctx.uid){const email=c.byUid.get(who.uid)?.email;if(email)await notify(c.cid,[email],'Project assignment: '+p.name,'You were assigned to '+seat.role+'. Open Tasks to review your work.').catch(()=>undefined);}}
+ return result;
 }
 
 // ------------------------------------------------------------------ approval: Tasks board, tasks, booked time
@@ -349,11 +399,13 @@ async function planApprove(c: Ctx, b: any): Promise<Result> {
     if (!d || d.companyId !== c.cid || d.kind !== 'projectPlan') return;
     p = d;
     if (d.status !== 'DRAFT') return;
+    if (!d.plan || ((d.team.some(a=>!a.uid)||d.plan.tasks.some(t=>!t.ownerUid))&&b?.allowIncomplete!==true)) return;
     tx.update(ref, { status: 'APPROVING', updatedAt: nowIso() });
     claimed = true;
   });
   const plan = p as PlanDoc | null;
   if (!plan) return fail(404, 'Plan not found.');
+  if (!claimed && plan.status==='DRAFT' && plan.plan && (plan.team.some(a=>!a.uid)||plan.plan.tasks.some(t=>!t.ownerUid)) && b?.allowIncomplete!==true) return fail(409,'This plan has vacant roles or unassigned tasks. Fill them first or explicitly confirm partial approval.');
   if (!claimed) return plan.status === 'APPROVED' ? ok({ plan: view(c, plan), message: 'Already approved.' }) : fail(409, plan.status === 'APPROVING' ? 'This plan is being approved right now.' : 'Only a draft plan can be approved.');
   const body = plan.plan!;
   const approval = { boardId: plan.approval?.boardId || '', taskIds: { ...(plan.approval?.taskIds || {}) }, errors: [] as string[] };
@@ -383,7 +435,7 @@ async function planApprove(c: Ctx, b: any): Promise<Result> {
   }
   const created = Object.keys(approval.taskIds).length;
   const wanted = body.tasks.filter((x) => x.ownerUid).length;
-  if (created < wanted) {
+  if (!approval.boardId || created < wanted) {
     // Back to draft, keeping what was created, so approving again finishes the job without duplicates.
     const back: PlanDoc = { ...plan, status: 'DRAFT', approval, updatedAt: nowIso() };
     await putK(back);
@@ -448,8 +500,8 @@ async function planPeople(c: Ctx, q: any): Promise<Result> {
   const rows = list.filter((x) => !x.lastWorkingDay || x.lastWorkingDay >= p.brief.endDate).map((x) => {
     const f = skillFit(role, { title: x.title, skills: x.skills, source: x.skillSource });
     const elsewhere = p.team.filter((a) => a.key !== seat.key && a.uid === x.uid).reduce((n, a) => n + a.allocation, 0);
-    return { uid: x.uid, name: x.name, title: x.title, fit: f.fit, matched: f.matched, free: Math.max(0, 100 - x.allocatedPct - elsewhere), leaveDays: x.leaveDays, skillSource: x.skillSource };
-  }).filter((x) => x.free > 0).sort((a, b) => b.fit - a.fit || a.name.localeCompare(b.name)).slice(0, 40);
+    return { uid: x.uid, name: x.name, title: x.title, fit: f.fit, matched: f.matched, free: Math.max(0, 100 - x.allocatedPct - elsewhere), leaveDays: x.leaveDays, skillSource: x.skillSource, missing:f.missing };
+  }).sort((a, b) => Number(b.free>0)-Number(a.free>0) || b.fit - a.fit || a.name.localeCompare(b.name));
   return ok({ items: rows, role: role.title });
 }
 

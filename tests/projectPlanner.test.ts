@@ -324,7 +324,8 @@ async function main() {
 
   // approve: needs Tasks permission; creates the board and tasks once; books time
   assert.equal((await call(HR, 'POST', 'plan-approve', { id })).status, 403, 'hrbp.manage alone cannot assign company tasks');
-  assert.equal((await call(ADMIN, 'POST', 'plan-approve', { id })).status, 200);
+  if(p.team.some((a:any)=>!a.uid)||p.plan.tasks.some((t:any)=>!t.ownerUid))assert.equal((await call(ADMIN,'POST','plan-approve',{id})).status,409);
+  assert.equal((await call(ADMIN, 'POST', 'plan-approve', { id, allowIncomplete:true })).status, 200);
   const again = await call(ADMIN, 'POST', 'plan-approve', { id });
   assert.equal(again.json.message, 'Already approved.');
   const board = (await routeTasks({ method: 'GET', action: 'projects', headers: ADMIN, body: {}, query: {} })).json.items.find((x: any) => x.name === 'ShopKart app');
@@ -338,6 +339,19 @@ async function main() {
   assert.equal((await call(ADMIN, 'POST', 'plan-swap', { id, key: designerKey, uid: 'u_imran' })).status, 409, 'an approved plan is locked');
   assert.equal((await call(ADMIN, 'POST', 'plan-brief', { id, brief })).status, 409);
 
+  // Legacy partial approval: a vacant seat can be filled without reapproving or duplicating tasks.
+  const approvedPlan=(await fdb.collection('hrbpItems').doc(id).get()).data()!;
+  const vacant=approvedPlan.team.find((x:any)=>!x.uid);
+  if(vacant){
+    const count=approvedPlan.plan.tasks.filter((x:any)=>x.assignmentKey===vacant.key).length;
+    assert.equal((await call(HR,'POST','plan-swap',{id,key:vacant.key,uid:'u_imran'})).status,403);
+    const repaired=await call(ADMIN,'POST','plan-swap',{id,key:vacant.key,uid:'u_imran',allocation:50});
+    assert.equal(repaired.status,200,JSON.stringify(repaired.json));
+    assert.equal(repaired.json.plan.status,'APPROVED');
+    assert.equal(repaired.json.plan.team.find((x:any)=>x.key===vacant.key).uid,'u_imran');
+    assert.equal(Object.keys(repaired.json.plan.approval.taskIds).length,owned+count);
+    assert.equal((await call(ADMIN,'POST','plan-swap',{id,key:vacant.key,uid:'u_imran'})).status,409);
+  }
   // the next plan sees those people as busy
   replies = [{ ...READ, name: 'Second app', clientPrice: null }];
   const id2 = (await call(HR, 'POST', 'plan-read', { mode: 'text', name: 'Second app', summary: 'Another mobile app with React Native for the same dates, two developers.', startDate: '2026-12-01', endDate: '2027-02-23', budget: 900_000 })).json.plan.id;

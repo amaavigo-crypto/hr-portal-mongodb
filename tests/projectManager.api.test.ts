@@ -71,6 +71,11 @@ async function main(){
  assert.equal(scopeOnly.json.rows[0].limitations.length>0,true);
  await fdb.collection('hrbpItems').doc('scope-diagnosis').delete();
  await fdb.collection('leaveRequests').doc('leave-a').update({status:'APPROVED'});
+ const storedPlan=(await fdb.collection('hrbpItems').doc('plan').get()).data()!;
+ await fdb.collection('hrbpItems').doc('plan').update({team:[...storedPlan.team,{key:'vacant',role:'Designer',uid:''}],plan:{tasks:[...storedPlan.plan.tasks,{key:'design',title:'Design screens',assignmentKey:'vacant',ownerUid:''}]}});
+ const staffing=await call(hr,'POST','manager-assistant',{query:'Why is Test project at risk?'});
+ assert.ok(staffing.json.rows[0].causes.some((c:any)=>c.code==='STAFFING'&&c.reason.includes('Designer')&&c.reason.includes('Design screens')&&c.target==='planner'));
+ await fdb.collection('hrbpItems').doc('plan').set(storedPlan);
  const first=await call(hr,'POST','manager-review');assert.equal(first.status,200,JSON.stringify(first.json));
  let view=(await call(hr,'GET','manager-view')).json;
  const proposal=view.proposals.find((x:any)=>x.actionType==='COVERAGE');
