@@ -225,7 +225,7 @@ async function main() {
   assert.equal((await call(EMP, 'GET', 'plan-list')).status, 403, 'employees cannot open the planner');
   assert.equal((await call(MGR, 'POST', 'plan-read', {})).status, 403);
   assert.equal((await call(HR, 'POST', 'plan-list')).status, 405);
-  assert.equal((await call(HR, 'GET', 'plan-list')).json.models.plan, 'gpt-4o');
+  assert.equal((await call(HR, 'GET', 'plan-list')).json.models.plan, 'gpt-4o-mini');
 
   // skills: the employee fills, the manager confirms, others cannot
   let r = await call(EMP, 'GET', 'skill-my');
@@ -271,14 +271,14 @@ async function main() {
   r = await call(HR, 'POST', 'plan-brief', { id, brief: { ...brief, clientPrice: 2_200_000 } });
   assert.equal(r.json.plan.brief.clientPrice, 2_200_000);
 
-  // build: the team is matched in code, the plan drafted by gpt-4o, and no salary goes to the AI
+  // build: the team is matched in code, the plan drafted by the economical default model, and no salary goes to the AI
   replies = [PLAN];
   const before = sent.length;
   r = await call(HR, 'POST', 'plan-build', { id });
   assert.equal(r.status, 200, JSON.stringify(r.json));
   assert.equal(sent.length, before + 1, 'one AI call for the plan');
   const planCall = JSON.stringify(sent.at(-1).messages);
-  assert.equal(sent.at(-1).model, 'gpt-4o', 'the plan is drafted with gpt-4o');
+  assert.equal(sent.at(-1).model, 'gpt-4o-mini', 'the plan uses the economical default model');
   for (const v of Object.values(SALARY)) {
     assert.ok(!planCall.includes(String(v)) && !planCall.includes(String(Math.round(v / 260))), `salary ${v} must never reach the AI`);
   }
