@@ -125,6 +125,24 @@ async function main() {
   okc(await pm(BP, 'GET', 'perf-goal', {}, { id: g1.id }), 'the HRBP (perf.view) can');
   no(await pm(HR, 'POST', 'perf-goal-delete', { id: co.id }), 409, 'aligned goals block deleting the parent');
 
+  // ---- Reviewed work is linked explicitly, and does not change progress or ratings.
+  const reviewed = {id:'reviewed-demo',companyId:CID,assigneeUid:'u_a',creatorUid:'u_boss',reviewerUid:'u_boss',requiresReview:true,status:'DONE',title:'Accepted demonstration',reviewedAt:R.from+'T12:00:00Z',reviewedBy:'Rahul',completedAt:R.from+'T12:00:00Z'};
+  fdb.seed('taskItems',reviewed.id,reviewed);
+  fdb.seed('taskItems','unreviewed-demo',{...reviewed,id:'unreviewed-demo',reviewedAt:'',reviewedBy:''});
+  fdb.seed('taskItems','other-tenant-demo',{...reviewed,id:'other-tenant-demo',companyId:'c2'});
+  no(await pm(A,'POST','perf-goal-work-link',{id:g2.id,taskIds:[reviewed.id]}),403);
+  no(await pm(B,'POST','perf-goal-work-link',{id:g2.id,taskIds:[reviewed.id]}),403);
+  no(await pm(OTHER,'POST','perf-goal-work-link',{id:g2.id,taskIds:[reviewed.id]}),404);
+  no(await pm(BOSS,'POST','perf-goal-work-link',{id:g2.id,taskIds:['unreviewed-demo']}),400);
+  no(await pm(BOSS,'POST','perf-goal-work-link',{id:g2.id,taskIds:['other-tenant-demo']}),400);
+  okc(await pm(BOSS,'POST','perf-goal-work-link',{id:g2.id,taskIds:[reviewed.id,reviewed.id]}));
+  const linked=okc(await pm(A,'GET','perf-goal',{}, {id:g2.id}));
+  assert.equal(linked.work.length,1);
+  assert.equal(linked.goal.progress,75,'evidence does not overwrite declared progress');
+  assert.equal(linked.canLinkWork,false);
+  fdb.seed('taskItems',reviewed.id,{...reviewed,status:'IN_PROGRESS'});
+  assert.equal(okc(await pm(A,'GET','perf-goal',{}, {id:g2.id})).work.length,0,'reopened work is no longer eligible');
+  fdb.seed('taskItems',reviewed.id,reviewed);
   // ---- feedback
   okc(await pm(BOSS, 'POST', 'perf-praise', { toUid: 'u_a', category: 'Ownership', message: 'Saved the Apex deal.' }));
   no(await pm(A, 'POST', 'perf-praise', { toUid: 'u_a', message: 'Me!' }), 400, 'no praising yourself');
