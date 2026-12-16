@@ -54,7 +54,7 @@ import { sumOf, useNavBadges } from '../services/navBadges';
 import { ModuleSubNav, type ModuleNav, type NavItem } from './moduleNav';
 import { FLOW_MANAGE_PERMS, hiringPageLabel, hiringTabs, isHiringModule } from './hiring/shell/hiringNav';
 import { OrgSwitcher } from './OrgSwitcher';
-import { payrollNav } from './payroll/payrollNav';
+import { payrollNav, SHOW_PAYROLL_AUTOMATIONS } from './payroll/payrollNav';
 import { peopleNav } from './lifecycle/peopleNav';
 import { hrbpNav } from './hrbp/hrbpNav';
 import { Boxes } from 'lucide-react';
@@ -298,7 +298,9 @@ export const HRAgentShell: React.FC<HRAgentShellProps> = ({
     if (t.section) NAVS[t.module as HRAgentModule]?.setSection(t.section);
     onSelectModule(t.module as HRAgentModule);
   };
-  const tabAllowed = (m: string) => m === 'home' || (m === 'audit-trail' && !!currentUser.isCompanyAdmin) || pages.some((p) => p.id === m);
+  const tabAllowed = (m: string, section?: string) =>
+    (SHOW_PAYROLL_AUTOMATIONS || m !== 'payroll' || section !== 'automation') &&
+    (m === 'home' || (m === 'audit-trail' && !!currentUser.isCompanyAdmin) || pages.some((p) => p.id === m));
   const MODULE_ICONS: Record<string, React.FC<{ className?: string }>> = {
     home: Home, policies: FileCheck2, 'document-version-control': Layers, 'leave-management': CalendarDays, payroll: Wallet, people: Users,
     employee: Contact, hrbp: Layers, performance: Target, tasks: ListChecks, inventory: Boxes, wellbeing: Gamepad2, administration: Settings2, 'audit-trail': ClipboardList,
