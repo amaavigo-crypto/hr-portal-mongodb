@@ -4,6 +4,7 @@ import { FakeFirestore } from './fakeFirestore.ts';
 import { routeHrbp } from '../api/_lib/hrbpApi.ts';
 import { managerDay,dates } from '../shared/projectManager.ts';
 import { projectIntent } from '../shared/projectAssistant.ts';
+import { aiJson, projectAiUsage } from '../api/_lib/openaiHelper.ts';
 const fdb=new FakeFirestore();
 __useFakeAdmin({db:fdb,auth:{verifyIdToken:async(t:string)=>JSON.parse(Buffer.from(t,'base64').toString())}});
 const cid='pmgr-test',day=managerDay(),to=new Date(Date.parse(day+'T00:00:00Z')+3*86400000).toISOString().slice(0,10);
@@ -79,6 +80,28 @@ async function main(){
  assert.ok(close);assert.equal((await call(reviewer,'POST','manager-decide',{id:close.id,decision:'APPROVE'})).status,409);
  assert.equal((await call(reviewer,'POST','manager-decide',{id:close.id,decision:'APPROVE',accepted:true})).status,200);
  assert.equal((await call(hr,'GET','manager-view')).json.projects.find((p:any)=>p.id==='plan').state.closed,true);
+ // Project-specific AI cap shares the normal counter, cached requests cost no new call.
+ const oldFetch=globalThis.fetch;
+ const keys=['OPENAI_API_KEY','AI_MONTHLY_CALLS','PROJECT_AI_MONTHLY_CALLS'] as const;
+ const oldEnv=keys.map(k=>process.env[k]);
+ let providerCalls=0;
+ try {
+  process.env.OPENAI_API_KEY='unit-test-key';
+  process.env.AI_MONTHLY_CALLS='5';
+  process.env.PROJECT_AI_MONTHLY_CALLS='1';
+  globalThis.fetch=async()=>{providerCalls++;return new Response(JSON.stringify({choices:[{message:{content:'{"answer":"ok"}'}}]}),{status:200});};
+  const opts={cid,feature:'project-assistant-test',system:'test',user:'test',cacheKey:'same',maxTokens:20};
+  assert.equal((await aiJson(opts)).data?.answer,'ok');
+  assert.equal((await aiJson(opts)).cached,true);
+  assert.match((await aiJson({...opts,cacheKey:'new'})).error||'',/project AI call limit/);
+  assert.equal((await projectAiUsage(cid)).used,1);
+  assert.equal((await aiJson({...opts,feature:'unrelated-test',cacheKey:'other'})).data?.answer,'ok');
+  assert.equal(providerCalls,2);
+  assert.equal((await projectAiUsage(cid)).used,1);
+ } finally {
+  globalThis.fetch=oldFetch;
+  keys.forEach((k,i)=>{if(oldEnv[i]===undefined)delete process.env[k];else process.env[k]=oldEnv[i];});
+ }
  console.log('Project manager API ok');
 }
 main().catch(e=>{console.error(e);process.exit(1);});
