@@ -1,5 +1,5 @@
 // Copies all top-level Firestore collections from a source DB to a destination DB.
-// Usage:
+// Usage:  
 //   SRC_PROJECT=gen-lang-client-0203665344 \
 //   SRC_DB=ai-studio-hrdocumentgovern-f71a32a8-1c50-4d39-bfab-6a034be035cc \
 //   DST_PROJECT=<new-project-id> \
