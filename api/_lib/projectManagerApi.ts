@@ -5,6 +5,7 @@ import { requireActiveTenant,authErrorResponse,type AuthContext } from './authCo
 import { hasFeature,serviceHasEnded } from './access.js';
 import { loadPeople,companyRequests,notify,inApp } from './leaveCore.js';
 import { aiJson,aiEnabled,projectAiUsage } from './openaiHelper.js';
+import { investigate, investigationModel, type InvestigationTool } from './projectAgentV2.js';
 import { projectIntent, PROJECT_INTENTS, type ProjectIntent } from '../../shared/projectAssistant.js';
 import { capacitySchedule, type CapacityInput, type Transfer } from '../../shared/projectCapacity.js';
 import { replacementOptions,projectSignals,dependencyProblem,recoveryForecast,budgetForecast,managerDay,maxDay,minDay,validDate,overlap,unavailable,movable,openTask,daysBetween,type Row,type CandidateInput } from '../../shared/projectManager.js';
@@ -66,6 +67,19 @@ function coverage(c:Context,p:Row,day:string){
  }
  return out;
 }
+/** Count planned work missing an owner AND additional live unowned work, without double counting. */
+function unownedWork(c:Context,p:Row){
+ const tasks=projectTasks(c,p),mapped=new Set(Object.values(p.approval?.taskIds||{}));
+ return [...(p.plan?.tasks||[]).filter((t:Row)=>{const live=tasks.find(x=>x.id===p.approval?.taskIds?.[t.key]);return live?openTask(live)&&!live.assigneeUid:!t.ownerUid;}).map((t:Row)=>({title:text(t.title,120)||text(t.key,120),seatKey:t.assignmentKey||''})),...tasks.filter(t=>openTask(t)&&!t.assigneeUid&&!mapped.has(t.id)).map(t=>({title:text(t.title,120)||'Untitled live task',seatKey:''}))];
+}
+function vacantOptions(c:Context,p:Row,day:string){
+ const from=maxDay(day,p.brief?.startDate||day),to=p.brief?.endDate;
+ return (p.team||[]).filter((s:Row)=>!s.uid).map((s:Row)=>{
+  const role=p.brief?.roles?.[s.roleIndex],pct=Number(s.allocation);
+  const options=role&&Array.isArray(role.skills)&&validDate(to)&&from<=to?replacementOptions(c as CandidateInput,role,'',from,to,pct).filter(x=>x.feasible&&!x.shifts?.length).slice(0,5):[];
+  return {role:text(role?.title||s.role,100)||'Vacant role',seatKey:text(s.key,100),allocation:Number.isFinite(pct)?pct:null,options:options.map(x=>({name:x.name,fit:x.fit,free:x.free})),note:options.length?'Conservative candidates only; revalidate full allocation, task effort and dates in the original planner.':'No candidate passed the conservative check, or role/date/allocation data is missing.'};
+ });
+}
 function signals(c:Context,p:Row,day:string){
  const s=projectState(c,p),tasks=projectTasks(c,p);
  const stat=projectSignals(tasks,s?.dependencies||[],day,p.brief?.endDate||day);
@@ -73,7 +87,7 @@ function signals(c:Context,p:Row,day:string){
  const scope=c.changes.filter(x=>x.planId===p.id&&x.status==='PENDING');const external=c.events.filter(x=>x.planId===p.id&&x.status==='OPEN');
  const absenceCount=tasks.filter(t=>openTask(t)&&c.leaves.some(l=>l.uid===t.assigneeUid&&unavailable(l)&&l.to>=day&&l.from<=(p.brief?.endDate||day)&&(!validDate(t.startDate)||t.startDate<=l.to))).length;
  const missing=(p.plan?.tasks||[]).filter((t:Row)=>!p.approval?.taskIds?.[t.key]||!tasks.some(x=>x.id===p.approval.taskIds[t.key])).length;
- const unassigned=(p.plan?.tasks||[]).filter((t:Row)=>{const live=tasks.find(x=>x.id===p.approval?.taskIds?.[t.key]);return live?openTask(live)&&!live.assigneeUid:!t.ownerUid;}).length;
+ const unassigned=unownedWork(c,p).length;
  const vacancies=(p.team||[]).filter((s:Row)=>!s.uid).length;
  return {...stat,forecast,scopePending:scope.length,externalOpen:external.length,readyToClose:stat.readyToClose&&!missing&&!unassigned&&!vacancies&&!scope.length&&!external.length,missing,unassigned,vacancies,absenceCount,health:stat.deadlinePassed?'CRITICAL':stat.overdue.length||stat.blocked.length||stat.rework.length||missing||unassigned||vacancies||absenceCount||scope.length||external.length||('minimumShortfall' in forecast&&Number(forecast.minimumShortfall)>0)?'AT_RISK':'ON_TRACK'};
 }
@@ -217,7 +231,7 @@ function publicProfile(id:ProfileId){const p=profiles[id];return {id:p.id,name:p
 function publicState(s:Row|undefined,finance:boolean){if(!s)return null;const {spent,earnedPercent,...rest}=s;return finance?{...rest,spent,earnedPercent}:rest;}
 async function view(cid:string,ctx:AuthContext){
  const [cfg,c,daily]=await Promise.all([settings(cid),context(cid),list(cid,'hrbpItems','pmgrDaily')]);
- return ok({aiUsage:await projectAiUsage(cid),aiBriefings:cfg?.aiBriefings===true,enabled:!!cfg?.enabled,routineReminders:cfg?.routineReminders===true,profile:publicProfile(profileId(cfg?.profile)?cfg!.profile as ProfileId:'TECHNOLOGY'),profiles:Object.keys(profiles).map(x=>publicProfile(x as ProfileId)),canFinance:canFinance(ctx),canConfigure:ctx.isCompanyAdmin,canAct:canAct(ctx),aiEnabled:aiEnabled(),projects:c.plans.map(p=>({id:p.id,name:p.name,startDate:p.brief?.startDate,endDate:p.brief?.endDate,live:liveProject(c,p),state:publicState(projectState(c,p),canFinance(ctx)),budget:canFinance(ctx)?budgetForecast(p.brief?.budget??null,projectState(c,p)?.spent??null,projectState(c,p)?.earnedPercent??null):null,risks:signals(c,p,managerDay()),tasks:projectTasks(c,p).map(t=>({id:t.id,title:t.title,status:t.status,assigneeName:t.assigneeName,startDate:t.startDate,dueDate:t.dueDate}))})),proposals:c.proposals.filter(v=>v.status!=='PENDING'||c.plans.some(p=>p.id===v.planId&&liveProject(c,p)&&!projectState(c,p)?.closed)).sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))).slice(0,200),changes:c.changes.map(x=>canFinance(ctx)?x:({...x,costImpact:null})),events:c.events,daily:daily.sort((a,b)=>String(b.day).localeCompare(String(a.day))).slice(0,100)});
+ return ok({investigationModel:investigationModel(),aiUsage:await projectAiUsage(cid),aiBriefings:cfg?.aiBriefings===true,enabled:!!cfg?.enabled,routineReminders:cfg?.routineReminders===true,profile:publicProfile(profileId(cfg?.profile)?cfg!.profile as ProfileId:'TECHNOLOGY'),profiles:Object.keys(profiles).map(x=>publicProfile(x as ProfileId)),canFinance:canFinance(ctx),canConfigure:ctx.isCompanyAdmin,canAct:canAct(ctx),aiEnabled:aiEnabled(),projects:c.plans.map(p=>({id:p.id,name:p.name,startDate:p.brief?.startDate,endDate:p.brief?.endDate,live:liveProject(c,p),state:publicState(projectState(c,p),canFinance(ctx)),budget:canFinance(ctx)?budgetForecast(p.brief?.budget??null,projectState(c,p)?.spent??null,projectState(c,p)?.earnedPercent??null):null,risks:signals(c,p,managerDay()),diagnosis:diagnose(c,p,managerDay(),signals(c,p,managerDay())),tasks:projectTasks(c,p).map(t=>({id:t.id,title:t.title,status:t.status,assigneeName:t.assigneeName,startDate:t.startDate,dueDate:t.dueDate}))})),proposals:c.proposals.filter(v=>v.status!=='PENDING'||c.plans.some(p=>p.id===v.planId&&liveProject(c,p)&&!projectState(c,p)?.closed)).sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))).slice(0,200),changes:c.changes.map(x=>canFinance(ctx)?x:({...x,costImpact:null})),events:c.events,daily:daily.sort((a,b)=>String(b.day).localeCompare(String(a.day))).slice(0,100)});
 }
 // The personal history record is addressed only by authenticated company and user.
 const chatId=(cid:string,uid:string)=>key(cid,'chat',uid);
@@ -258,8 +272,8 @@ function diagnose(c:Context,p:Row,day:string,r:ReturnType<typeof signals>){
  if(r.deadlinePassed)add('DEADLINE','The project deadline ('+p.brief?.endDate+') has passed with unfinished work.','Review the remaining deliverables and agree a revised recovery deadline with the project owner. Use the deadline simulation before requesting a change.','controls');
  if(r.unassigned||r.vacancies){
   const seats=(p.team||[]).filter((s:Row)=>!s.uid);
-  const unowned=(p.plan?.tasks||[]).filter((t:Row)=>{const live=tasks.find(x=>x.id===p.approval?.taskIds?.[t.key]);return live?openTask(live)&&!live.assigneeUid:!t.ownerUid;});
-  add('STAFFING',r.vacancies+' vacant role(s): '+(seats.map((s:Row)=>text(s.role,80)).join(', ')||'none')+'. '+r.unassigned+' unassigned planned task(s): '+(unowned.slice(0,8).map((t:Row)=>text(t.title,100)||text(t.key,100)).join('; ')||'none')+(unowned.length>8?' (and more)':'')+'.','Open the original plan and select Assign employee on a vacant role. Review skills and available allocation. Tasks linked to that seat will be created on the existing board. Tasks without a matching role or existing live tasks without an owner require manual review.','planner');
+  const unowned=unownedWork(c,p);
+  add('STAFFING',r.vacancies+' vacant role(s): '+(seats.map((s:Row)=>text(s.role,80)).join(', ')||'none')+'. '+r.unassigned+' unassigned task(s): '+(unowned.slice(0,8).map((t:Row)=>text(t.title,100)||'Untitled task').join('; ')||'none')+(unowned.length>8?' (and more)':'')+'.','Open the original plan and select Assign employee on a vacant role. Review skills and available allocation. Tasks linked to that seat will be created on the existing board. Tasks without a matching role or existing live tasks without an owner require manual review.','planner');
  }
  if(r.missing){
   const missing=(p.plan?.tasks||[]).filter((t:Row)=>!p.approval?.taskIds?.[t.key]||!tasks.some(x=>x.id===p.approval.taskIds[t.key]));
@@ -289,7 +303,7 @@ function diagnose(c:Context,p:Row,day:string,r:ReturnType<typeof signals>){
  if(!state?.dependencies?.length&&tasks.filter(openTask).length>1)limitations.push('No task dependencies are recorded; confirm whether work can actually run in parallel.');
  if(!tasks.length)limitations.push('No live tasks are recorded; progress cannot be established.');
  if(state?.paused)limitations.push('Monitoring is paused for this project.');
- return {id:p.id,name:p.name,health:state?.paused?'PAUSED':r.health,detail:r.done+'/'+r.total+' tasks complete · '+out.length+' verified risk categories',causes:out,limitations};
+ return {id:p.id,name:p.name,health:state?.paused?'PAUSED':r.health,detail:r.done+'/'+r.total+' tasks complete · '+out.length+' verified risk categories',causes:out,limitations,staffing:r.vacancies?vacantOptions(c,p,day):[]};
 }
 /** Read-only dispatcher; model may choose an intent, never an executable action. */
 async function assistant(cid:string,ctx:AuthContext,b:Row):Promise<Result>{
@@ -356,6 +370,37 @@ async function assistant(cid:string,ctx:AuthContext,b:Row):Promise<Result>{
  return ok({intent,source,answer:facts.length+' active projects; '+riskCount+' need attention; '+pending.length+' pending decisions. '+(facts.length?'Review details below.':'Create and approve a project plan to begin.'),rows,next:'PROJECTS'});
 }
 
+/** Explicitly opted-in, tenant-scoped investigation; the model sees no employee IDs, salaries or leave reasons. */
+async function assistantV2(cid:string,ctx:AuthContext,b:Row):Promise<Result|null>{
+ const query=text(b.query,4000);if(!query||b.useAi!==true||b.intent||projectIntent(query)==='PLAN'||!aiEnabled())return null;
+ const c=await context(cid),day=managerDay(),all=c.plans.filter(p=>liveProject(c,p)&&!projectState(c,p)?.closed);
+ const followup=/^(and |also |what about |how about |same |show (me )?more)|\b(it|this project|that project|its)\b/i.test(query);
+ const history=b.remember===true?await readChat(cid,ctx.uid):[];
+ const named=all.filter(p=>typeof p.name==='string'&&p.name.trim().length>=3&&query.toLowerCase().includes(p.name.toLowerCase()));
+ const chosen=text(b.planId,120)||(named.length===1?named[0].id:'')||(followup?text(b.contextPlanId,120)||text(history[history.length-1]?.scope,120):'');
+ if(chosen&&!all.some(p=>p.id===chosen))return fail(404,'Active project not found.');
+ const scoped=chosen?all.filter(p=>p.id===chosen):all;
+ if(!scoped.length)return null;
+ const selected=scoped.slice(0,20);
+ const aliases=selected.map((p,i)=>({p,ref:'P'+(i+1)}));
+ const checked=new Set<string>();
+ const choose=(a:Record<string,unknown>)=>{const id=a.project;const found=id==='ALL'?aliases:aliases.filter(x=>x.ref===id);found.forEach(x=>checked.add(x.p.id));return found;};
+ const schema=(extra:Record<string,unknown>={})=>({type:'object',properties:{project:{type:'string',description:'Project reference P1, P2, etc. or ALL'},...extra},required:['project',...Object.keys(extra)],additionalProperties:false});
+ const tool=(name:string,description:string,run:(a:Record<string,unknown>)=>unknown,extra:Record<string,unknown>={}):InvestigationTool=>({name,description,parameters:schema(extra),run:a=>{const found=choose(a);return found.length?run(a):{error:'Unknown project reference in current scope.'};}});
+ const each=(a:Record<string,unknown>,f:(p:Row)=>unknown)=>choose(a).map(({p,ref})=>({project:ref,name:text(p.name,100),data:f(p)}));
+ const tools=[
+  tool('project_status','Get live project counts, deadline and all risk categories.',a=>each(a,p=>{const r=signals(c,p,day);return {health:r.health,deadline:p.brief?.endDate,done:r.done,total:r.total,unassigned:r.unassigned,vacancies:r.vacancies,overdue:r.overdue.length,blocked:r.blocked.length,absenceAffected:r.absenceCount,missing:r.missing,scopePending:r.scopePending,externalOpen:r.externalOpen,paused:!!projectState(c,p)?.paused};})),
+  tool('task_details','Inspect task titles, dates, remaining effort, unowned work and dependency links; no employee identities.',a=>each(a,p=>{const ts=projectTasks(c,p),s=projectState(c,p);return {tasks:ts.slice(0,60).map(t=>({title:text(t.title,100),status:t.status,assigned:!!t.assigneeUid,due:t.dueDate,remaining:s?.remaining?.[t.id]??null})),unowned:unownedWork(c,p).slice(0,60),dependencies:(s?.dependencies||[]).slice(0,60).map((e:Row)=>({task:text(ts.find(t=>t.id===e.taskId)?.title,100),waitsFor:text(ts.find(t=>t.id===e.dependsOn)?.title,100)})),truncated:ts.length>60};})),
+  tool('staffing_options','Check vacant role candidates and absence coverage. Candidates are anonymous; feasibility is conservative, not an assignment.',a=>each(a,p=>({vacancies:vacantOptions(c,p,day).slice(0,15).map(v=>({...v,options:v.options.map((x,i)=>({candidate:'Candidate '+(i+1),fit:x.fit,free:x.free}))})),coverage:coverage(c,p,day).slice(0,15).map(v=>({role:v.role,from:v.from,to:v.to,affected:v.affectedCount,eligible:v.executable,options:v.options.map((x:Row,i:number)=>({candidate:'Candidate '+(i+1),feasible:x.feasible,fit:x.fit,free:x.free,reasons:x.reasons}))}))}))),
+  tool('deadline_scenario','Calculate dependency-only lower bound for a proposed ISO date, not a resource-feasible commitment.',a=>{const date=String(a.deadline);if(a.project==='ALL'||!validDate(date)||date<day||daysBetween(day,date)>730)return {error:'Choose one project and a valid date within two years.'};return each(a,p=>{const s=projectState(c,p),f=recoveryForecast(projectTasks(c,p),s?.dependencies||[],s?.remaining||{},day,date);return f.known?{known:true,criticalDays:f.criticalDays,workingDaysAvailable:f.workingDaysAvailable,minimumShortfall:f.minimumShortfall,reason:f.reason}:{known:false,reason:f.reason};});},{deadline:{type:'string',description:'YYYY-MM-DD'}}),
+  tool('pending_decisions','Count pending supervised proposals and show action types, without employee names.',a=>each(a,p=>c.proposals.filter(v=>v.planId===p.id&&v.status==='PENDING').slice(0,30).map(v=>({type:v.actionType,executable:!!v.executable,affected:v.affectedCount??null}))))
+ ];
+ const result=await investigate({cid,query,context:JSON.stringify({day,projects:aliases.map(({p,ref})=>({ref,name:text(p.name,100)})),scopeTruncated:scoped.length>selected.length}),tools});
+ if(!result.answer){const fallback=await assistant(cid,ctx,{...b,useAi:false});return {...fallback,json:{...fallback.json,aiNote:result.error||'AI unavailable. Verified records remain available.'}};}
+ const rows=selected.filter(p=>checked.has(p.id)).map(p=>diagnose(c,p,day,signals(c,p,day)));
+ return ok({intent:'STATUS',source:'AI_INVESTIGATED',answer:result.answer,rows,next:'PROJECTS',scope:chosen|| (rows.length===1?rows[0].id:''),tools:result.tools,model:result.model,aiNote:'AI interpretation of read-only evidence. No changes were executed.'+(scoped.length>selected.length?' Investigation limited to the first 20 projects; select a narrower scope.':'')});
+}
+
 export async function routeProjectManager(r:Request):Promise<Result|null>{
  if(!['manager-view','manager-hook-config','manager-assistant','manager-chat','manager-chat-clear','manager-capacity-options','manager-capacity-simulate','manager-configure','manager-review','manager-decide','manager-project-settings','manager-project-controls','manager-scope-add','manager-scope-decide','manager-signal','manager-signal-resolve','manager-knowledge-save'].includes(r.action))return null;
  try{
@@ -376,7 +421,7 @@ export async function routeProjectManager(r:Request):Promise<Result|null>{
   if(r.method!=='POST')return fail(405,'Method not allowed.');
   if(r.action==='manager-chat-clear'){await items().doc(chatId(cid,ctx.uid)).delete();return ok();}
   if(r.action==='manager-capacity-simulate')return capacityScenario(cid,b);
-  if(r.action==='manager-assistant'){const result=await assistant(cid,ctx,b);await rememberChat(cid,ctx.uid,b,result);return result;}
+  if(r.action==='manager-assistant'){const result=await assistantV2(cid,ctx,b)||await assistant(cid,ctx,{...b,useAi:false});await rememberChat(cid,ctx.uid,b,result);return result;}
   if(r.action==='manager-configure'){
    if(!ctx.isCompanyAdmin)return fail(403,'Company admin required.');
    if(!profileId(b.profile)||typeof b.enabled!=='boolean')return fail(400,'Select a supported industry profile.');

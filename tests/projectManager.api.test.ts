@@ -76,6 +76,10 @@ async function main(){
  const staffing=await call(hr,'POST','manager-assistant',{query:'Why is Test project at risk?'});
  assert.ok(staffing.json.rows[0].causes.some((c:any)=>c.code==='STAFFING'&&c.reason.includes('Designer')&&c.reason.includes('Design screens')&&c.target==='planner'));
  await fdb.collection('hrbpItems').doc('plan').set(storedPlan);
+ seed('taskItems','extra-unowned',{projectId:'board',title:'Unmapped live task',status:'TODO',assigneeUid:'',startDate:day,dueDate:to});
+ const unmapped=await call(hr,'POST','manager-assistant',{query:'Why is Test project at risk?'});
+ assert.ok(unmapped.json.rows[0].causes.some((c:any)=>c.code==='STAFFING'&&c.reason.includes('Unmapped live task')));
+ await fdb.collection('taskItems').doc('extra-unowned').delete();
  const first=await call(hr,'POST','manager-review');assert.equal(first.status,200,JSON.stringify(first.json));
  let view=(await call(hr,'GET','manager-view')).json;
  const proposal=view.proposals.find((x:any)=>x.actionType==='COVERAGE');
