@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "tsx --env-file=.env server.ts",
     "build": "vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs",
+    "build:docker": "vite build && node scripts/docker-build-server.mjs",
     "start": "node --env-file=.env dist/server.cjs",
     "lint": "tsc --noEmit",
     "migrate:mongo": "tsx --env-file=.env scripts/migrate-firestore-to-mongo.ts",
